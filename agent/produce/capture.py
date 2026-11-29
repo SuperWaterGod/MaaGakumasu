@@ -167,7 +167,8 @@ class DecisionCapture:
         def start_selection(reader):
             from .resources import BATTLE_RULES_NAME
             from .selection import SelectionPolicy, song_id
-            from .battle_policy import choose_profile, load_battle_rules, intrinsic_battle_items
+            from .battle_items import intrinsic_battle_items
+            from .battle_policy import choose_profile, load_battle_rules
 
             bindings = self._manifest["metadata"].get("bindings", {})
             idol = bindings.get("configured_idol", {})
@@ -226,7 +227,7 @@ class DecisionCapture:
         """同步返回当前帧的手牌、战斗状态和饮料，供决策读取。"""
         observation = self._read_battle(self._battle_observer, context, image, candidates)
         if observation is not None and self.selection:
-            from .battle_policy import battle_item_conditions
+            from .battle_items import battle_item_conditions
             observation.update(battle_item_conditions(self.selection, getattr(self, "_intrinsic_items", ())))
             observation["catalog_sha256"] = self.selection.catalog.hashes.get("skill_cards")
             if self.selection.health:

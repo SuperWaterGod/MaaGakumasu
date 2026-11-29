@@ -12,7 +12,7 @@ from maa.agent.agent_server import AgentServer
 from .state import selected_card
 from .capture import DecisionCapture, produce_fast_mode, produce_battle_rules_enabled
 from .sessions import SESSIONS
-from .battle_policy import choose_battle_action, possible_item_uses
+from .battle_policy import possible_item_uses, choose_battle_action, choose_retrieved_card
 
 
 def card_candidates(results, y_min=840, y_max=1000):
@@ -360,7 +360,7 @@ class ProduceCardsAuto(CustomAction):
         else:
             self._last_drink_window = window
             effect = target["identity"]["reference_effect_dsl"]["actions"]
-            if self._use_drink(context, image, results, choice, target):
+            if self._use_drink(context, image, results, choice, target, observed):
                 self._used_drink_rules.add(choice["rule_id"])
                 if self._profile["drink_effects"][effect] == "extra":
                     self._extra_drink_turn = turns
@@ -385,7 +385,7 @@ class ProduceCardsAuto(CustomAction):
                 return False
         return self._capture.verify_battle_target(current, state, target, context=context)
 
-    def _use_drink(self, context, image, results, choice, bottle):
+    def _use_drink(self, context, image, results, choice, bottle, observation=None):
         """选择当前瓶位，确认弹窗后结束这次操作。"""
         self._begin_decision("use_drink_task", image, results, reason=choice["reason"], rule_id=choice["rule_id"], drink_slot=bottle["slot"])
         x, y, w, h = bottle["box"]
@@ -405,7 +405,9 @@ class ProduceCardsAuto(CustomAction):
             logger.warning(f"饮料－第{bottle['slot']}格 {name} 使用未确认")
         elif succeeded:
             logger.info(f"战斗 - 第{bottle['slot']}格使用饮料[{name}]｜{choice['reason']}")
-        playable = self._wait_until_playable(context, 2)
+        selection_role = choice["rule_id"] if succeeded and choice["rule_id"] in ("hold_card", "retrieve_card") else None
+        playable = (self._wait_until_playable(context, 2, drink_selection=selection_role, observation=observation)
+                    if selection_role else self._wait_until_playable(context, 2))
         self._finish_decision(playable, framework_action_succeeded=succeeded)
         self._reset_window()
         return succeeded
@@ -525,6 +527,48 @@ class ProduceCardsAuto(CustomAction):
 
         return True
 
+    def _drink_selection_panel(self, context, image, role, selected, observation=None):
+        """只在刚用选牌饮料时识别弹窗，选择和确认分两帧执行。"""
+        from maa.pipeline import JOCR, JRecognitionType
+
+        words = ("保留",) if role == "hold_card" else ("移動", "移动", "移動する", "移至手牌", "手札に移動")
+        title = context.run_recognition("ProduceRecognitionChooseMoveCards", image)
+        if not (title and title.hit):
+            title = context.run_recognition_direct(JRecognitionType.OCR, JOCR(roi=[0, 90, 720, 310], expected=list(words)), image)
+        confirm = context.run_recognition("ProduceMoveCards", image)
+        if not (confirm and confirm.hit):
+            confirm = context.run_recognition_direct(JRecognitionType.OCR, JOCR(
+                roi=[120, 1100, 480, 180], expected=[f"^{word}$" for word in words]), image)
+        if selected == "confirmed":
+            return "confirmed" if title and title.hit else None
+        if selected and confirm and confirm.hit:
+            x, y, w, h = confirm.box
+            if not click_running(context.tasker, x + w // 2, y + h // 2):
+                return selected
+            self._record("confirmation_task", decision_id=self._active_decision, task="drink_card_selection")
+            return "confirmed"
+        if not (title and title.hit):
+            return None
+        if selected:
+            return True
+        capture = self._capture
+        reader = capture.reward_reader if capture else None
+        candidates = reader.icons.scan(image, "move_cards", allow_unverified_variant=True) if reader and reader.icons else []
+        choice = None
+        if candidates and capture.selection:
+            if role == "retrieve_card" and observation:
+                choice = choose_retrieved_card(candidates, capture.selection, self._profile, observation)
+            if not choice:
+                choice = capture.selection.choose(candidates, "battle_select")
+        self._record("move_cards_screen", image=image, save_frame=True, decision_id=self._active_decision,
+                     operation="move_cards", card_operation=role)
+        box = (choice or (candidates[0] if candidates else {})).get("box")
+        point = [box[0] + box[2] // 2, box[1] + box[3] // 2] if box else [140, 450]
+        if not click_running(context.tasker, *point):
+            return False
+        self._record("move_cards_input", decision_id=self._active_decision, point=point, click_index=1)
+        return True
+
     def _handle_move_cards(self, context: Context, image=None) -> bool:
         """
         一种处理移动卡片界面的笨方法
@@ -610,7 +654,7 @@ class ProduceCardsAuto(CustomAction):
         # 命中时返回成功。
         return False
 
-    def _wait_until_playable(self, context: Context, confirmation_count=1):
+    def _wait_until_playable(self, context: Context, confirmation_count=1, *, drink_selection=None, observation=None):
         """
         等待直到处于可出牌状态
 
@@ -624,10 +668,21 @@ class ProduceCardsAuto(CustomAction):
         count_playable = 0
         count_exit = 0
         read_ahead_done = False
+        selected = None
+        deadline = time.monotonic() + self.TIME_OUT
         while not context.tasker.stopping:
             image = context.tasker.controller.post_screencap().wait().get()
             self._last_wait_image = image
             self._frame_observed_at_ns = time.time_ns()
+
+            if drink_selection and image is not None:
+                panel = self._drink_selection_panel(context, image, drink_selection, selected, observation)
+                if panel is not None:
+                    selected = panel
+                    count_playable = count_exit = 0
+                    if time.monotonic() >= deadline or not wait_running(context.tasker, self.CLICK_DELAY):
+                        return False
+                    continue
 
             # 通过跳过回合按钮检测是否处于可出牌状态
             reco_detail = context.run_recognition("ProduceRecognitionSkipRound", image)

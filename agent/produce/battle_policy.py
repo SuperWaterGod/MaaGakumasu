@@ -3,27 +3,34 @@
 import re
 import json
 import math
-import operator
-from functools import lru_cache
 from collections import Counter
 
 from .selection import direct_actions
+from .battle_items import _item_effect, _project_item, _item_affinity, _turn_item_advantage, available_battle_items
+from .item_effects import COMPARISONS, _evaluate, _condition
+from .item_effects import effect_statements as _statements
+from .battle_styles import STANCE_COST, growth_value, change_stance
 
-CARD_ROLES = {"extend", "item_sequence", "recovery", "extra_score", "extra_impression", "cycle", "engine", "multiply", "threshold", "sustain",
+CARD_ROLES = {"style_play", "extend", "item_sequence", "recovery", "extra_score", "extra_impression", "cycle", "engine", "multiply", "threshold", "sustain",
               "output", "impression_score", "profitable_conversion", "impression", "direct_score", "economy", "drive", "guard", "support",
               "extra_drive", "persistent_score", "score_boost", "exchange", "free_setup", "register_effect", "active_guard_setup", "peak_conversion"}
-HAND_TESTS = {"weak", "conversion", "active_conversion", "active", "upgradable", "needs_drive", "sustained_drive", "unlock_drive", "needs_extra_use"}
+HAND_TESTS = {"can_hold", "need_good", "perfect_window", "enter_strength", "enter_preservation", "charge_window", "weak", "conversion", "active_conversion", "active", "upgradable", "needs_drive", "sustained_drive", "unlock_drive", "needs_extra_use"}
 LIMITS = {"min_turns", "max_turns", "min_impression", "min_genki", "max_genki", "min_stamina", "max_stamina",
           "min_multiplier", "min_peak_percent", "min_useful_cards", "remaining_card_uses"}
-COMPARISONS = {">=": operator.ge, "<=": operator.le, "==": operator.eq, ">": operator.gt, "<": operator.lt}
-
-
 def load_battle_rules(path):
     config = json.loads(path.read_bytes())
     if config["version"] != 2:
         raise ValueError("无法读取此版本的战斗规则")
     effects = set()
     for profile in config["profiles"]:
+        if "style" in profile:
+            style = profile["style"]
+            if style not in {"focus", "good", "drive", "strength", "preservation", "charge"}:
+                raise ValueError(f"未知战斗打法 {style}")
+            group = config["style_groups"][profile["group"]]
+            common = config["style_groups"]["common"]
+            profile["rules"] = [*group["rules"], *common["rules"]]
+            profile["drink_effects"] = {**common["drink_effects"], **group["drink_effects"]}
         if profile["effect"] in effects or not set(profile["drink_layouts"]) <= set(profile["layouts"]) <= {"lesson", "exam"}:
             raise ValueError("重复的推荐效果或未知布局")
         effects.add(profile["effect"])
@@ -38,7 +45,7 @@ def load_battle_rules(path):
                     or rule.keys() - {"id", "action", "role", "reason", "hand", "next_card", "once_per_battle"} - LIMITS
                     or "once_per_battle" in rule and (rule["action"] != "use_drink" or type(rule["once_per_battle"]) is not bool)
                     or ("hand" in rule and rule["hand"] not in HAND_TESTS)
-                    or ("next_card" in rule and (rule["action"] != "use_drink" or rule["next_card"] not in {"active_conversion", "drive_score", "direct_score", "repeatable_score"}))
+                    or ("next_card" in rule and (rule["action"] != "use_drink" or rule["next_card"] not in {"active_conversion", "drive_score", "direct_score", "repeatable_score", "adds_guard", "uses_guard"}))
                     or any(type(rule[k]) is not int or rule[k] < 0 for k in rule.keys() & LIMITS)
                     or rule.get("max_turns", float("inf")) < rule.get("min_turns", 1)):
                 raise ValueError(f"无效战斗规则 {rule}")
@@ -55,176 +62,6 @@ def choose_profile(config, song_id, effect, scenario, difficulty):
                  for p in config["profiles"] if p["effect"] == effect), None)
 
 
-@lru_cache(maxsize=2048)
-def _statements(text):
-    """保留 DSL 语句顺序和块边界，避免把未来触发或目标牌改造当成本次效果。"""
-    root = []
-    stack = [root]
-    for part in re.findall(r"[^;{}]+[{}]?|[{}]", text):
-        part = part.strip()
-        if not part:
-            continue
-        opening, closing = part.endswith("{"), part.endswith("}")
-        command = re.sub(r"^@\w+\s+", "", part.rstrip("{}").strip())
-        body = []
-        if command:
-            stack[-1].append((command, body))
-        if opening:
-            stack.append(body)
-        if closing and len(stack) > 1:
-            stack.pop()
-    return root
-
-
-def _number(expr, values):
-    """只读取当前已知的标量及数据库中的简单加乘式。"""
-    total = 0
-    for term in expr.split("+"):
-        product = 1
-        for factor in term.split("*"):
-            factor = factor.strip()
-            value = float(factor) if re.fullmatch(r"\d+(?:\.\d+)?", factor) else values.get(factor)
-            if value is None:
-                return None
-            product *= value
-        total += product
-    return total
-
-
-def _condition(expr, values):
-    for clause in expr.split("&"):
-        match = re.fullmatch(r"(\w+)\s*(>=|<=|==|>|<)\s*([\w.*]+)", clause.strip())
-        if not match:
-            return False
-        left, right = values.get(match[1]), _number(match[3], values)
-        if left is None or right is None or not COMPARISONS[match[2]](left, right):
-            return False
-    return True
-
-
-def _item_affinity(items, identity, face, after, facts):
-    """只比较已持有道具的可见触发条件，不将未知的触发次数折算成得分。"""
-    tags = {"isDirectEffect": True}
-    tags["cardHasEffect(goodImpressionTurns)"] = facts["goodImpressionTurns"] > 0
-    tags["cardHasEffect(genki)"] = facts["genki"] > 0
-    tags["cardHasEffect(fixedStamina)"] = "fixedStamina+=" in direct_actions(face.get("actions", ""))
-    kind = identity.get("type") or face.get("type")
-    phases = {"afterCardUsed", "cardUsed"}
-    if kind in ("mental", "active"):
-        phases.update({f"afterCardUsed[{kind}]", f"cardUsed[{kind}]", f"{kind}CardUsed"})
-    if facts["goodImpressionTurns"] > 0:
-        phases.add("goodImpressionTurnsIncreased")
-    if facts["motivation"] > 0:
-        phases.add("motivationIncreased")
-    if any(word in face.get("cost", "") for word in ("motivation-=", "goodImpressionTurns-=")):
-        phases.add("buffCostConsumed")
-    matches = 0
-    for phase, terms in items:
-        if phase not in phases:
-            continue
-        # 缺少卡组计数、属性、固有牌版本或道具内部计数的条件保持未知。
-        if all(tags.get(term, False) or _condition(term, after) for term in terms):
-            matches += 1
-    return matches
-
-
-def _evaluate(steps, values, facts):
-    for command, body in steps:
-        if body:
-            if command.startswith("if:") and _condition(command[3:], values):
-                _evaluate(body, values, facts)
-            elif command.startswith("at:"):
-                _future(command[3:], body, values, facts)
-            continue
-        change = re.fullmatch(r"(\w+)(\+=|-=|\*=|/=|=)(.+)", command)
-        if change:
-            name, op, expr = change.groups()
-            amount = _number(expr, values)
-            if amount is None:
-                # 即使基数缺失，也可确认“按好印象转分”这一用途。
-                if name == "score" and expr.startswith("goodImpressionTurns"):
-                    facts["conversion"] = 1
-                base = re.fullmatch(r"(\d+)\+cardsUsed\*\d+", expr)
-                if op == "+=" and base:
-                    facts[name] += int(base[1])
-                values[name] = None
-                continue
-            previous = values.get(name)
-            if op == "=":
-                values[name] = amount
-                if previous is not None:
-                    facts[name] += amount - previous
-                continue
-            if op in ("*=", "/="):
-                if previous is None or (op == "/=" and not amount):
-                    continue
-                amount = int(previous * amount if op == "*=" else previous / amount) - previous
-                if name == "goodImpressionTurns":
-                    facts["multiply"] += amount
-            elif op == "-=":
-                amount = -amount
-            elif name == "genki":
-                amount += (values.get("motivation") or 0) * values.get("motivationMultiplier", 1)
-            facts[name] += amount
-            if name == "score" and expr.startswith("goodImpressionTurns"):
-                facts["conversion"] += max(1, amount)
-            if name == "score" and op == "+=" and re.fullmatch(r"motivation(?:\*[\d.]+)?", expr) and amount > 0:
-                facts["drive_score"] = 1
-            if previous is not None:
-                values[name] = max(0, previous + amount)
-        elif command.startswith(("drawCard", "exchangeHand", "upgradeHand", "moveRandomToHand", "addRandomUpgraded")):
-            facts["support"] += 1
-        elif match := re.fullmatch(r"setGoodImpressionTurns(Buff|EffectBuff|TimesBuff)\(([\d.]+)(?:,\s*(\d+))?\)", command):
-            duration = min(values["turnsRemaining"], int(match[3]) if match[3] else values["turnsRemaining"])
-            factor = float(match[2])
-            if match[1] == "Buff":
-                facts["engine"] += factor * duration
-            elif values.get("goodImpressionTurns"):
-                # 回合末效果倍率和发动次数只作用于回合末，不乘到卡牌主动转分上。
-                passive = values["goodImpressionTurns"] * factor
-                facts["engine"] += passive * duration
-                facts["passive_score"] += passive * min(duration, 2)
-        elif command.startswith("setScoreBuff("):
-            facts["score_buff"] += 1
-
-
-def _future(phase, body, values, facts, horizon=None):
-    """给持续效果独立的建立牌优先级；不将未来的抽牌和条件得分加入即时收益。"""
-    delay = next((int(cmd[6:]) for cmd, _ in body if re.fullmatch(r"delay:\d+", cmd)), 0)
-    future = (horizon if horizon is not None else values["turnsRemaining"]) - delay - (horizon is None and phase != "endOfTurn")
-    if future <= 0:
-        return
-    limit = next((int(cmd[6:]) for cmd, _ in body if re.fullmatch(r"limit:\d+", cmd)), future)
-    for cmd, nested in body:
-        if nested:
-            if cmd.startswith("if:") and _condition(cmd[3:], values):
-                _future(phase, nested, values, facts, min(limit, future))
-            elif phase == "cardUsed[active]" and cmd.startswith("if:effectCounter%") and any(c.startswith("genki+=") for c, _ in nested):
-                facts["active_guard_setup"] = 1
-            elif phase in ("cardUsed", "afterCardUsed") and cmd == "if:cardHasEffect(goodImpressionTurns)" and values.get("goodImpressionTurns"):
-                if any(c.startswith("score+=goodImpressionTurns") for c, _ in nested):
-                    facts["engine"] += min(limit, future)
-            elif (phase == "cardUsed" and future >= 3 and cmd.startswith("if:cardHasEffect(goodImpressionTurns) & ")
-                  and _condition(cmd.split(" & ", 1)[1], values)
-                  and any(c.startswith("if:effectCounter%") and any(b.startswith("setGoodImpressionTurnsTimesBuff(") for b, _ in children)
-                          for c, children in nested)):
-                # 只有持续登记的建立牌价值，不假定后续已打足三张牌。
-                facts["engine"] += 1
-            continue
-        if re.fullmatch(r"goodImpressionTurns\+=\d+", cmd):
-            facts["engine"] += int(cmd.split("=")[1]) * min(limit, future)
-        elif cmd.startswith(("score+=goodImpressionTurns", "goodImpressionTurns*=", "setGoodImpressionTurns")):
-            facts["engine"] += min(limit, future)
-        elif cmd.startswith(("score+=genki", "score+=motivation")):
-            points = _number(cmd.split("=")[1], values)
-            if points:
-                facts["persistent_score"] += points * min(limit, future)
-        elif cmd.startswith(("drawCard", "upgradeHand")):
-            facts["support"] += 1
-        elif phase in ("turn", "startOfTurn", "endOfTurn") and re.fullmatch(r"genki\+=\d+", cmd):
-            facts["future_guard"] += int(cmd.split("=")[1]) * min(limit, future)
-
-
 def _card_roles(identity, state_values, profile, item_thresholds, item_triggers=(), items=None):
     if identity.get("status") != "matched" or not identity.get("card_id"):
         return None
@@ -233,19 +70,43 @@ def _card_roles(identity, state_values, profile, item_thresholds, item_triggers=
         return None
     values = state_values.copy()
     facts = Counter()
+    if profile.get("style"):
+        values["style"] = profile["style"]
+        # 卡面临时倍率限本牌；不能沿用上一步试算的倍率。
+        for key in ("concentrationMultiplier", "goodConditionTurnsMultiplier", "motivationMultiplier", "enthusiasmMultiplier"):
+            values.pop(key, None)
     cost = face.get("cost", "")
     actions = direct_actions(face.get("actions", ""))
+    base_id = identity.get("base_source_id")
+    if base_id is None and identity.get("upgraded", face.get("upgraded")) is False:
+        base_id = identity.get("source_id", face.get("id"))
+    visible_ids = Counter(values.get("visible_hand_ids", {}))
+    if base_id in visible_ids:
+        visible_ids[base_id] -= 1
+    values["visible_hand_ids"] = {} if "exchangeHand" in actions else visible_ids
     if re.search(r"\b(?:useSelectedFree|moveSelectedToHand|holdSelected)\[", actions):
         # 本次选择需要二级选牌，留给已有推荐流程。
         return {}
     gate = re.fullmatch(r"(?:@usable )?if:(\w+)(>=|<=|==)(\d+)", face.get("conditions", ""))
     if gate and values.get(gate[1]) is not None and not COMPARISONS[gate[2]](values[gate[1]], int(gate[3])):
         return {}
+    buff_costs = Counter()
     for name, n in re.findall(r"(\w+)-=(\d+)", cost):
         amount = int(n)
         if name in ("cost", "stamina"):
             factor = (.5 if values.get("halfCostTurns") else 1) * (2 if values.get("doubleCostTurns") else 1)
-            amount = 0 if values.get("nullifyCostCards") else math.ceil(amount * factor)
+            if values.get("style") and (name == "cost" or values.get("stance") != "leisure"):
+                factor *= STANCE_COST.get(values.get("stance"), 1)
+            free_cost = "nullifyCostCards" if values.get("nullifyCostCards") else "nullifyCostActiveCards"
+            free = values.get(free_cost) and (free_cost == "nullifyCostCards" or identity.get("type", face.get("type")) == "active")
+            amount = 0 if free else math.ceil(amount * factor)
+            if free:
+                values[free_cost] -= 1
+            if values.get("style"):
+                amount = 0 if free else max(0, amount - (values.get("costReduction") or 0) + (values.get("costIncrease") or 0))
+        elif name in ("concentration", "goodConditionTurns", "motivation", "fullPowerCharge", "goodImpressionTurns"):
+            amount *= 2 if values.get("doubleBuffCostTurns") else 1
+            buff_costs[name] += amount
         if name == "cost" and values.get("genki") is not None:
             absorbed = min(values["genki"], amount)
             values["genki"] -= absorbed
@@ -255,12 +116,44 @@ def _card_roles(identity, state_values, profile, item_thresholds, item_triggers=
             values[name] -= amount
             if values[name] < 0 or name == "stamina" and values[name] == 0:
                 return {}
-    _evaluate(_statements(face.get("actions", "")), values, facts)
-    growth_cost = re.search(r"goodImpressionTurns-=(\d+)", cost)
+    condition = face.get("conditions", "").removeprefix("if:")
+    if values.get("style") and state_values.get("stance") is not None and condition in ("isFullPower", "isStrength", "isPreservation", "stance!=none"):
+        if not _condition(condition, state_values):
+            return {}
+    spent = []
+    item_bonus = Counter()
+    def apply_items(phases, snapshot):
+        for key, variants in (items or {}).items():
+            phase, _, _, limit = _item_effect(variants[0])
+            if phase not in phases:
+                continue
+            result, possible = _project_item(variants, identity, face, values, snapshot)
+            if possible:
+                spent.append(key)
+            # 同一张牌可多次增加资源。限次道具预留每次可能发动的机会，
+            # 数值比较只采用第一次的保守收益，避免重复使用仅剩的一次。
+            if result is not None and (limit is None or spent.count(key) == 1):
+                after, bonus = result
+                values.update(after)
+                item_bonus.update(bonus)
+
+    def card_changed(field, delta):
+        if field == "stance":
+            apply_items({"at:stanceChanged"}, {**values, "prevStance": delta, "isDirectEffect": True})
+        elif field in {"concentration", "motivation", "fullPowerCharge", "goodConditionTurns", "goodImpressionTurns"}:
+            apply_items({"at:" + field + "Increased"}, {**values, field + "Delta": delta, "isDirectEffect": True})
+
+    if values.get("stamina") is not None and values["stamina"] < state_values["stamina"]:
+        apply_items({"at:staminaDecreased"}, {**values, "isDirectEffect": True, "parentPhase": "processCost"})
+    apply_items({"at:cardUsed", "at:cardUsed[active]", "at:cardUsed[mental]"}, state_values)
+    apply_items({"at:activeCardUsed", "at:mentalCardUsed"}, state_values)
+    _evaluate(_statements(face.get("actions", "")), values, facts, card_changed if items else None)
+    if values.get("style"):
+        for field in ("concentration", "goodConditionTurns", "motivation", "fullPowerCharge"):
+            facts[field] -= buff_costs[field]
+    growth_cost = buff_costs["goodImpressionTurns"]
     card_conversion = facts["conversion"]
     card_score = facts["score"]
-    spent = []
-    projected = False
     # 先结算卡牌的回复，再结算出牌后发动的道具。
     if values.get("stamina") is not None and facts["fixedStamina"]:
         values["stamina"] += math.ceil(facts["fixedStamina"])
@@ -268,17 +161,18 @@ def _card_roles(identity, state_values, profile, item_thresholds, item_triggers=
             values["stamina"] = min(values["stamina"], values["maxStamina"])
     if values.get("genki") is not None:
         values["genki"] = max(0, values["genki"] + facts["fixedGenki"])
-    for key, variants in (items or {}).items():
-        result, possible = _project_item(variants, identity, face, values)
-        if possible:
-            spent.append(key)
-        if result is not None:
-            values, bonus = result
-            facts.update(bonus)
-            projected |= bool(bonus["score"] or bonus["goodImpressionTurns"] or bonus["cardUsesRemaining"])
-    if spent and values.get("stamina") is not None and values["stamina"] <= 0:
+    after_card = values.copy()
+    if re.search(r"(?:motivation|goodImpressionTurns|goodConditionTurns|concentration)-=", cost):
+        apply_items({"at:buffCostConsumed"}, state_values)
+    apply_items({"at:afterCardUsed", "at:afterCardUsed[active]", "at:afterCardUsed[mental]"}, after_card)
+    apply_items({"at:afterActiveCardUsed"}, after_card)
+    facts.update(item_bonus)
+    projected = any(v > 0 for v in item_bonus.values())
+    if profile.get("style") and values.get("stance") == "strength2" and values.get("stamina") is not None:
+        values["stamina"] -= 1
+    if (spent or profile.get("style")) and values.get("stamina") is not None and values["stamina"] <= 0:
         return {}
-    growth = facts["goodImpressionTurns"] - (int(growth_cost[1]) if growth_cost else 0)
+    growth = facts["goodImpressionTurns"] - growth_cost
     has_extra = facts["cardUsesRemaining"] > 0
     score = facts["score"]
     heal = facts["fixedStamina"] + facts["stamina"]
@@ -289,7 +183,8 @@ def _card_roles(identity, state_values, profile, item_thresholds, item_triggers=
              "returns_use": has_extra, "drive_score": facts["drive_score"],
              "active": identity.get("type", face.get("type")) == "active", "active_guard_setup": facts["active_guard_setup"],
              "extra_impression": growth if has_extra else 0, "multiply": facts["multiply"], "engine": facts["engine"],
-             "extend": facts["turnsRemaining"] if has_extra else 0, "cycle": facts["support"] if has_extra and "exchangeHand" not in actions else 0,
+             "extend": facts["turnsRemaining"] if has_extra or item_bonus["turnsRemaining"] > 0 else 0,
+             "cycle": facts["support"] if has_extra and "exchangeHand" not in actions else 0,
              "drive": facts["motivation"], "guard": guard + facts["future_guard"], "sustain": heal + guard, "support": facts["support"],
              "economy": facts["halfCostTurns"] + facts["costReduction"] + facts["nullifyCostCards"],
              "output": score + facts["passive_score"] + growth * min(state_values["turnsRemaining"], 2),
@@ -301,6 +196,12 @@ def _card_roles(identity, state_values, profile, item_thresholds, item_triggers=
              "register_effect": int(has_extra and not growth_cost and any(cmd.startswith("at:") for cmd, _ in _statements(face.get("actions", "")))),
              "exchange": int("exchangeHand" in actions), "changes_hand": "exchangeHand" in actions or "upgradeHand" in actions,
              "after": values, "item_uses": spent, "item_gain": projected}
+    if profile.get("style"):
+        roles["uses_guard"] = facts["uses_guard"]
+        roles["adds_guard"] = facts["genki"] > 0
+        roles["style_play"] = growth_value(profile["style"], state_values, values, facts, roles)
+        if roles["style_play"] > 0 and identity.get("upgraded", face.get("upgraded")) is False:
+            roles["upgradable"] = 1
     if impression is not None and any(impression < threshold <= impression + growth for threshold in item_thresholds):
         roles["threshold"] = growth
     if roles["output"] > 0 and (identity.get("upgraded") is False or face.get("upgraded") is False):
@@ -310,130 +211,8 @@ def _card_roles(identity, state_values, profile, item_thresholds, item_triggers=
         if card_conversion:
             roles["active_conversion"] = 1
     if item_triggers:
-        roles["affinity"] = _item_affinity(item_triggers, identity, face, values, facts)
+        roles["affinity"] = _item_affinity(item_triggers, identity, face, state_values, values, facts)
     return roles
-
-
-@lru_cache(maxsize=512)
-def _item_effect(text):
-    """只解析顺序明确、可逐项结算的出牌后效果，保留未知原文供回放。"""
-    steps = _statements(text)
-    if len(steps) != 1 or steps[0][0] not in ("at:afterCardUsed", "at:afterCardUsed[active]", "at:afterCardUsed[mental]"):
-        return None
-    phase, body = steps[0]
-    limit = next((int(c[6:]) for c, _ in body if re.fullmatch(r"limit:\d+", c)), None)
-    actions = [(c, b) for c, b in body if not re.fullmatch(r"limit:\d+", c)]
-    condition = ""
-    if len(actions) == 1 and actions[0][0].startswith("if:"):
-        condition, actions = actions[0][0][3:], actions[0][1]
-    scalar = r"(?:goodImpressionTurns|genki|fixedStamina|motivation|cardUsesRemaining|score)"
-    operand = r"(?:goodImpressionTurns|genki|motivation|[0-9]+(?:\.[0-9]+)?)"
-    assignment = rf"{scalar}(?:\+=|-=|\*=|=){operand}(?:\*{operand})*"
-    if (not actions or any(b or not re.fullmatch(assignment, c) for c, b in actions)
-            or any(not re.fullmatch(r"cardHasEffect\(\w+\)|(?:motivation|genki|goodImpressionTurns)>=\d+", term)
-                   for term in condition.split(" & ") if term)):
-        return None
-    return phase, condition, actions, limit
-
-
-def _project_item(variants, identity, face, values):
-    """未知强化时取各可能版本的保守收益；次数只在可能触发时预留。"""
-    outcomes = []
-    for text in variants:
-        phase, condition, steps, _ = _item_effect(text)
-        kind = identity.get("type") or face.get("type")
-        if "[" in phase and phase != f"at:afterCardUsed[{kind}]":
-            return None, kind is None
-        for term in condition.split(" & "):
-            if term.startswith("cardHasEffect("):
-                effect = r"\b" + re.escape(term.removeprefix("cardHasEffect(")[:-1]) + r"\+="
-                actions = face.get("actions", "")
-                if not re.search(effect, direct_actions(actions)):
-                    return None, bool(re.search(effect, actions))
-            elif term:
-                field = term.split(">=")[0]
-                if values.get(field) is None:
-                    return None, True
-                if not _condition(term, values):
-                    return None, False
-        after = values.copy()
-        bonus = Counter()
-        for cmd, _ in steps:
-            expr = cmd.split("=", 1)[1]
-            if _number(expr, after) is None:
-                # 未读到元气时仍可核算原有好印象的保底转分，不虚构额外层数。
-                if re.fullmatch(r"(?:score|goodImpressionTurns)\+=genki(?:\*[\d.]+)?", cmd):
-                    continue
-                return None, True
-            _evaluate([(cmd, [])], after, bonus)
-            if cmd.startswith("goodImpressionTurns") and after.get("goodImpressionTurns") is not None:
-                rounded = math.ceil(round(after["goodImpressionTurns"], 2))
-                bonus["goodImpressionTurns"] += rounded - after["goodImpressionTurns"]
-                after["goodImpressionTurns"] = rounded
-        if after.get("stamina") is not None:
-            after["stamina"] += bonus["fixedStamina"]
-            if after.get("maxStamina") is not None:
-                after["stamina"] = min(after["stamina"], after["maxStamina"])
-        outcomes.append((after, bonus))
-    return min(outcomes, key=lambda pair: (pair[1]["score"], pair[1]["goodImpressionTurns"], pair[1]["cardUsesRemaining"])), True
-
-
-def intrinsic_battle_items(rows, idol_id):
-    if idol_id is None:
-        return ()
-    matches = {key: row for key, row in rows.items() if key.startswith("p_item_") and row.get("sourceType") == "pIdol"
-               and row.get("pIdolId") == idol_id}
-    return tuple(matches) if len({row["name"].rstrip("+") for row in matches.values()}) == 1 else ()
-
-
-def battle_item_conditions(selection, intrinsic_items=()):
-    """汇总已持有和已绑定偶像的初始道具；未核实强化时保留全部可能版本。"""
-    thresholds = set()
-    triggers = set()
-    groups = {}
-    unsupported = {}
-    for key in sorted(set(intrinsic_items) | set(selection.owned)):
-        row = selection.rows.get(key, {})
-        if not key.startswith("p_item_") or row.get("mode") != "stage":
-            continue
-        family = row.get("name", key).rstrip("+")
-        groups.setdefault(family, []).append((key, row.get("effects", "")))
-    items = {}
-    for family, candidates in groups.items():
-        observed = [text for key, text in candidates if key in selection.owned]
-        variants = sorted(set(observed or [text for _, text in candidates]))
-        compiled = [_item_effect(v) for v in variants]
-        if all(compiled) and len({(c[0], c[1], c[3]) for c in compiled}) == 1:
-            items[family] = variants
-        elif any(variants):
-            unsupported[family] = variants
-    for key in selection.owned:
-        if not key.startswith("p_item_"):
-            continue
-        row = selection.rows.get(key, {})
-        if row.get("mode") != "stage":
-            continue
-        if row.get("name", key).rstrip("+") in items:
-            continue
-        for event, body in _statements(row.get("effects", "")):
-            if not event.startswith("at:"):
-                continue
-            phase = event[3:]
-            for command, nested in body:
-                terms = command[3:].split(" & ") if command.startswith("if:") else []
-                effects = nested if terms else [(command, [])]
-                if not any(cmd.startswith(("goodImpressionTurns+=", "goodImpressionTurns*=", "score+=goodImpressionTurns",
-                                           "setGoodImpressionTurns")) for cmd, _ in effects):
-                    continue
-                if phase == "endOfTurn" and len(terms) == 1:
-                    threshold = re.fullmatch(r"goodImpressionTurns>=(\d+)", terms[0])
-                    if threshold:
-                        thresholds.add(int(threshold[1]))
-                elif phase in ("afterCardUsed", "cardUsed", "goodImpressionTurnsIncreased", "motivationIncreased", "buffCostConsumed",
-                               "afterCardUsed[mental]", "afterCardUsed[active]", "cardUsed[mental]", "cardUsed[active]", "mentalCardUsed", "activeCardUsed"):
-                    triggers.add((phase, tuple(terms)))
-    return {"item_impression_thresholds": sorted(thresholds), "item_card_triggers": sorted(triggers),
-            "battle_items": items, "unmodeled_item_effects": unsupported}
 
 
 def _compare_conversion(hand, turns, multiplier, peak, reserve_percent):
@@ -457,18 +236,6 @@ def _compare_conversion(hand, turns, multiplier, peak, reserve_percent):
             if reusable_output and roles.get("single_use"):
                 advantage -= roles["direct_score"] * (peak - multiplier)
             roles["profitable_conversion"] = advantage
-
-
-def available_battle_items(observation):
-    """次数表示本场已可能消耗的上限，未知出牌也占用一次限次机会。"""
-    spent = observation.get("spent_item_uses", {})
-    unknown = observation.get("untracked_card_uses", 0)
-    items = {}
-    for key, variants in observation.get("battle_items", {}).items():
-        effect = _item_effect(variants[0]) if variants else None
-        if effect and (effect[3] is None or (unknown is not None and spent.get(key, 0) + unknown < effect[3])):
-            items[key] = variants
-    return items
 
 
 def _compare_item_sequences(hand, identities, profile, items, observation, turns):
@@ -505,19 +272,40 @@ def _compare_item_sequences(hand, identities, profile, items, observation, turns
             roles["item_sequence"] = points
 
 
-def _boosting_drink(drinks, profile, values, items, identity, card):
+def _boosting_drink(drinks, profile, values, items, identity, automatic):
     """只提前用能提高下一张牌联动得分的瓶。饮料生效后再读手牌。"""
     best_gain, slot = 0, None
+    metric = "style_play" if profile.get("style") else "direct_score"
+    baseline = _card_roles(identity, values, profile, (), items=items)
+    without = _card_roles(identity, values, profile, ())
+    if not baseline:
+        return None
+    # 回合被动的剩余次数在 HUD 不可见；只有不限次的被动可单独构成消耗饮料的理由。
+    repeatable = {k: v for k, v in automatic.items() if v and _item_effect(v[0]) and _item_effect(v[0])[3] is None}
+    card_face = identity.get("effective_effect_dsl") or identity.get("reference_effect_dsl") or {}
     for bottle in drinks:
         face = bottle.get("identity") or {}
         actions = (face.get("reference_effect_dsl") or {}).get("actions", "")
         if (not face.get("catalog_id") or bottle.get("slot") not in (1, 2, 3, 4) or actions not in profile["drink_effects"]
-                or not re.fullmatch(r"(?:genki|motivation|goodImpressionTurns)\+=\d+", actions)):
+                or not re.fullmatch(r"(?:(?:genki|motivation|goodImpressionTurns|concentration|goodConditionTurns|perfectConditionTurns)\+=\d+(?:; genki\+=\d+)?|setStance\((?:strength2?|preservation)\); (?:fullPowerCharge|halfCostTurns)\+=\d+)", actions)):
             continue
         after = values.copy()
+        if profile.get("style"):
+            after["style"] = profile["style"]
+        if "setStance" in actions and after.get("stance") in (None, "fullPower"):
+            continue
         _evaluate(_statements(actions), after, Counter())
         boosted = _card_roles(identity, after, profile, (), items=items)
-        gain = boosted["direct_score"] - card["direct_score"] if boosted and boosted.get("item_gain") else 0
+        if not boosted:
+            continue
+        passive = _turn_item_advantage(repeatable, baseline["after"], boosted["after"], identity, card_face) if repeatable else 0
+        if not boosted["item_gain"] and passive <= 0:
+            continue
+        # 只比较当前牌的即时估值，不带入手牌排序时附加的后续牌价值。
+        gain = boosted[metric] - baseline[metric] + passive
+        alone = _card_roles(identity, after, profile, ())
+        if alone and without and gain <= alone[metric] - without[metric]:
+            continue
         if gain > best_gain:
             best_gain, slot = gain, bottle["slot"]
     return slot
@@ -528,9 +316,24 @@ def _battle_values(observation):
     fields = state.get("fields") or {}
     values = {b["key"]: b.get("value") for b in state.get("buffs", []) if b.get("key")}
     values.update({key: (fields.get(key) or {}).get("value") for key in ("genki", "stamina", "score")})
+    anomaly = state.get("anomaly") or {}
+    stance = (anomaly.get("stance") or {}).get("value") or state.get("stance")
+    stage = (anomaly.get("stance_stage") or {}).get("value")
+    values.update(stance=stance + "2" if stage == 2 and stance in ("strength", "preservation") else stance,
+                  heldCards=(anomaly.get("held_cards_count") or {}).get("value"),
+                  fullPowerCharge=(anomaly.get("full_power_charge") or {}).get("value"),
+                  nextStance=(anomaly.get("next_stance") or {}).get("value"),
+                  nextStanceTurns=(anomaly.get("transition_after_turns") or {}).get("value"))
+    multiplier = (fields.get("attribute_multiplier_percent") or {}).get("value")
+    peak = observation.get("peak_attribute_multiplier_percent")
+    if multiplier and peak:
+        values["relativeMultiplier"] = min(1, multiplier / peak)
+    values["attribute"] = (fields.get("attribute") or {}).get("value")
     values["maxStamina"] = observation.get("max_stamina")
     turns = (fields.get("turns_remaining") or {}).get("value")
     values["turnsRemaining"] = turns
+    values["visible_hand_ids"] = Counter((card.get("identity") or {}).get("base_source_id")
+                                        for card in observation.get("cards") or () if card.get("in_hand_region"))
     return values
 
 
@@ -548,6 +351,34 @@ def _policy_identity(profile, observation, card):
         return identity
     return {**identity, "status": "matched", "card_id": identity["database_card_id"],
             "effective_effect_dsl": {**face, "cost": f"cost-={cost}"}, "verified_upgrade_cost": cost}
+
+
+def choose_retrieved_card(candidates, selection, profile, observation):
+    """按黑醋汁生效后的费用和当前回合评估取回的牌；版本不明时取最低收益。"""
+    values = _battle_values(observation)
+    if not values["turnsRemaining"] or values.get("stamina") is None or values["stamina"] <= 2:
+        return None
+    values.update(stamina=values["stamina"] - 2, nullifyCostCards=2, doubleCostTurns=1)
+    items = available_battle_items(observation)
+    best, best_rank = None, (0, 0)
+    for candidate in candidates:
+        key = candidate.get("catalog_id")
+        keys = [key] if key else selection.skill_versions.get(candidate.get("base_name"), ())
+        scores = []
+        for key in keys:
+            row = selection.rows.get(key)
+            if not row:
+                break
+            identity = {"status": "matched", "card_id": key, "reference_effect_dsl": row}
+            roles = _card_roles(identity, values, profile, (), items=items)
+            if not roles:
+                break
+            scores.append((roles.get("style_play", 0), int(roles["returns_use"])))
+        else:
+            rank = min(scores, default=(0, 0))
+            if rank > best_rank:
+                best, best_rank = candidate, rank
+    return best
 
 
 def possible_item_uses(profile, observation, card):
@@ -578,6 +409,9 @@ def choose_battle_action(profile, observation):
         roles = _card_roles(identity, values, profile, observation.get("item_impression_thresholds", []),
                             observation.get("item_card_triggers", []), items)
         face = identity.get("effective_effect_dsl") or identity.get("reference_effect_dsl") or {}
+        if roles and observation.get("automatic_item_effects") and not roles["returns_use"]:
+            roles["turn_item_advantage"] = _turn_item_advantage(
+                observation["automatic_item_effects"], values, roles["after"], identity, face)
         if roles is not None:
             drive_requirements.extend(int(n) for n in re.findall(r"motivation(?:>=|-=)(\d+)", face.get("conditions", "") + ";" + face.get("cost", "")))
         if not card.get("available"):
@@ -589,10 +423,27 @@ def choose_battle_action(profile, observation):
             identities[card["candidate_id"]] = identity
             hand.append((card["candidate_id"], roles, card.get("label") == "suggestions"))
 
-    _compare_item_sequences(hand, identities, profile, items, observation, turns)
+    if profile.get("style"):
+        # 尚可行动时只比较本手另一张已识别牌；新抽到的牌在执行后重新识别。
+        for key, roles, _ in hand:
+            if not roles or roles["changes_hand"]:
+                continue
+            if not roles["returns_use"] and (state.get("card_uses_remaining") or 0) < 2:
+                continue
+            remaining_items = available_battle_items({**observation, "battle_items": items,
+                                                       "spent_item_uses": Counter(observation.get("spent_item_uses", {})) + Counter(roles["item_uses"])})
+            followups = (_card_roles(identities[other], roles["after"], profile, (), items=remaining_items)
+                         for other, usable, _ in hand if other != key and usable)
+            roles["style_play"] += max((max(0, r.get("style_play", 0)) for r in followups if r), default=0)
+            if roles["returns_use"] and (roles["style_play"] > 0 or roles["cycle"]):
+                roles["style_play"] += .1
+    else:
+        _compare_item_sequences(hand, identities, profile, items, observation, turns)
 
     drive = values.get("motivation")
     def productive(roles):
+        if profile.get("style"):
+            return roles.get("style_play", 0) > 0
         return any(roles.get(key, 0) > 0 for key in ("impression", "impression_score", "engine", "extend", "direct_score", "persistent_score"))
     useful = sum(productive(r) for _, r, _ in hand)
     remaining = state.get("card_uses_remaining")
@@ -604,6 +455,20 @@ def choose_battle_action(profile, observation):
                                           or any("+=genki*" in v for variants in items.values() for v in variants)),
                   "needs_drive": drive is not None and any(drive < n for n in drive_requirements),
                   "unlock_drive": drive is not None and any(drive < n <= drive + 3 for n in drive_requirements)}
+    stance = values.get("stance")
+    charge = values.get("fullPowerCharge")
+    good = values.get("goodConditionTurns")
+    anomaly = state.get("anomaly") or {}
+    held = (anomaly.get("held_cards_count") or {}).get("value")
+    capacity = (anomaly.get("held_cards_capacity") or {}).get("value")
+    hand_tests.update(can_hold=stance in ("none", "preservation", "strength", "strength2") and
+                      held is not None and capacity is not None and held < capacity,
+                      need_good=good is None or good <= 1,
+                      perfect_window=bool(good and not values.get("perfectConditionTurns")),
+                      enter_strength=stance in ("none", "preservation", "preservation2", "leisure"),
+                      enter_preservation=turns > 1 and stance in ("none", "strength", "strength2") and
+                      (profile.get("style") == "preservation" or charge is not None and 8 <= charge < 10),
+                      charge_window=charge is not None and charge < 10 and stance != "fullPower")
     for tag, role in (("conversion", "impression_score"), ("active_conversion", "active_conversion"), ("active", "active"), ("upgradable", "upgradable")):
         hand_tests[tag] = any(r.get(role, 0) > 0 for _, r, _ in hand)
     drinks = []
@@ -636,13 +501,13 @@ def choose_battle_action(profile, observation):
         play = rule["action"] == "play_card"
         role = rule["role"]
         if role == "item_boost":
-            if items and drinks:
+            if drinks and (items or observation.get("automatic_item_effects")):
                 eligible.append((rule, None))
             continue
         matches = [c for c in (hand if play else drinks) if c[1].get(role, 0) > 0]
         if matches:
             preserve_limited = play and layout == "exam" and turns > 1 and role in {"output", "impression_score", "direct_score"}
-            target, roles, _ = max(matches, key=lambda c: (c[1][role], c[1].get("affinity", 0),
+            target, roles, _ = max(matches, key=lambda c: (c[1][role], c[1].get("turn_item_advantage", 0), c[1].get("affinity", 0),
                                                            preserve_limited and not c[1].get("single_use"), c[2]))
             eligible.append((rule, target))
             if play:
@@ -651,10 +516,24 @@ def choose_battle_action(profile, observation):
                 break
     for rule, target in eligible:
         if rule["role"] == "item_boost":
-            if not next_card or not next_card.get("item_gain"):
+            if not next_card:
                 continue
-            target = _boosting_drink(observation["drinks"], profile, values, items, identities[next_candidate], next_card)
+            target = _boosting_drink(observation["drinks"], profile, values, items, identities[next_candidate], observation.get("automatic_item_effects", {}))
             if target is None:
+                continue
+        if rule["role"] in {"strength_drink", "strength_two", "extend_drink"}:
+            if not next_card:
+                continue
+            after = {**values, "style": profile["style"]}
+            if rule["role"] == "extend_drink":
+                after["stamina"] -= 2
+                after["doubleCostTurns"] = 1
+            else:
+                change_stance("strength2" if rule["role"] == "strength_two" else "strength", after, Counter())
+                if rule["role"] == "strength_two":
+                    after["halfCostTurns"] = 1
+            plan = _card_roles(identities[next_candidate], after, profile, (), items=items)
+            if not plan or rule["role"] != "extend_drink" and plan["direct_score"] <= next_card["direct_score"]:
                 continue
         if rule.get("next_card") and (next_card or {}).get(rule["next_card"], 0) <= 0:
             continue
@@ -671,6 +550,8 @@ def choose_battle_action(profile, observation):
             continue
         tracking = {"possible_item_uses": next_card["item_uses"]} if rule["action"] == "play_card" and items and next_card else {}
         reason = rule["reason"]
+        if rule["role"] == "style_play":
+            reason = f"{profile['effect']}，剩余 {turns} 回合，{reason}"
         if rule["action"] == "play_card" and "verified_upgrade_cost" in identities[target]:
             face = identities[target]
             reason += f"（{face['observed_name']}，已核对普通费用 {face['verified_upgrade_cost']}）"

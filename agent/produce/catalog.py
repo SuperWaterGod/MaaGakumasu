@@ -48,10 +48,14 @@ class SkillCardCatalog:
         self.entries = []
         self.exact_names = set()
         self.literal_entries = defaultdict(set)
+        self.base_ids = defaultdict(set)
         aliases = {}
         if path is not None and aliases_path and aliases_path.exists():
             aliases = json.loads(aliases_path.read_text(encoding="utf-8-sig"))
         for card in self.cards:
+            for game in card.get("game_keys", []):
+                if game.get("table") == "ProduceCard" and game.get("upgradeCount") == 0:
+                    self.base_ids[game["id"]].add(card["id"])
             names = [card["name"], *card.get("aliases", []), *aliases.get(str(card["id"]), [])]
             for name in names:
                 base, plus = split_variant(name)
@@ -172,13 +176,17 @@ class SkillCardCatalog:
                 name_similarity=SequenceMatcher(None, prefix["visible_prefix"], split_variant(recognized)[0]).ratio(),
                 similarity_margin=prefix["candidate_margin"],
             )
+        bases = {base_id for game in card.get("game_keys", []) if game.get("table") == "ProduceCard"
+                 for base_id in self.base_ids.get(game["id"], ())}
         result.update(
+            base_source_id=next(iter(bases)) if len(bases) == 1 else None,
             database_card_id=f"skill_card_{card['id']:04d}",
             source_id=card["id"],
             database_name=card["name"],
             upgraded=bool(card.get("upgraded")),
             plan=card.get("plan"),
             type=card.get("type"),
+            source_type=card.get("sourceType"),
             rarity=card.get("rarity"),
             available_customizations=card.get("availableCustomizations"),
             reference_effect_dsl={key: card.get(key, "") for key in ("conditions", "cost", "actions", "limit", "effects")},
