@@ -2741,5 +2741,13 @@
       ],
       "requires": "extra_turn_useful_and_pay_2_hp_and_handle_double_cost"
     }
+  },
+  "missing_stage_item_effects": {
+    "pitem_01-3-176-0": "at:afterStartOfTurn { if:countCards[deck | discarded]>=12 { drawCard; setScoreBuff(0.05); goodConditionTurns+=1 }; limit:5 }",
+    "pitem_01-3-177-0": "at:afterStartOfTurn { if:countCards[deck | discarded]>=12 { drawCard; setScoreBuff(0.05); concentration+=1 }; limit:5 }",
+    "pitem_02-3-178-0": "at:afterStartOfTurn { if:countCards[deck | discarded]>=12 { drawCard; setScoreBuff(0.05); goodImpressionTurns+=1 }; limit:5 }",
+    "pitem_02-3-179-0": "at:afterStartOfTurn { if:countCards[deck | discarded]>=12 { drawCard; setScoreBuff(0.05); motivation+=1 }; limit:5 }",
+    "pitem_03-3-180-0": "at:afterStartOfTurn { if:countCards[deck | discarded]>=18 { setScoreBuff(0.25); target:effect(fullPower) { g.score+=10 } }; limit:1 }",
+    "pitem_03-3-181-0": "at:afterStartOfTurn { if:countCards[deck | discarded]>=18 { setScoreBuff(0.25); target:effect(strength) { g.score+=10 } }; limit:1 }"
   }
 }

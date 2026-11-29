@@ -8,6 +8,7 @@ from functools import lru_cache
 from collections import Counter, defaultdict
 
 from .resources import REWARD_RULES_NAME, data_directory
+from .item_effects import item_opportunities
 
 RESOURCES = {
     "goodConditionTurns": "good", "perfectConditionTurns": "perfect", "concentration": "focus",
@@ -34,6 +35,14 @@ def debug_choice(capture, context, image, operation, choice):
 def rules():
     path = data_directory(Path(__file__).resolve().parents[2]) / REWARD_RULES_NAME
     return json.loads(path.read_text(encoding="utf-8"))
+
+
+def stage_item_effect(row):
+    """优先使用当前数据库的效果，缺文时按游戏主表 ID 补全。"""
+    if row.get("effects"):
+        return row["effects"]
+    fallback = rules().get("missing_stage_item_effects", {})
+    return next((fallback[g["id"]] for g in row.get("game_keys", ()) if g.get("table") == "ProduceItem" and g.get("id") in fallback), "")
 
 
 def direct_actions(text):
@@ -327,7 +336,7 @@ class SelectionPolicy:
             return self.upgrade_score(key)
         if operation in {"buy", "copy"} and self.at_copy_target(key):
             return NO_MATCH
-        if not self.usable(key) or (operation != "upgrade_result" and row.get("unique") and key in self.owned
+        if not self.usable(key) or (operation not in ("upgrade_result", "battle_select") and row.get("unique") and key in self.owned
                                     and (operation != "buy" or self.catalog.ids[key][0] != "skill_card")):
             return NO_MATCH
         active_roles = set(self.supply)
@@ -359,7 +368,7 @@ class SelectionPolicy:
             # 只展开已确认时点和可支付的单层条件，其他复杂触发留给专项规则。
             trigger = re.fullmatch(
                 r"at:(startOfStage|startOfTurn|endOfTurn|afterStartOfTurn) \{ (?:if:(\w+)>=(\d+) \{ ([^{}]+) \}|([^{}]+?))(?:; limit:\d+)? \}",
-                row["effects"],
+                stage_item_effect(row),
             )
             if trigger and (not trigger[2] or self.supply.get(RESOURCES.get(trigger[2]), 0) >= int(trigger[3])):
                 offers = face_roles(row, trigger[4] or trigger[5])
@@ -371,6 +380,18 @@ class SelectionPolicy:
                 event = rules()["p_item_events"][item]
                 if (not event["fire_limit"] or count < event["fire_limit"]) and self.acquisition_event(event, key):
                     ranked.append((72, "领取可触发" + self.catalog.display_name(item)))
+        if kind == "p_item" and row.get("mode") == "stage":
+            goals = {goal["role"] for goal in rules()["profiles"].get(profile, ())}
+            for path, role in item_opportunities(stage_item_effect(row)):
+                if role not in goals and role not in {"extra", "score_buff", "economy", "draw", "extend"}:
+                    continue
+                pile_gate = next((re.fullmatch(r"if:countCards\[deck \| discarded\]>=(\d+)", step) for step in path
+                                  if step.startswith("if:countCards[deck | discarded]>=")), None)
+                if pile_gate and sum(self.deck_families.values()) < int(pile_gate[1]):
+                    continue
+                conditional = any(step.startswith(("if:", "target:")) for step in path)
+                grade = 22 if conditional else 36
+                ranked.append((grade, ("条件触发可补" if conditional else "道具可补") + LABELS.get(role, "降费")))
         if kind == "p_item" and self.snapshot_matches:
             threshold = next((r["when"] for r in rules()["p_item_thresholds"] if r["id"] == key), None)
             if threshold and self.supply.get(threshold["resource"], 0) >= threshold["min"]:
