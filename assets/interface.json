@@ -30,8 +30,8 @@
         "class_regex": "UnityWndClass",
         "window_regex": "gakumas",
         "screencap": "FramePool",
-        "mouse": "SendMessageWithCursorPos",
-        "keyboard": "SendMessageWithCursorPos"
+        "mouse": "PostMessageWithCursorPos",
+        "keyboard": "PostMessageWithCursorPos"
       },
       "permission_required": true
     },
@@ -93,6 +93,7 @@
   },
   "import": [
     "./tasks/preset.json",
+    "./tasks/produce_resources.json",
     "./tasks/shopping.json",
     "./tasks/produce.json",
     "./tasks/produce_cn.json",
@@ -170,10 +171,6 @@
       "option": [],
       "default_check": true,
       "doc": "$支援卡识别说明",
-      "resource": [
-        "插件版汉化",
-        "DMM插件汉化版"
-      ],
       "label": "$支援卡识别"
     },
     {

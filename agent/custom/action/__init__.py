@@ -5,6 +5,8 @@ from .challenge import *
 from .SupportCards import *
 
 __all__ = [
+    "ProduceUpdateResources",
+    "ProduceResourcesReady",
     "ShoppingCoinGachaAuto",
     "ShoppingDailyExchangeMoneyAuto",
     "ShoppingDailyExchangeAPAuto",
@@ -13,6 +15,7 @@ __all__ = [
     "ProduceChooseNIAEventAuto",
     "ProduceCardsAuto",
     "ProduceSkipShowAuto",
+    "ProduceRewardConfirm",
     "SupportCardsAuto",
     "ProduceChooseWorkAuto",
     "ProduceChooseOptionsAuto",

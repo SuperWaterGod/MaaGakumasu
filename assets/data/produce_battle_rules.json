@@ -1,0 +1,1171 @@
+{
+  "version": 2,
+  "profiles": [
+    {
+      "effect": "理性·好印象",
+      "future_conversion_percent": 250,
+      "layouts": [
+        "exam",
+        "lesson"
+      ],
+      "drink_layouts": [
+        "exam"
+      ],
+      "drink_effects": {
+        "score+=10": "fixed_score",
+        "genki+=7": "shield_drink",
+        "goodImpressionTurns+=3": "impression",
+        "motivation+=3": "motivation_drink",
+        "exchangeHand; fixedStamina+=2": "exchange",
+        "fixedStamina+=6": "heal_drink",
+        "upgradeHand; fixedStamina+=3": "upgrade",
+        "setScoreBuff(0.3,3); halfCostTurns+=3; fixedStamina-=2": "boost",
+        "moveRandomToHand[pIdol & (deck | discarded)]; halfCostTurns+=3": "intrinsic_draw",
+        "setScoreBuff(0.1,5); drawCard(2); fixedStamina-=2; at:afterStartOfTurn { drawCard; limit:5 }": "soda_draw",
+        "score+=goodImpressionTurns; genki+=3": "impression_score",
+        "cardUsesRemaining+=1": "extra",
+        "addRandomUpgradedSSRCardToHand": "random_draw",
+        "at:endOfTurn { goodImpressionTurns+=1 }": "persistent",
+        "at:endOfTurn { motivation+=1 }": "persistent_drive",
+        "at:cardUsed[active] { if:cardRarity!=L { doubleCardEffectCards+=1 }; limit:1; ttl:1 }; fixedStamina-=2; doubleCostTurns+=1": "double_active"
+      },
+      "rules": [
+        {
+          "id": "soda_score_window",
+          "action": "use_drink",
+          "role": "soda_draw",
+          "max_turns": 5,
+          "min_stamina": 6,
+          "reason": "已进入五回合增分窗口，先用苏打提高得分并补牌"
+        },
+        {
+          "id": "score_boost",
+          "action": "use_drink",
+          "role": "boost",
+          "max_turns": 3,
+          "min_stamina": 6,
+          "next_card": "direct_score",
+          "reason": "增分覆盖剩余回合，先提高下一张牌的得分并减费"
+        },
+        {
+          "id": "repeat_active",
+          "action": "use_drink",
+          "role": "double_active",
+          "max_turns": 2,
+          "min_stamina": 8,
+          "min_impression": 10,
+          "hand": "active_conversion",
+          "reason": "手中有可重复发动的主动转分牌，体力足以承担附加代价",
+          "next_card": "active_conversion"
+        },
+        {
+          "id": "last_repeat_score",
+          "action": "use_drink",
+          "role": "double_active",
+          "max_turns": 1,
+          "min_stamina": 8,
+          "next_card": "repeatable_score",
+          "reason": "最后一回合用特效重复发动下一张可得分的主动牌"
+        },
+        {
+          "id": "boost_item_score",
+          "action": "use_drink",
+          "role": "item_boost",
+          "reason": "先用能提高下一张牌道具联动得分的饮料"
+        },
+        {
+          "id": "finish_drink",
+          "action": "use_drink",
+          "role": "impression_score",
+          "max_turns": 2,
+          "min_impression": 10,
+          "min_peak_percent": 85,
+          "reason": "收尾且当前属性倍率接近本场已见最高值，将好印象转分"
+        },
+        {
+          "id": "last_impression_drink",
+          "action": "use_drink",
+          "role": "impression_score",
+          "max_turns": 1,
+          "min_impression": 1,
+          "reason": "收尾时将已积累的好印象转分"
+        },
+        {
+          "id": "extend_hand",
+          "action": "use_drink",
+          "role": "extra",
+          "min_useful_cards": 2,
+          "hand": "needs_extra_use",
+          "reason": "至少两张成长或得分牌会消耗行动，补一次出牌机会"
+        },
+        {
+          "id": "last_score_drink",
+          "action": "use_drink",
+          "role": "fixed_score",
+          "max_turns": 1,
+          "reason": "最后一回合兑现固定分数"
+        },
+        {
+          "id": "persistent_drink",
+          "action": "use_drink",
+          "role": "persistent",
+          "min_turns": 3,
+          "reason": "前段建立每回合末的好印象增长"
+        },
+        {
+          "id": "grow_drink",
+          "action": "use_drink",
+          "role": "impression",
+          "min_turns": 3,
+          "reason": "提前补好印象，让后续回合受益"
+        },
+        {
+          "id": "drive_engine",
+          "action": "use_drink",
+          "role": "persistent_drive",
+          "once_per_battle": true,
+          "min_turns": 4,
+          "hand": "sustained_drive",
+          "reason": "手牌需要干劲或固有联动需要元气，趁剩余回合较多建立持续干劲"
+        },
+        {
+          "id": "enable_drive",
+          "action": "use_drink",
+          "role": "motivation_drink",
+          "hand": "unlock_drive",
+          "reason": "补足手中技能牌的干劲门槛"
+        },
+        {
+          "id": "boost_drive_score",
+          "action": "use_drink",
+          "role": "motivation_drink",
+          "next_card": "drive_score",
+          "reason": "下一张牌按干劲得分，先用咖啡提高本次输出"
+        },
+        {
+          "id": "upgrade_hand",
+          "action": "use_drink",
+          "role": "upgrade",
+          "hand": "upgradable",
+          "reason": "当前有可用的未强化成长或输出牌，强化后重新识别"
+        },
+        {
+          "id": "draw_soda",
+          "action": "use_drink",
+          "role": "soda_draw",
+          "min_turns": 3,
+          "min_stamina": 6,
+          "hand": "weak",
+          "reason": "缺少成长及输出牌，趁尚有后续回合补牌"
+        },
+        {
+          "id": "call_intrinsic",
+          "action": "use_drink",
+          "role": "intrinsic_draw",
+          "hand": "weak",
+          "reason": "当前手牌缺少成长及输出，尝试补入固有牌并减费"
+        },
+        {
+          "id": "generate_card",
+          "action": "use_drink",
+          "role": "random_draw",
+          "hand": "weak",
+          "reason": "当前手牌缺少成长及输出，生成新牌后重新评估"
+        },
+        {
+          "id": "exchange_weak",
+          "action": "use_drink",
+          "role": "exchange",
+          "hand": "weak",
+          "reason": "整手缺少有效成长或输出，再换牌"
+        },
+        {
+          "id": "protect_stamina",
+          "action": "use_drink",
+          "role": "shield_drink",
+          "max_stamina": 10,
+          "max_genki": 3,
+          "reason": "体力与元气均低，先补元气承担普通费用"
+        },
+        {
+          "id": "heal_low",
+          "action": "use_drink",
+          "role": "heal_drink",
+          "max_stamina": 8,
+          "reason": "体力已低，回复后再选牌"
+        },
+        {
+          "id": "extend_turn",
+          "action": "play_card",
+          "role": "extend",
+          "reason": "延长战斗并保留本回合的用牌机会"
+        },
+        {
+          "id": "item_sequence",
+          "action": "play_card",
+          "role": "item_sequence",
+          "reason": "按出牌后的道具收益和手中可接的一张牌选择"
+        },
+        {
+          "id": "free_conversion",
+          "action": "play_card",
+          "role": "extra_score",
+          "min_impression": 1,
+          "reason": "优先打出能转分并保留行动的牌"
+        },
+        {
+          "id": "build_and_extend",
+          "action": "play_card",
+          "role": "extra_impression",
+          "reason": "叠好印象并保留继续出牌的机会"
+        },
+        {
+          "id": "drive_and_extend",
+          "action": "play_card",
+          "role": "extra_drive",
+          "hand": "needs_drive",
+          "reason": "用追加行动补充后续手牌需要的干劲"
+        },
+        {
+          "id": "cycle_card",
+          "action": "play_card",
+          "role": "cycle",
+          "reason": "优先用可继续行动的补牌或强化调整当前手牌"
+        },
+        {
+          "id": "setup_impression",
+          "action": "play_card",
+          "role": "engine",
+          "min_turns": 3,
+          "reason": "前段建立持续成长、追加触发或好印象增幅"
+        },
+        {
+          "id": "set_score_buff",
+          "action": "play_card",
+          "role": "score_boost",
+          "min_turns": 3,
+          "hand": "conversion",
+          "reason": "已有转分牌时为后续输出铺设增分"
+        },
+        {
+          "id": "grow_existing",
+          "action": "play_card",
+          "role": "multiply",
+          "min_impression": 10,
+          "min_turns": 2,
+          "reason": "好印象已有积累，用乘算效果继续放大"
+        },
+        {
+          "id": "item_threshold",
+          "action": "play_card",
+          "role": "threshold",
+          "min_turns": 2,
+          "reason": "本牌可达到已持有 P 道具的回合末好印象门槛"
+        },
+        {
+          "id": "sustain",
+          "action": "play_card",
+          "role": "sustain",
+          "max_stamina": 8,
+          "max_genki": 3,
+          "min_turns": 2,
+          "reason": "体力较低时用回复或元气维持后续用牌"
+        },
+        {
+          "id": "finish_best",
+          "action": "play_card",
+          "role": "output",
+          "max_turns": 2,
+          "reason": "收尾时比较本牌可见的直接得分和本回合末好印象贡献"
+        },
+        {
+          "id": "early_convert",
+          "action": "play_card",
+          "role": "peak_conversion",
+          "min_impression": 15,
+          "min_multiplier": 150,
+          "min_peak_percent": 75,
+          "reason": "好印象已高，在高属性倍率回合提前转分"
+        },
+        {
+          "id": "repeat_score",
+          "action": "play_card",
+          "role": "persistent_score",
+          "min_turns": 3,
+          "reason": "元气或干劲已成形，建立后续回合的持续得分"
+        },
+        {
+          "id": "convert_before_discard",
+          "action": "play_card",
+          "role": "profitable_conversion",
+          "min_turns": 3,
+          "max_turns": 5,
+          "min_impression": 15,
+          "reason": "本回合手牌将弃置，当前得分超过继续叠层及后续转分的估计收益"
+        },
+        {
+          "id": "build_card",
+          "action": "play_card",
+          "role": "impression",
+          "min_turns": 3,
+          "reason": "回合尚多，优先积累好印象"
+        },
+        {
+          "id": "late_growth",
+          "action": "play_card",
+          "role": "impression",
+          "reason": "仍可通过回合末好印象得分"
+        },
+        {
+          "id": "repeatable",
+          "action": "play_card",
+          "role": "engine",
+          "min_impression": 1,
+          "reason": "好印象已有基础，利用当前仍能生效的增幅"
+        },
+        {
+          "id": "direct_output",
+          "action": "play_card",
+          "role": "direct_score",
+          "reason": "没有更优的成长组合，按可见元气、干劲或直接分数输出"
+        },
+        {
+          "id": "build_drive_with_extra_use",
+          "action": "play_card",
+          "role": "extra_drive",
+          "min_turns": 2,
+          "min_stamina": 9,
+          "reason": "体力充足，先补干劲并返还这次出牌机会"
+        },
+        {
+          "id": "free_setup",
+          "action": "play_card",
+          "role": "free_setup",
+          "reason": "维持行动次数，补上元气、防护或费用减免"
+        },
+        {
+          "id": "reduce_cost",
+          "action": "play_card",
+          "role": "economy",
+          "min_turns": 3,
+          "reason": "前段降低后续用牌费用"
+        },
+        {
+          "id": "gain_drive",
+          "action": "play_card",
+          "role": "drive",
+          "min_turns": 2,
+          "hand": "needs_drive",
+          "reason": "在前段为干劲费用或条件积累资源"
+        },
+        {
+          "id": "prepare_guard_trigger",
+          "action": "play_card",
+          "role": "active_guard_setup",
+          "min_turns": 3,
+          "max_genki": 9,
+          "hand": "active",
+          "reason": "手中有主动牌且元气不足，建立后续主动出牌补元气的触发"
+        },
+        {
+          "id": "guard",
+          "action": "play_card",
+          "role": "guard",
+          "max_genki": 9,
+          "min_turns": 2,
+          "reason": "元气偏低时为后续费用补元气"
+        },
+        {
+          "id": "replace_weak",
+          "action": "play_card",
+          "role": "exchange",
+          "hand": "weak",
+          "reason": "整手缺少成长和输出，换牌后再决策"
+        },
+        {
+          "id": "hand_support",
+          "action": "play_card",
+          "role": "support",
+          "hand": "weak",
+          "reason": "缺少有效成长和输出时调整手牌"
+        },
+        {
+          "id": "prepare_trigger",
+          "action": "play_card",
+          "role": "register_effect",
+          "min_turns": 3,
+          "reason": "缺少即时成长或输出，利用返还行动的牌登记后续效果"
+        }
+      ]
+    },
+    {
+      "effect": "感性·好调",
+      "style": "good",
+      "group": "sense",
+      "layouts": [
+        "exam",
+        "lesson"
+      ],
+      "drink_layouts": [
+        "exam"
+      ]
+    },
+    {
+      "effect": "感性·集中",
+      "style": "focus",
+      "group": "sense",
+      "layouts": [
+        "exam",
+        "lesson"
+      ],
+      "drink_layouts": [
+        "exam"
+      ]
+    },
+    {
+      "effect": "理性·干劲",
+      "style": "drive",
+      "group": "logic",
+      "layouts": [
+        "exam",
+        "lesson"
+      ],
+      "drink_layouts": [
+        "exam"
+      ]
+    },
+    {
+      "effect": "非凡·强气",
+      "style": "strength",
+      "group": "anomaly",
+      "layouts": [
+        "exam",
+        "lesson"
+      ],
+      "drink_layouts": [
+        "exam"
+      ]
+    },
+    {
+      "effect": "非凡·温存",
+      "style": "preservation",
+      "group": "anomaly",
+      "layouts": [
+        "exam",
+        "lesson"
+      ],
+      "drink_layouts": [
+        "exam"
+      ]
+    },
+    {
+      "effect": "非凡·全力",
+      "style": "charge",
+      "group": "anomaly",
+      "layouts": [
+        "exam",
+        "lesson"
+      ],
+      "drink_layouts": [
+        "exam"
+      ]
+    }
+  ],
+  "verified_upgrades": {
+    "catalog_sha256": "8daa60eaea949356d3a565be915d37283f0d0532af8d63279859954bcadf9c4b",
+    "costs": {
+      "2:2": 2,
+      "8:2": 4,
+      "10:2": 4,
+      "10:3": 3,
+      "25:2": 3,
+      "25:3": 2,
+      "27:2": 3,
+      "27:3": 2,
+      "45:2": 4,
+      "45:3": 3,
+      "55:2": 1,
+      "55:3": 0,
+      "59:2": 2,
+      "67:2": 2,
+      "67:3": 1,
+      "69:2": 2,
+      "69:3": 1,
+      "79:2": 1,
+      "79:3": 0,
+      "85:2": 4,
+      "85:3": 3,
+      "95:2": 2,
+      "95:3": 1,
+      "111:2": 3,
+      "111:3": 2,
+      "113:2": 2,
+      "113:3": 1,
+      "115:2": 1,
+      "115:3": 0,
+      "125:2": 4,
+      "125:3": 3,
+      "127:2": 3,
+      "127:3": 2,
+      "131:2": 4,
+      "131:3": 3,
+      "135:2": 3,
+      "135:3": 2,
+      "149:2": 5,
+      "149:3": 4,
+      "159:2": 1,
+      "159:3": 0,
+      "161:2": 1,
+      "161:3": 0,
+      "167:2": 4,
+      "167:3": 3,
+      "175:2": 3,
+      "175:3": 2,
+      "191:2": 1,
+      "191:3": 0,
+      "195:2": 5,
+      "195:3": 4,
+      "201:2": 5,
+      "201:3": 4,
+      "203:2": 1,
+      "203:3": 0,
+      "205:2": 3,
+      "205:3": 2,
+      "209:2": 2,
+      "209:3": 1,
+      "223:2": 5,
+      "223:3": 4,
+      "227:2": 1,
+      "227:3": 0,
+      "235:2": 2,
+      "235:3": 1,
+      "241:2": 1,
+      "241:3": 0,
+      "247:2": 0,
+      "249:2": 1,
+      "249:3": 0,
+      "253:2": 0,
+      "257:2": 5,
+      "257:3": 4,
+      "259:2": 5,
+      "259:3": 4,
+      "261:2": 3,
+      "261:3": 2,
+      "263:2": 1,
+      "263:3": 0,
+      "275:2": 3,
+      "275:3": 2,
+      "279:2": 3,
+      "289:2": 6,
+      "289:3": 5,
+      "291:2": 7,
+      "291:3": 6,
+      "309:2": 4,
+      "309:3": 3,
+      "319:2": 4,
+      "319:3": 3,
+      "329:2": 2,
+      "329:3": 1,
+      "351:2": 5,
+      "353:2": 3,
+      "353:3": 2,
+      "361:2": 5,
+      "365:2": 3,
+      "365:3": 2,
+      "371:2": 6,
+      "371:3": 5,
+      "373:2": 1,
+      "373:3": 0,
+      "375:2": 2,
+      "375:3": 1,
+      "377:2": 1,
+      "377:3": 0,
+      "381:2": 4,
+      "381:3": 3,
+      "383:2": 5,
+      "383:3": 4,
+      "385:2": 3,
+      "385:3": 2,
+      "387:2": 1,
+      "387:3": 0,
+      "389:2": 1,
+      "389:3": 0,
+      "391:2": 3,
+      "391:3": 2,
+      "393:2": 1,
+      "393:3": 0,
+      "395:2": 2,
+      "395:3": 1,
+      "397:2": 1,
+      "397:3": 0,
+      "401:2": 4,
+      "401:3": 3,
+      "403:2": 3,
+      "403:3": 2,
+      "409:2": 3,
+      "409:3": 2,
+      "413:2": 4,
+      "417:2": 5,
+      "417:3": 4,
+      "419:2": 1,
+      "419:3": 0,
+      "421:2": 3,
+      "421:3": 2,
+      "423:2": 1,
+      "423:3": 0,
+      "429:2": 4,
+      "429:3": 3,
+      "431:2": 6,
+      "431:3": 5,
+      "433:2": 7,
+      "433:3": 6,
+      "435:2": 6,
+      "435:3": 5,
+      "437:2": 9,
+      "437:3": 8,
+      "439:2": 7,
+      "439:3": 6,
+      "443:2": 8,
+      "443:3": 7,
+      "451:2": 5,
+      "451:3": 4,
+      "455:2": 4,
+      "455:3": 2,
+      "477:2": 5,
+      "477:3": 4,
+      "479:2": 3,
+      "485:2": 10,
+      "485:3": 9,
+      "519:2": 3,
+      "519:3": 2,
+      "521:2": 3,
+      "521:3": 2,
+      "523:2": 5,
+      "533:2": 2,
+      "533:3": 1,
+      "537:2": 3,
+      "537:3": 2,
+      "541:2": 4,
+      "541:3": 3,
+      "543:2": 2,
+      "543:3": 1,
+      "545:2": 6,
+      "545:3": 5,
+      "549:2": 4,
+      "549:3": 3,
+      "571:2": 5,
+      "571:3": 4,
+      "579:2": 6,
+      "579:3": 5,
+      "583:2": 0,
+      "585:2": 3,
+      "585:3": 2,
+      "593:2": 3,
+      "593:3": 2,
+      "595:2": 2,
+      "595:3": 1,
+      "613:2": 5,
+      "613:3": 4,
+      "617:2": 1,
+      "617:3": 0,
+      "631:2": 5,
+      "631:3": 4,
+      "637:2": 2,
+      "637:3": 1,
+      "643:2": 1,
+      "643:3": 0,
+      "645:2": 2,
+      "645:3": 1,
+      "647:2": 2,
+      "647:3": 1,
+      "649:2": 1,
+      "649:3": 0,
+      "651:2": 1,
+      "651:3": 0,
+      "655:2": 1,
+      "655:3": 0,
+      "657:2": 2,
+      "657:3": 1,
+      "659:2": 2,
+      "659:3": 1,
+      "661:2": 1,
+      "661:3": 0,
+      "663:2": 2,
+      "663:3": 1,
+      "665:2": 1,
+      "665:3": 0,
+      "667:2": 3,
+      "667:3": 2,
+      "669:2": 1,
+      "669:3": 0,
+      "673:2": 1,
+      "673:3": 0,
+      "675:2": 0,
+      "677:2": 1,
+      "677:3": 0,
+      "679:2": 1,
+      "679:3": 0,
+      "681:2": 1,
+      "681:3": 0,
+      "685:2": 1,
+      "685:3": 0,
+      "687:2": 1,
+      "687:3": 0,
+      "689:2": 1,
+      "689:3": 0,
+      "691:2": 2,
+      "691:3": 1,
+      "693:2": 2,
+      "693:3": 1,
+      "695:2": 2,
+      "695:3": 1,
+      "697:2": 1,
+      "697:3": 0,
+      "699:2": 2,
+      "699:3": 1,
+      "701:2": 1,
+      "701:3": 0,
+      "703:2": 3,
+      "703:3": 2,
+      "705:2": 3,
+      "705:3": 2,
+      "707:2": 1,
+      "707:3": 0,
+      "709:2": 2,
+      "709:3": 1,
+      "711:2": 1,
+      "711:3": 0,
+      "715:2": 4,
+      "715:3": 3,
+      "717:2": 1,
+      "717:3": 0,
+      "719:2": 2,
+      "719:3": 1,
+      "734:2": 2,
+      "734:3": 1,
+      "756:2": 2,
+      "756:3": 1,
+      "766:2": 2,
+      "766:3": 1,
+      "790:2": 0,
+      "790:3": 0,
+      "792:2": 0,
+      "792:3": 0,
+      "794:2": 0,
+      "794:3": 0,
+      "798:2": 2,
+      "798:3": 1,
+      "800:2": 3,
+      "800:3": 2,
+      "808:2": 2,
+      "808:3": 1,
+      "820:2": 1,
+      "820:3": 0,
+      "824:2": 3,
+      "826:2": 1,
+      "826:3": 0,
+      "828:2": 1,
+      "828:3": 0,
+      "848:2": 1,
+      "848:3": 0,
+      "852:2": 3,
+      "852:3": 1,
+      "856:2": 3,
+      "856:3": 2,
+      "858:2": 4,
+      "858:3": 3,
+      "882:2": 4,
+      "882:3": 3,
+      "890:2": 1,
+      "890:3": 0,
+      "892:2": 2,
+      "892:3": 1,
+      "894:2": 3,
+      "894:3": 2,
+      "896:2": 3,
+      "896:3": 2,
+      "898:2": 3,
+      "898:3": 2,
+      "900:2": 3,
+      "900:3": 2,
+      "902:2": 4,
+      "902:3": 3,
+      "906:2": 4,
+      "906:3": 3,
+      "908:2": 2,
+      "908:3": 1,
+      "920:2": 4,
+      "920:3": 3
+    }
+  },
+  "style_groups": {
+    "common": {
+      "drink_effects": {
+        "score+=10": "fixed_score",
+        "genki+=7": "shield_drink",
+        "exchangeHand; fixedStamina+=2": "exchange",
+        "fixedStamina+=6": "heal_drink",
+        "upgradeHand; fixedStamina+=3": "upgrade",
+        "setScoreBuff(0.3,3); halfCostTurns+=3; fixedStamina-=2": "boost",
+        "moveRandomToHand[pIdol & (deck | discarded)]; halfCostTurns+=3": "intrinsic_draw",
+        "setScoreBuff(0.1,5); drawCard(2); fixedStamina-=2; at:afterStartOfTurn { drawCard; limit:5 }": "soda_draw",
+        "cardUsesRemaining+=1": "extra",
+        "addRandomUpgradedSSRCardToHand": "random_draw"
+      },
+      "rules": [
+        {
+          "id": "soda_score_window",
+          "action": "use_drink",
+          "role": "soda_draw",
+          "max_turns": 5,
+          "min_stamina": 6,
+          "reason": "已进入五回合增分窗口，先用苏打提高得分并补牌"
+        },
+        {
+          "id": "score_boost",
+          "action": "use_drink",
+          "role": "boost",
+          "max_turns": 3,
+          "min_stamina": 6,
+          "next_card": "direct_score",
+          "reason": "增分覆盖剩余回合，先提高下一张牌的得分并减费"
+        },
+        {
+          "id": "extend_hand",
+          "action": "use_drink",
+          "role": "extra",
+          "min_useful_cards": 2,
+          "hand": "needs_extra_use",
+          "reason": "至少两张成长或得分牌会消耗行动，补一次出牌机会"
+        },
+        {
+          "id": "last_score_drink",
+          "action": "use_drink",
+          "role": "fixed_score",
+          "max_turns": 1,
+          "reason": "最后一回合兑现固定分数"
+        },
+        {
+          "id": "upgrade_hand",
+          "action": "use_drink",
+          "role": "upgrade",
+          "hand": "upgradable",
+          "reason": "当前有可用的未强化成长或输出牌，强化后重新识别"
+        },
+        {
+          "id": "call_intrinsic",
+          "action": "use_drink",
+          "role": "intrinsic_draw",
+          "hand": "weak",
+          "reason": "当前手牌缺少成长及输出，尝试补入固有牌并减费"
+        },
+        {
+          "id": "generate_card",
+          "action": "use_drink",
+          "role": "random_draw",
+          "hand": "weak",
+          "reason": "当前手牌缺少成长及输出，生成新牌后重新评估"
+        },
+        {
+          "id": "exchange_weak",
+          "action": "use_drink",
+          "role": "exchange",
+          "hand": "weak",
+          "reason": "整手缺少有效成长或输出，再换牌"
+        },
+        {
+          "id": "protect_stamina",
+          "action": "use_drink",
+          "role": "shield_drink",
+          "max_stamina": 10,
+          "max_genki": 3,
+          "reason": "体力与元气均低，先补元气承担普通费用"
+        },
+        {
+          "id": "heal_low",
+          "action": "use_drink",
+          "role": "heal_drink",
+          "max_stamina": 8,
+          "reason": "体力已低，回复后再选牌"
+        },
+        {
+          "id": "style_play",
+          "action": "play_card",
+          "role": "style_play",
+          "reason": "比较当前得分、后续成长与返还行动后的手牌收益"
+        },
+        {
+          "id": "reduce_cost",
+          "action": "play_card",
+          "role": "economy",
+          "min_turns": 3,
+          "reason": "前段降低后续用牌费用"
+        },
+        {
+          "id": "guard",
+          "action": "play_card",
+          "role": "guard",
+          "max_genki": 9,
+          "min_turns": 2,
+          "reason": "元气偏低时为后续费用补元气"
+        },
+        {
+          "id": "hand_support",
+          "action": "play_card",
+          "role": "support",
+          "hand": "weak",
+          "reason": "缺少有效成长和输出时调整手牌"
+        },
+        {
+          "id": "prepare_trigger",
+          "action": "play_card",
+          "role": "register_effect",
+          "min_turns": 3,
+          "reason": "缺少即时成长或输出，利用返还行动的牌登记后续效果"
+        }
+      ]
+    },
+    "sense": {
+      "drink_effects": {
+        "goodConditionTurns+=3": "good",
+        "concentration+=3": "focus",
+        "at:endOfTurn { concentration+=1 }": "focus_engine",
+        "perfectConditionTurns+=1; genki+=9": "perfect",
+        "perfectConditionTurns+=2; upgradeHand": "perfect_upgrade",
+        "moveSelectedToHand[deck | discarded]; nullifyCostCards+=2; fixedStamina-=2; doubleCostTurns+=1": "retrieve_card"
+      },
+      "rules": [
+        {
+          "id": "boost_item_score",
+          "action": "use_drink",
+          "role": "item_boost",
+          "reason": "先用瓶提高下一张牌的道具联动收益"
+        },
+        {
+          "id": "retrieve_card",
+          "action": "use_drink",
+          "role": "retrieve_card",
+          "reason": "当前手牌缺少有效成长或输出，取牌并利用费用免除",
+          "hand": "weak",
+          "min_stamina": 7
+        },
+        {
+          "id": "focus_engine",
+          "action": "use_drink",
+          "role": "focus_engine",
+          "reason": "提前建立每回合末的集中增长",
+          "min_turns": 3,
+          "once_per_battle": true
+        },
+        {
+          "id": "good",
+          "action": "use_drink",
+          "role": "good",
+          "reason": "补好调以覆盖输出回合",
+          "hand": "need_good",
+          "min_turns": 2,
+          "once_per_battle": true
+        },
+        {
+          "id": "focus",
+          "action": "use_drink",
+          "role": "focus",
+          "reason": "先加集中，提高后续逐段得分",
+          "min_turns": 2
+        },
+        {
+          "id": "final_focus",
+          "action": "use_drink",
+          "role": "focus",
+          "reason": "最后一回合给手中的输出牌补集中",
+          "next_card": "direct_score"
+        },
+        {
+          "id": "final_good",
+          "action": "use_drink",
+          "role": "good",
+          "reason": "给最后的输出铺好调",
+          "hand": "need_good",
+          "next_card": "direct_score"
+        },
+        {
+          "id": "perfect_upgrade",
+          "action": "use_drink",
+          "role": "perfect_upgrade",
+          "reason": "已有好调，强化当前输出手牌并叠绝好调",
+          "hand": "perfect_window",
+          "next_card": "direct_score"
+        },
+        {
+          "id": "perfect",
+          "action": "use_drink",
+          "role": "perfect",
+          "reason": "已有好调，给本回合输出叠绝好调",
+          "hand": "perfect_window",
+          "next_card": "direct_score"
+        }
+      ]
+    },
+    "logic": {
+      "drink_effects": {
+        "goodImpressionTurns+=3": "impression",
+        "motivation+=3": "motivation_drink",
+        "score+=goodImpressionTurns; genki+=3": "impression_score",
+        "at:endOfTurn { goodImpressionTurns+=1 }": "persistent",
+        "at:endOfTurn { motivation+=1 }": "persistent_drive",
+        "at:cardUsed[active] { if:cardRarity!=L { doubleCardEffectCards+=1 }; limit:1; ttl:1 }; fixedStamina-=2; doubleCostTurns+=1": "double_active"
+      },
+      "rules": [
+        {
+          "id": "boost_item_score",
+          "action": "use_drink",
+          "role": "item_boost",
+          "reason": "先用瓶提高下一张牌的道具联动收益"
+        },
+        {
+          "id": "impression",
+          "action": "use_drink",
+          "role": "impression",
+          "reason": "前段补好印象，利用后续回合末的被动得分",
+          "min_turns": 3
+        },
+        {
+          "id": "last_repeat_score",
+          "action": "use_drink",
+          "role": "double_active",
+          "max_turns": 1,
+          "min_stamina": 8,
+          "next_card": "repeatable_score",
+          "reason": "最后一回合用特效重复发动下一张可得分的主动牌"
+        },
+        {
+          "id": "last_impression_drink",
+          "action": "use_drink",
+          "role": "impression_score",
+          "max_turns": 1,
+          "min_impression": 1,
+          "reason": "收尾时将已积累的好印象转分"
+        },
+        {
+          "id": "persistent_drink",
+          "action": "use_drink",
+          "role": "persistent",
+          "min_turns": 3,
+          "reason": "前段建立每回合末的好印象增长"
+        },
+        {
+          "id": "drive_engine",
+          "action": "use_drink",
+          "role": "persistent_drive",
+          "once_per_battle": true,
+          "min_turns": 4,
+          "hand": "sustained_drive",
+          "reason": "手牌需要干劲或固有联动需要元气，趁剩余回合较多建立持续干劲"
+        },
+        {
+          "id": "enable_drive",
+          "action": "use_drink",
+          "role": "motivation_drink",
+          "hand": "unlock_drive",
+          "reason": "补足手中技能牌的干劲门槛"
+        },
+        {
+          "id": "boost_drive_score",
+          "action": "use_drink",
+          "role": "motivation_drink",
+          "next_card": "drive_score",
+          "reason": "下一张牌按干劲得分，先用咖啡提高本次输出"
+        },
+        {
+          "id": "drive_growth",
+          "action": "use_drink",
+          "role": "persistent_drive",
+          "reason": "前段积累干劲，提高后续元气收益",
+          "min_turns": 4,
+          "once_per_battle": true
+        },
+        {
+          "id": "motivation_drink",
+          "action": "use_drink",
+          "role": "motivation_drink",
+          "reason": "先补干劲，提高下一张牌获得的元气",
+          "next_card": "adds_guard"
+        },
+        {
+          "id": "shield_drink",
+          "action": "use_drink",
+          "role": "shield_drink",
+          "reason": "在按元气转分前补足元气",
+          "next_card": "uses_guard"
+        }
+      ]
+    },
+    "anomaly": {
+      "drink_effects": {
+        "setStance(strength); fullPowerCharge+=1": "strength_drink",
+        "setStance(preservation); fullPowerCharge+=2": "preserve_drink",
+        "setStance(strength2); halfCostTurns+=1": "strength_two",
+        "at:startOfTurn { fullPowerCharge+=1 }": "charge_engine",
+        "turnsRemaining+=1; fixedStamina-=2; doubleCostTurns+=1": "extend_drink",
+        "holdSelected[deck | discarded]; setStance(preservation2)": "hold_card"
+      },
+      "rules": [
+        {
+          "id": "boost_item_score",
+          "action": "use_drink",
+          "role": "item_boost",
+          "reason": "先用瓶提高下一张牌的道具联动收益"
+        },
+        {
+          "id": "hold_card",
+          "action": "use_drink",
+          "role": "hold_card",
+          "reason": "进入温存二阶，为后续回合保留一张流派牌",
+          "hand": "can_hold",
+          "min_turns": 2
+        },
+        {
+          "id": "charge_engine",
+          "action": "use_drink",
+          "role": "charge_engine",
+          "reason": "提前建立每回合充能",
+          "min_turns": 3,
+          "hand": "charge_window",
+          "once_per_battle": true
+        },
+        {
+          "id": "strength_two",
+          "action": "use_drink",
+          "role": "strength_two",
+          "reason": "进入强气二阶并减费，给当前输出加成",
+          "hand": "enter_strength",
+          "next_card": "direct_score"
+        },
+        {
+          "id": "strength_drink",
+          "action": "use_drink",
+          "role": "strength_drink",
+          "reason": "在可见得分牌前切入强气",
+          "hand": "enter_strength",
+          "next_card": "direct_score"
+        },
+        {
+          "id": "preserve_drink",
+          "action": "use_drink",
+          "role": "preserve_drink",
+          "reason": "进入温存并为之后的全力回合充能",
+          "hand": "enter_preservation"
+        },
+        {
+          "id": "extend_drink",
+          "action": "use_drink",
+          "role": "extend_drink",
+          "reason": "临近收尾且体力充足，延长战斗一回合",
+          "max_turns": 2,
+          "min_stamina": 12,
+          "once_per_battle": true
+        }
+      ]
+    }
+  }
+}

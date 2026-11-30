@@ -1,0 +1,19 @@
+{
+  "ProduceResourceWarning": {
+    "action": "DoNothing",
+    "pre_delay": 0,
+    "post_delay": 0
+  },
+  "ProduceUpdateResources": {
+    "recognition": {
+      "type": "DirectHit",
+      "param": {}
+    },
+    "action": {
+      "type": "Custom",
+      "param": {
+        "custom_action": "ProduceUpdateResources"
+      }
+    }
+  }
+}

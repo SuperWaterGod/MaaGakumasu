@@ -92,7 +92,7 @@
       }
     },
     "focus": {
-      "Node.Action.Succeeded": "[color:DeepSkyBlue]扭蛋已兑换[/color]"
+      "Node.Action.Succeeded": "[color:LimeGreen]扭蛋已兑换[/color]"
     },
     "next": [
       "[JumpBack]CloseButton",
@@ -109,7 +109,7 @@
       170
     ],
     "threshold": 0.9
-    },
+  },
   "ShoppingCoinGachaBuy": {
     "recognition": {
       "type": "OCR",
@@ -126,9 +126,9 @@
           "非凡扭蛋"
         ],
         "roi": [
-          40, 
-          280, 
-          300, 
+          40,
+          280,
+          300,
           900
         ]
       }

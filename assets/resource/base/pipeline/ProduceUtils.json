@@ -38,6 +38,14 @@
       "param": {}
     }
   },
+  "ProduceEventPageFocus": {
+    "action": "DoNothing",
+    "pre_delay": 0,
+    "post_delay": 0,
+    "focus": {
+      "Node.ActionNode.Succeeded": "[color:DeepSkyBlue]路线选择 - 进入事件页面[/color]"
+    }
+  },
   "ProduceEventResultButton": {
     "recognition": {
       "type": "TemplateMatch",
@@ -225,7 +233,17 @@
       "param": {}
     }
   },
+  "ProduceRestEntry": {
+    "timeout": 4000,
+    "pre_delay": 0,
+    "post_delay": 0,
+    "next": [
+      "ProduceTakeRest",
+      "ProduceChooseRest"
+    ]
+  },
   "ProduceChooseRest": {
+    "timeout": 4000,
     "recognition": {
       "type": "TemplateMatch",
       "param": {
@@ -237,6 +255,48 @@
       "param": {}
     },
     "post_wait_freezes": 200,
+    "next": [
+      "ProduceTakeRest"
+    ],
+    "on_error": [
+      "ProduceRestRetryCheck"
+    ]
+  },
+  "ProduceRestRetryCheck": {
+    "timeout": 0,
+    "rate_limit": 0,
+    "pre_delay": 0,
+    "post_delay": 0,
+    "next": [
+      "ProduceTakeRest",
+      "ProduceChooseRestRetry"
+    ]
+  },
+  "ProduceChooseRestRetry": {
+    "timeout": 4000,
+    "recognition": {
+      "type": "And",
+      "param": {
+        "all_of": [
+          "ProduceChooseRest",
+          {
+            "recognition": "Or",
+            "any_of": [
+              "ProduceChooseEventFlag",
+              "ProduceChooseNIAEventFlag"
+            ]
+          }
+        ]
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {}
+    },
+    "post_wait_freezes": 200,
+    "focus": {
+      "Node.Action.Succeeded": "休息 - 已补点休息按钮"
+    },
     "next": [
       "ProduceTakeRest"
     ]
@@ -355,7 +415,10 @@
           393,
           97
         ],
-        "expected": "手札のスキルカードが0枚です"
+        "expected": [
+          "手札.{0,10}カード[がは]?\\s*[0０]\\s*枚",
+          "手牌.{0,6}技能卡[为有]?\\s*[0０]\\s*张"
+        ]
       }
     },
     "action": {
@@ -492,6 +555,148 @@
       "param": {}
     }
   },
+  "ProducePopup": {
+    "recognition": {
+      "type": "Or",
+      "param": {
+        "any_of": [
+          "ProduceSkipChatFlag",
+          "ProduceShoppingCancelEdit",
+          "ProduceStaminaFullPopup"
+        ]
+      }
+    },
+    "pre_delay": 0,
+    "post_delay": 0,
+    "next": [
+      "ProduceSkipChatFlag",
+      "ProduceShoppingCancelEdit",
+      "ProduceStaminaFullPopup"
+    ]
+  },
+  "ProduceShoppingCancelEdit": {
+    "timeout": 4000,
+    "recognition": {
+      "type": "And",
+      "param": {
+        "all_of": [
+          {
+            "recognition": "TemplateMatch",
+            "roi": [
+              80,
+              1110,
+              275,
+              100
+            ],
+            "template": "produce/cancel.png"
+          },
+          {
+            "recognition": "Or",
+            "any_of": [
+              "ProduceChooseStrengthenConfirm",
+              "ProduceShoppingDeleteConfirm",
+              {
+                "recognition": "And",
+                "all_of": [
+                  {
+                    "recognition": "TemplateMatch",
+                    "roi": [
+                      0,
+                      28,
+                      182,
+                      58
+                    ],
+                    "template": [
+                      "produce/strengthen_icon.png",
+                      "produce/delete_icon.png"
+                    ]
+                  },
+                  {
+                    "recognition": "OCR",
+                    "roi": [
+                      477,
+                      1184,
+                      87,
+                      31
+                    ],
+                    "expected": "^[1-9][0-9]*$"
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "box_index": 0
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {}
+    },
+    "post_wait_freezes": 500,
+    "next": [
+      "ProduceShoppingExit",
+      "ProduceShoppingCancelEdit"
+    ]
+  },
+  "ProduceStaminaFullPopup": {
+    "recognition": {
+      "type": "And",
+      "param": {
+        "all_of": [
+          {
+            "recognition": "OCR",
+            "roi": [
+              35,
+              980,
+              645,
+              125
+            ],
+            "expected": [
+              "体力.{0,5}最大.{0,14}(しません|しない|無効)",
+              "体力.{0,4}(已满|上限).{0,12}(不会生效|不生效|无效)"
+            ]
+          },
+          {
+            "recognition": "Or",
+            "any_of": [
+              {
+                "recognition": "TemplateMatch",
+                "roi": [
+                  350,
+                  1100,
+                  330,
+                  110
+                ],
+                "template": "produce/choose.png",
+                "threshold": 0.8
+              },
+              {
+                "recognition": "OCR",
+                "roi": [
+                  350,
+                  1100,
+                  330,
+                  110
+                ],
+                "expected": "^(选择|确定|選択する|OK)$"
+              }
+            ]
+          }
+        ],
+        "box_index": 1
+      }
+    },
+    "pre_delay": 0,
+    "post_delay": 0,
+    "action": {
+      "type": "Click",
+      "param": {}
+    },
+    "focus": {
+      "Node.Action.Succeeded": "培育－已确认弹窗"
+    }
+  },
   "ProduceRecognitionWorkOptions": {
     "recognition": {
       "type": "TemplateMatch",
@@ -519,7 +724,7 @@
       }
     },
     "focus": {
-      "Node.Recognition.Succeeded": "[color:LimeGreen]事件: 选择冲刺/上课/外出[/color]"
+      "Node.Recognition.Succeeded": "[color:DeepSkyBlue]行动选择－进入冲刺/上课/外出选项[/color]"
     }
   },
   "ProduceRecognitionUncheckedMark": {

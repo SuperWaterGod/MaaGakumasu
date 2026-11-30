@@ -7,16 +7,17 @@
         "培育难度",
         "培育偶像",
         "培育次数",
+        "快速模式",
+        "跳过准备阶段",
+        "跳过选择偶像",
         "使用体力药",
         "使用道具",
-        "跳过选择偶像",
         "启用自动支援卡",
         "启用自动回忆",
         "启用关注租借",
-        "启用培育失败重试",
-        "跳过准备阶段",
+        "跟随老师的建议",
         "卡片选择优先级",
-        "跟随老师的建议"
+        "启用培育失败重试"
       ],
       "resource": [
         "官服",
@@ -28,6 +29,171 @@
     }
   ],
   "option": {
+    "快速模式": {
+      "type": "switch",
+      "default_case": "Yes",
+      "cases": [
+        {
+          "name": "Yes",
+          "pipeline_override": {
+            "Produce": {
+              "attach": {
+                "fast_mode": true
+              }
+            }
+          }
+        },
+        {
+          "name": "No",
+          "option": [
+            "出牌策略",
+            "开启截图记录"
+          ],
+          "pipeline_override": {
+            "ProduceChooseByRule": {
+              "enabled": true
+            },
+            "ProduceShopByRule": {
+              "enabled": true
+            },
+            "ProduceRuleShopWait": {
+              "enabled": true
+            },
+            "ProduceRuleShopBlocked": {
+              "enabled": true
+            },
+            "ProduceRuleShopDone": {
+              "enabled": true
+            },
+            "ProduceShoppingFlag": {
+              "post_wait_freezes": {
+                "time": 200,
+                "target": [
+                  45,
+                  460,
+                  635,
+                  670
+                ]
+              }
+            },
+            "ProduceKeepDrinkFlag": {
+              "recognition": {
+                "param": {
+                  "threshold": 0.88
+                }
+              }
+            },
+            "ProduceChooseStrengthenClick": {
+              "action": {
+                "type": "Custom",
+                "param": {
+                  "custom_action": "ProduceEditChoice",
+                  "custom_action_param": {
+                    "operation": "strengthen"
+                  }
+                }
+              }
+            },
+            "ProduceChooseStrengthenRetry": {
+              "post_wait_freezes": {
+                "time": 200,
+                "target": [
+                  55,
+                  680,
+                  610,
+                  550
+                ]
+              },
+              "action": {
+                "type": "Custom",
+                "param": {
+                  "custom_action": "ProduceEditChoice",
+                  "custom_action_param": {
+                    "operation": "strengthen_repeat"
+                  }
+                }
+              }
+            },
+            "ProduceChooseDeleteFlag": {
+              "action": {
+                "type": "Custom",
+                "param": {
+                  "custom_action": "ProduceEditChoice",
+                  "custom_action_param": {
+                    "operation": "delete_copy_exchange"
+                  }
+                }
+              }
+            },
+            "Produce": {
+              "attach": {
+                "fast_mode": false
+              }
+            }
+          }
+        }
+      ],
+      "label": "$精简模式",
+      "description": "$精简模式说明"
+    },
+    "出牌策略": {
+      "type": "select",
+      "default_case": "流派策略",
+      "cases": [
+        {
+          "name": "游戏推荐",
+          "label": "$游戏推荐",
+          "pipeline_override": {
+            "Produce": {
+              "attach": {
+                "battle_strategy": "game"
+              }
+            }
+          }
+        },
+        {
+          "name": "流派策略",
+          "label": "$流派策略",
+          "pipeline_override": {
+            "Produce": {
+              "attach": {
+                "battle_strategy": "rules"
+              }
+            }
+          }
+        }
+      ],
+      "label": "$出牌策略",
+      "description": "$出牌策略说明"
+    },
+    "开启截图记录": {
+      "type": "switch",
+      "default_case": "No",
+      "cases": [
+        {
+          "name": "Yes",
+          "pipeline_override": {
+            "Produce": {
+              "attach": {
+                "save_screenshots": true
+              }
+            }
+          }
+        },
+        {
+          "name": "No",
+          "pipeline_override": {
+            "Produce": {
+              "attach": {
+                "save_screenshots": false
+              }
+            }
+          }
+        }
+      ],
+      "label": "$开启截图记录",
+      "description": "$截图记录说明"
+    },
     "培育难度": {
       "type": "select",
       "default_case": "初",
@@ -422,6 +588,7 @@
           "pipeline_override": {
             "ProduceChooseGetFlag": {
               "next": [
+                "ProduceChooseByRule",
                 "ProduceChooseSkip",
                 "ProduceChooseRecommend",
                 "ProduceChooseEventRecommend",
@@ -436,6 +603,7 @@
           "pipeline_override": {
             "ProduceChooseGetFlag": {
               "next": [
+                "ProduceChooseByRule",
                 "ProduceChooseSkip",
                 "ProduceChooseEventRecommend",
                 "ProduceChooseRecommend",
@@ -450,6 +618,7 @@
           "pipeline_override": {
             "ProduceChooseGetFlag": {
               "next": [
+                "ProduceChooseByRule",
                 "ProduceChooseSkip",
                 "ProduceChooseFirst"
               ]
@@ -527,6 +696,7 @@
             "ProduceNIAFailedFlag": {
               "next": [
                 "ProduceNIAFailedRetry",
+                "ProduceNIAFailedRetryLastChallenge",
                 "ProduceNIAFailedRetryConfirm"
               ]
             }
@@ -542,6 +712,7 @@
             },
             "ProduceNIAFailedFlag": {
               "next": [
+                "ProduceNIAFailedRetryCancel",
                 "ProduceFailedStop"
               ]
             }

@@ -370,7 +370,7 @@ __pycache__/
 /temp/produce_update/
 /cloud/produce-resources/.wrangler/
 
-# 培育更新服务安装的数据库、原始图库及本地清单
+# 鍩硅偛鏇存柊鏈嶅姟瀹夎鐨勬暟鎹簱銆佸師濮嬪浘搴撳強鏈湴娓呭崟
 /assets/data/produce_skill_cards.json
 /assets/data/produce_reward_items.json
 /assets/data/GAKUMAS_DATA_LICENSE.txt
