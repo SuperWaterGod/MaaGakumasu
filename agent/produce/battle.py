@@ -101,7 +101,7 @@ class ProduceCardsAuto(CustomAction):
             self._read_ahead_enabled = False
             logger.info(f"战斗规则－启用「{self._profile['effect']}」")
         elif self._rules_without_profile:
-            logger.info("战斗规则未匹配，本场等待游戏推荐牌")
+            logger.info("战斗规则未匹配，本场优先游戏推荐，保留饮料")
         elif session and entry != "IdolRoadAuto":
             logger.info("战斗规则未启用，本场使用游戏推荐、单张及超时兜底出牌")
         self._battle_id = self._record("battle_invocation_start", node=getattr(argv, "node_name", None))
@@ -236,9 +236,10 @@ class ProduceCardsAuto(CustomAction):
             # 识别手牌
             reco_detail = context.run_recognition("ProduceRecognitionCards", image)
             results = reco_detail.all_results if reco_detail and reco_detail.hit else ()
+            timed_out = time.time() - self.start_time >= self.TIME_OUT
             if self._profile and not self._wait_for_recommendation:
-                if time.time() - self.start_time >= self.TIME_OUT:
-                    self._notice_policy("决策超时，本次等待游戏推荐牌")
+                if timed_out:
+                    self._notice_policy("决策超时，本次优先游戏推荐，无推荐时按超时兜底出牌")
                     self._wait_for_recommendation = True
                 elif self._try_policy_action(context, image, results):
                     continue
@@ -257,8 +258,8 @@ class ProduceCardsAuto(CustomAction):
                         time.sleep(self.CLICK_DELAY)
                         continue
                     self._play_a_card(context, suggestions_box, image, results, "game_recommendation")
-                # 只有一张可用牌时，直接打出该牌
-                elif cards == 1 and not self._wait_for_recommendation:
+                # 流派策略回退后，在同一窗口内优先等推荐牌。
+                elif cards == 1 and (timed_out or not self._wait_for_recommendation):
                     if best_box[1] < self.CARD_Y_MIN or best_box[1] > self.CARD_Y_MAX:
                         time.sleep(self.CLICK_DELAY)
                         continue
@@ -276,15 +277,7 @@ class ProduceCardsAuto(CustomAction):
                     playable = self._wait_until_playable(context)
                     self._finish_decision(playable)
                     self._reset_window()
-
-                end_time = time.time()
-                if context.tasker.stopping:
-                    return True
-                if not self._wait_for_recommendation and end_time - self.start_time > self.TIME_OUT:
-                    if best_box[1] < self.CARD_Y_MIN or best_box[1] > self.CARD_Y_MAX:
-                        time.sleep(self.CLICK_DELAY)
-                        continue
-
+                elif timed_out and self.CARD_Y_MIN <= best_box[1] <= self.CARD_Y_MAX:
                     logger.warning("检测超时" + (f"｜{self._policy_notice}" if self._profile and self._policy_notice else ""))
                     self._play_a_card(context, best_box, image, results, "timeout_detector_confidence")
 
@@ -341,7 +334,7 @@ class ProduceCardsAuto(CustomAction):
                 self._retried_hand_read = True
                 wait_running(context.tasker, self.CLICK_DELAY)
                 return True
-            self._notice_policy(f"{choice['reason']}，本次等待游戏推荐牌")
+            self._notice_policy(f"{choice['reason']}，本次优先游戏推荐")
             self._wait_for_recommendation = True
             return True
         if action == "play_card":
