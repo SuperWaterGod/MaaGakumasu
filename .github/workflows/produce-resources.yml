@@ -1,7 +1,9 @@
 name: Publish produce resources
 
 on:
-  # 维护者手动触发资源发布或回退。
+  # 北京时间每天 08:00 检查上游资源。
+  schedule:
+    - cron: "0 0 * * *"
   workflow_dispatch:
     inputs:
       revision:
@@ -54,6 +56,7 @@ jobs:
       - name: Verify distribution worker
         run: node --test cloud/produce-resources/worker.test.mjs
       - name: Validate inputs
+        if: github.event_name == 'workflow_dispatch'
         env:
           REVISION: ${{ inputs.revision }}
           GAME_REVISION: ${{ inputs.game_revision }}
@@ -70,7 +73,7 @@ jobs:
               raise SystemExit('source revisions and rollback are mutually exclusive')
           PY
       - name: Check out fixed upstream source
-        if: inputs.rollback == ''
+        if: github.event_name == 'schedule' || inputs.rollback == ''
         uses: actions/checkout@v4
         with:
           repository: gakumas-tools/gakumas-tools
@@ -82,7 +85,7 @@ jobs:
             packages/gakumas-images/images/pDrinks/icons
             packages/gakumas-images/images/pItems/icons
       - name: Check out fixed game names
-        if: inputs.rollback == ''
+        if: github.event_name == 'schedule' || inputs.rollback == ''
         uses: actions/checkout@v4
         with:
           repository: vertesan/gakumasu-diff
@@ -96,7 +99,7 @@ jobs:
             /ProduceCustomizeItem.yaml
             /SupportCard.yaml
       - name: Check out fixed plugin translations
-        if: inputs.rollback == ''
+        if: github.event_name == 'schedule' || inputs.rollback == ''
         uses: actions/checkout@v4
         with:
           repository: chinosk6/GakumasTranslationData
@@ -110,13 +113,13 @@ jobs:
             /local-files/masterTrans/ProduceCustomizeItem.json
             /local-files/masterTrans/SupportCard.json
       - name: Build and publish
-        if: inputs.rollback == ''
+        if: github.event_name == 'schedule' || inputs.rollback == ''
         run: >-
           python tools/build_produce_resources.py --source upstream-produce
           --game-source upstream-game --translation-source upstream-translations
           --output "$RUNNER_TEMP/produce-resources" --publish
       - name: Roll back published pointer
-        if: inputs.rollback != ''
+        if: github.event_name == 'workflow_dispatch' && inputs.rollback != ''
         env:
           ROLLBACK: ${{ inputs.rollback }}
         run: python tools/build_produce_resources.py --rollback "$ROLLBACK" --output "$RUNNER_TEMP/produce-resources" --publish
