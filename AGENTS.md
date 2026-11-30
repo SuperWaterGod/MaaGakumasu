@@ -38,7 +38,7 @@ MaaGakumasu 是基于 MaaFramework 的《学園アイドルマスター》自动
 - `agent/custom/action/produce.py`：MaaFramework 培育动作入口，显式导入注册事件、出牌、选项动作，并处理奖励领取的框架适配；注册名称与流水线保持一致。
 - `agent/produce/`：培育业务模块。`events.py` 管理事件选择，`battle.py` 管理出牌、饮料和 15 秒兜底，`options.py` 管理工作、属性、试镜等选项。`catalog.py` 负责查库，`rewards.py` 负责奖励候选识别，`selection.py` 按流派和持有情况评估奖励及商店候选，`icons.py` 负责本体图标匹配。`capture.py` 保存证据，`sessions.py` 管理会话生命周期及 sinks，`state.py` 读取共享状态，`analysis.py` 执行同步识别与路线分析，`console.py` 汇总用户日志。
 - 培育回放由 `reporting.py` 生成和收尾，`audit.py` 审计证据，`replay.py` 聚合事件并使用 `replay.html` 渲染离线 `report.html`。战斗按场、商店按次聚合，截图按需加载并支持缺图降级。
-- `agent/utils/`：仅放通用基础设施，当前为日志和 MaaFramework 图像接口；培育专用业务不得继续散放在此。
+- `agent/utils/`：仅放通用日志、MaaFramework 图像接口和任务停止检查等基础设施；培育专用业务归入 `agent/produce/`。
 - `agent/produce/settlement.py`：统一结算页的最终评价分数、评级及 Vo/Da/Vi 读取；按文字标签或核验后的属性图标定位及 OCR，不按评级各建模板；初 REGULAR/PRO/MASTER 与 NIA 的公式值、实测值分开保存并作一致性校验，控制台按段输出一条折叠结算日志；考前倒推暂不接入。翻页证据由 `sessions.py` 监听结束阶段的现有输入保存，同步识别接入 `analysis.py`。
 - `assets/resource/base/pipeline/`：MaaFramework 任务流水线。自动培育通用核心逻辑在 `Produce.json`，NIA 相关流程在 `ProduceNIA.json`，共用节点在 `ProduceUtils.json`。
 - `assets/resource/base/image/` 或相邻资源目录：模板匹配、图像识别所需素材。
@@ -129,7 +129,7 @@ git diff --check
 ## 任务配置规则
 
 - 培育任务定义在 `assets/tasks/produce.json`，中文版本在 `assets/tasks/produce_cn.json`；新增或重命名选项时两边都要同步。
-- 两套任务共用 `produce.json` 中的「精简模式」及「开启截图记录」。「精简模式」沿用配置键 `快速模式` 和 `Produce.attach.fast_mode`，默认开启并采用游戏推荐。关闭后启用完整记录与回放，截图保存可独立开启，默认关闭。
+- 两套任务共用 `produce.json` 中的「精简模式」「出牌策略」和「开启截图记录」。「精简模式」沿用配置键 `快速模式` 和 `Produce.attach.fast_mode`，默认开启并采用游戏推荐。关闭后启用完整记录与回放，可通过 `Produce.attach.battle_strategy` 选择出牌策略，默认 `rules`。截图记录在完整模式下可单独开启，默认关闭。
 - 完整模式的奖励规则使用歌曲的推荐效果判断流派，自定义歌曲沿用同一规则。
 - 当前培育选项包括 `培育难度`、`培育偶像`、`培育次数`、`使用体力药`、`使用道具`、`跳过选择偶像`、`启用自动支援卡`、`启用自动回忆`、`启用关注租借`、`启用培育失败重试`、`跳过准备阶段`、`卡片选择优先级`、`跟随老师的建议`；`NIA` 难度下另有 `启用试镜难度降低` 与 `试镜手动接管`。
 - `培育难度` 下 `初` 支持 `REGULAR/PRO/MASTER`，`NIA` 支持 `PRO/MASTER`。
@@ -150,7 +150,7 @@ git diff --check
 - 同一实体卡牌仅标一个互斥类别：`cards`（普通可用）、`recommend`（推荐）、`useless`（不可用）。不同卡牌之间因遮挡产生的重叠框仍保留。
 - MaaFramework 的跨类别去重会影响同一卡牌的重复类别标注；不能仅凭训练指标判断实际框架的识别效果，需验证导出的 ONNX 和实机出牌。
 - 出牌原图为竖屏 `720x1280`，与流水线 ROI 一致；不要根据通用环境说明擅自旋转或缩放。
-- 超时截图收集和候选导出工具已移除。排查出牌问题使用 `debug/maa.log` 与模拟器原始截图；已有 debug 素材和历史离线报告应保留。
+- 超时截图收集和候选导出工具已移除。排查出牌问题使用 MaaFramework 日志与模拟器原始截图。已有 debug 素材和历史离线报告应保留。
 
 ## 测试与验证
 
@@ -166,7 +166,7 @@ git diff --check
 - 培育回放展示：使用初和 NIA 的历史会话验证离线报告生成、流程跳转及缺图降级。
 - 自动培育运行时：需要真实设备或模拟器长流程验证。如果无法运行，在交付说明中注明未做实机验证。
 
-调试时优先查看 `debug/maa.log`。自动培育一次通常约 30 分钟，会产生大量日志；不要提交日志文件。
+调试时优先查看 `debug/maafw.log`，旧版本也可能使用 `debug/maa.log`。自动培育一次通常约 30 分钟，会产生大量日志。不要提交日志文件。
 
 ## 协作注意事项
 
@@ -176,4 +176,4 @@ git diff --check
 - README、功能说明与更新公告若存在冲突，先检查最近提交、当前实现与任务配置；后续新增功能可能尚未同步到公告或 README。
 - 不要改变项目许可证、免责声明或商业用途限制。
 - 需要联网查询 MaaFramework、MFAAvalonia、Mirror 酱或 OpenAI 等外部信息时，优先使用官方文档，并在回复中说明来源。
-- 对用户报告的运行问题，优先索要或检查 `debug/maa.log`、模拟器类型、分辨率、系统平台、游戏版本、是否 DMM/插件版汉化。
+- 对用户报告的运行问题，优先检查 MaaFramework 日志、模拟器类型、分辨率、系统平台、游戏版本及资源类型。反馈项目见 [提问与反馈指南](docs/zh_cn/提问与反馈指南.md)。

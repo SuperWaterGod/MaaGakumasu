@@ -42,26 +42,20 @@ body:
     id: version
     attributes:
       label: Version
-      description: >-
-        Please provide the MXX version.
+      description: Provide the MaaGakumasu version or the commit SHA for a custom build.
       placeholder: |
-        MXX Version:
+        MaaGakumasu version or commit SHA
     validations:
       required: true
   - type: textarea
     id: logs
     attributes:
-      label: Log and config files
-      description: >-
-        **After closing MXX, upload the following 3 files:**
-          1. The `maa.log` and `maa.bak.log` log file in the `debug` folder, and indicate the approximate point in time when the problem occurred.
-          2. The `maa_pi_config.json`(MaaPiCli) config file in the `config` folder
-
-        If you are using MacBook, please click the "File" option in the top-left corner of the screen, then click "Open Log Folder".
-        **Please drag and drop the full file in, not your own cuttings or copies;**
-        **compress it before uploading if too large.**
+      label: Logs
+      description: |
+        Attach the exported debug archive or `debug/maafw.log` and any relevant rotated logs. Older versions may use `debug/maa.log`.
+        Include the task name and the approximate time of the issue.
       placeholder: |
-        Please confirm that MXX is not running before uploading files.
+        Approximate time, task name, and log attachment
     validations:
       required: true
   - type: textarea
@@ -69,41 +63,24 @@ body:
     attributes:
       label: Configuration information
       description: |
-        Please specify the operating system and version, emulator brand, emulator resolution, DPI, and frame rate;
-        If you are using MuMu 12 or LDPlayer 9, please specify whether Screenshot Enhancement is enabled;
-        Finally, please specify whether GPU accelerated inference is enabled, and if so, provide the GPU model.
+        Include the OS and version, emulator or DMM, game language and resource type, resolution, DPI, and task options.
+        If you use MuMu 12 or LDPlayer 9, note whether Screenshot Enhancement is enabled. Include the GPU model if GPU inference is enabled.
     validations:
       required: true
   - type: textarea
     id: screenshots
     attributes:
       label: Screenshots or recordings
-      description: >-
-        In the `debug` directory, within the functionally categorized folders, 
-        there are some error images captured automatically.
-        If related to this issue, please upload them together.
-
-        If available, upload screenshots and recordings to help explain your problem,
-        including but not limited to screenshots of MXX software,
-        screenshots of game screens, MXX debug screenshots (`debug/vision` path pictures,
-        after modifying `save_draw` in `config/maa_option.json` to `true`, run MXX again to obtain)
-
-        If the problem is **recognition related**, please help by providing
-        the **original image** taken by the emulator's own screenshot tool
-        (or via adb).
-
-        Screenshots taken with other tools may contain the frames of the window/emulator
-        and their aspect ratio and resolution are inconsistent,
-        which makes it harder for us to debug.
-
-        If the file siz is too large, you may compress it before uploading.
+      description: |
+        Attach a screenshot, recording, or exported `vision` debug image.
+        For recognition issues, include an original screenshot from the emulator or adb if possible. For full-mode training issues, you can also attach the relevant replay.
 
     validations:
       required: false
   - type: textarea
     id: others
     attributes:
-      label: Anthing else?
+      label: Anything else?
       description: |
         Anything that will give us more insight into the problem you are having.
     validations:

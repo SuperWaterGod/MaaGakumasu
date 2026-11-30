@@ -132,7 +132,7 @@
         },
         {
           "name": "偶像之路",
-          "enabled": true,
+          "enabled": false,
           "option": {
             "偶像之路自动回忆": "Yes"
           }
