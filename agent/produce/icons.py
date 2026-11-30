@@ -9,9 +9,9 @@ from functools import lru_cache
 import numpy as np
 from utils.image_io import bgr_image, read_image, resize_image
 
+from .state import PRODUCE_FRAME_SIZE, scale_box
 from .catalog import translated_name
 from .resources import ICON_FOLDERS
-from .state import PRODUCE_FRAME_SIZE, scale_box
 
 ICON_SIZE = 128
 ITEM_KINDS = {"skill_card", "drink", "p_item"}

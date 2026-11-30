@@ -505,4 +505,3 @@ def timeline_summary(row):
 
 def percent(value):
     return f"{value:.1%}" if value is not None else "未采集/无样本"
-

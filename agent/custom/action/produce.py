@@ -318,4 +318,3 @@ class ProduceSkipShowAuto(CustomAction):
                 return False
 
         return True
-
