@@ -131,16 +131,14 @@ class ProduceSettlementClick(CustomAction):
 class ProduceResourcesReady(CustomAction):
     def run(self, context, argv):
         if produce_fast_mode(context):
-            logger.info("精简模式－采用游戏推荐，跳过培育采集、额外识别与报告")
             return not context.tasker.stopping
         produce_resources_status.cache_clear()
         load_gallery.cache_clear()
         status, database_error = produce_resources_status(ROOT)
-        warning = None
+        warnings = []
         if database_error is not None:
             logger.warning("培育数据库校验未通过：{}", database_error)
-            warning = ("培育数据库不可用。将继续自动培育、OCR、记录和回放。"
-                       "奖励选择、商店、强化及其他图标辅助选牌将使用默认流程。")
+            warnings.append("培育数据库无法读取。奖励按任务设置的优先级选择，商店会尝试购买折扣商品，卡牌调整按默认方式操作。")
         else:
             try:
                 rules()
@@ -148,28 +146,43 @@ class ProduceResourcesReady(CustomAction):
                 logger.error(f"完整模式奖励规则无法加载：{exc}")
                 return False
             labels = {"skill_card": "技能卡", "drink": "饮料", "p_item": "P 道具"}
-            missing = [f"{labels[kind]}未安装" if not row["expected"] else
-                       f"{labels[kind]}缺失 {row['missing']} 张、校验失败 {row['damaged']} 张"
-                       for kind, row in status.items() if not row["complete"]]
+            missing = []
+            for kind, row in status.items():
+                if row["complete"]:
+                    continue
+                issues = []
+                if not row["expected"]:
+                    issues.append("未安装")
+                if row["missing"]:
+                    issues.append(f"缺 {row['missing']} 张")
+                if row["damaged"]:
+                    issues.append(f"{row['damaged']} 张校验失败")
+                missing.append(f"{labels[kind]}（{'、'.join(issues)}）")
             if missing:
-                operations = {"shop": "商店", "strengthen": "强化", "delete_copy_exchange": "删除／复制／变换", "move_cards": "移动选牌"}
+                warnings.append(f"图标素材：{'、'.join(missing)}。")
+                operations = {"strengthen": "强化", "delete_copy_exchange": "删除／复制／变换", "move_cards": "移动选牌"}
                 degraded = [name for operation, name in operations.items() if not icon_operation_available(status, operation)]
-                warning = (f"培育图库未就绪（{'，'.join(missing)}）。"
-                           f"{'、'.join(degraded)}的图标辅助环节将使用默认流程，继续 OCR、记录和回放。")
-        warnings = [warning + "可通过「一键培育」中的「更新数据库和素材」补全资源。"] if warning else []
+                fallback = "商店会尝试购买折扣商品。"
+                if degraded:
+                    fallback += f"{'、'.join(degraded)}按默认方式操作。"
+                warnings.append(fallback + "缺图的奖励会尝试读取详情页的文字。")
+        if warnings:
+            warnings.append("下次培育前，在「一键培育」中勾选并运行「更新数据库和素材」即可补齐。")
         if produce_battle_rules_enabled(context):
             try:
                 load_battle_rules(data_directory(ROOT) / BATTLE_RULES_NAME)
             except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
                 logger.warning(f"完整模式战斗规则无法加载：{exc}")
-                warnings.append(f"战斗规则缺失或无效，本次培育沿用游戏推荐、单张和超时兜底，保留饮料。请从同版本客户端补全 data/{BATTLE_RULES_NAME} 后重新开始任务。")
+                warnings.append("无法加载流派策略。本次战斗优先跟随游戏推荐，保留饮料，单张可用牌和超时出牌仍会处理。"
+                                f"要恢复流派策略，请从同版本客户端补齐或替换 data/{BATTLE_RULES_NAME}，再开始培育。")
         if warnings and not context.tasker.stopping:
-            message = "\n".join(warnings)
-            logger.warning(message)
+            summary = "本次培育可继续，仍会记录过程并生成回放。"
+            logger.warning(" ".join((summary, *warnings)))
+            content = "\n\n".join((f"[color:orange][b]{summary}[/b][/color]", *warnings))
             node = "ProduceResourceWarning"
             context.run_action(node, pipeline_override={node: {"focus": {
                 "Node.ActionNode.Succeeded": {
-                    "content": f"[color:orange]培育资源未就绪[/color]\n{message}",
+                    "content": content,
                     "display": ["modal"],
                 }
             }}})

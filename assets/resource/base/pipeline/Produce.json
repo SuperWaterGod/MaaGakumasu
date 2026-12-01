@@ -13,6 +13,9 @@
     "next": [
       "ProduceLoop"
     ],
+    "focus": {
+      "Node.Action.Succeeded": "[color:DeepSkyBlue]精简模式 · 跟随游戏推荐出牌，跳过培育记录和回放[/color]"
+    },
     "attach": {
       "fast_mode": true,
       "save_screenshots": false

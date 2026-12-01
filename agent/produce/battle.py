@@ -97,13 +97,18 @@ class ProduceCardsAuto(CustomAction):
         self._spent_item_uses.clear()
         self._untracked_card_uses = 0 if session and (session.get("fresh_game_started_in_segment") or session.get("battle_exit_seen")) else None
         self._extra_drink_turn = None
+        notice = None
         if self._profile:
             self._read_ahead_enabled = False
-            logger.info(f"战斗规则－启用「{self._profile['effect']}」")
+            notice = f"[color:DeepSkyBlue]战斗规则－启用「{self._profile['effect']}」[/color]"
         elif self._rules_without_profile:
-            logger.info("战斗规则未匹配，本场优先游戏推荐，保留饮料")
+            notice = "[color:orange]战斗规则未匹配，本场优先游戏推荐，保留饮料[/color]"
         elif session and entry != "IdolRoadAuto":
-            logger.info("战斗规则未启用，本场使用游戏推荐、单张及超时兜底出牌")
+            notice = "[color:DeepSkyBlue]战斗规则未启用，本场使用游戏推荐、单张及超时兜底出牌[/color]"
+        if notice:
+            context.run_action("ProduceResourceWarning", pipeline_override={
+                "ProduceResourceWarning": {"focus": {"Node.ActionNode.Succeeded": notice}},
+            })
         self._battle_id = self._record("battle_invocation_start", node=getattr(argv, "node_name", None))
         reason = "action_returned"
         try:

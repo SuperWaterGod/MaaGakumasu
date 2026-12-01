@@ -126,6 +126,9 @@
               }
             },
             "Produce": {
+              "focus": {
+                "Node.Action.Succeeded": "[color:DeepSkyBlue]完整模式 · 记录培育过程并生成回放[/color]"
+              },
               "attach": {
                 "fast_mode": false
               }
