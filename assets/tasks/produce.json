@@ -364,7 +364,7 @@
           "name": "支援强化Pt提升",
           "description": "![](resource/base/image/items/support_point_increased.png)",
           "pipeline_override": {
-            "ProduceUseNote": {
+            "ProduceUsePt": {
               "enabled": true
             }
           },
@@ -374,7 +374,7 @@
           "name": "笔记数量提升",
           "description": "![](resource/base/image/items/note_increased.png)",
           "pipeline_override": {
-            "ProduceUsePt": {
+            "ProduceUseNote": {
               "enabled": true
             }
           },
