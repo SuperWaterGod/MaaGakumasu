@@ -4,8 +4,6 @@ on:
   # 北京时间每天 08:17 检查上游资源，避开 GitHub Actions 整点高峰。
   schedule:
     - cron: "17 0 * * *"
-    # 临时验证北京时间 12 月 1 日 18:19 和 18:24 的调度。
-    - cron: "19,24 10 1 12 *"
   workflow_dispatch:
     inputs:
       revision:
@@ -33,15 +31,8 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  schedule_probe:
-    if: github.repository == 'SuperWaterGod/MaaGakumasu' && github.event_name == 'schedule' && github.event.schedule == '19,24 10 1 12 *'
-    runs-on: ubuntu-latest
-    steps:
-      - name: Confirm schedule event
-        run: echo '收到 GitHub Actions 定时事件'
-
   publish:
-    if: github.repository == 'SuperWaterGod/MaaGakumasu' && (github.event_name == 'workflow_dispatch' || github.event.schedule == '17 0 * * *')
+    if: github.repository == 'SuperWaterGod/MaaGakumasu'
     runs-on: ubuntu-latest
     env:
       CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
