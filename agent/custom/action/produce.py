@@ -3,11 +3,12 @@
 import json
 
 from utils import logger
+from produce import onnx_runtime
 from maa.context import Context
 from produce.icons import load_gallery, icon_operation_available
 from produce.battle import ProduceCardsAuto
 from produce.events import ProduceChooseEventAuto, ProduceChooseEventBase, ProduceChooseNIAEventAuto
-from produce.capture import ROOT, produce_fast_mode, produce_battle_rules_enabled
+from produce.capture import ROOT, produce_fast_mode, produce_onnx_enabled, produce_battle_rules_enabled
 from produce.console import reward_title
 from produce.options import ProduceKeepDrinkAuto, ProduceChooseWorkAuto, ProduceChooseMirrorAuto, ProduceChooseOptionsAuto
 from produce.rewards import observe_reward_page
@@ -16,6 +17,7 @@ from maa.custom_action import CustomAction
 from produce.resources import (
     BATTLE_RULES_NAME,
     RecoveryError,
+    ResourceUpdater,
     UpdateCancelled,
     data_directory,
     configured_updater,
@@ -132,6 +134,11 @@ class ProduceResourcesReady(CustomAction):
     def run(self, context, argv):
         if produce_fast_mode(context):
             return not context.tasker.stopping
+        if produce_onnx_enabled(context):
+            try:
+                onnx_runtime.prepare(data_directory(ROOT) / "gkmsuinet")
+            except Exception as exc:
+                return onnx_runtime.report_failure(context, exc, logger.error)
         produce_resources_status.cache_clear()
         load_gallery.cache_clear()
         status, database_error = produce_resources_status(ROOT)
@@ -167,7 +174,7 @@ class ProduceResourcesReady(CustomAction):
                     fallback += f"{'、'.join(degraded)}按默认方式操作。"
                 warnings.append(fallback + "缺图的奖励会尝试读取详情页的文字。")
         if warnings:
-            warnings.append("下次培育前，在「一键培育」中勾选并运行「更新数据库和素材」即可补齐。")
+            warnings.append("下次培育前，在「一键培育」中勾选并运行「培育资源管理」即可补齐。")
         if produce_battle_rules_enabled(context):
             try:
                 load_battle_rules(data_directory(ROOT) / BATTLE_RULES_NAME)
@@ -193,15 +200,34 @@ class ProduceResourcesReady(CustomAction):
 @AgentServer.custom_action("ProduceUpdateResources")
 class ProduceUpdateResources(CustomAction):
     def run(self, context, argv):
-        if SESSIONS.active:
-            logger.warning("存在活动培育会话，跳过数据库和素材更新")
+        options = (context.get_node_data(argv.node_name) or {}).get("attach", {}) if argv is not None else {}
+        database = options.get("database", True)
+        onnx = options.get("onnx", False)
+        if not (database or onnx):
+            logger.info("未选择管理项目")
             return True
+        if SESSIONS.active:
+            logger.warning("存在活动培育会话，跳过资源管理")
+            return not onnx
+        onnx_ok = True
+        if onnx:
+            try:
+                updater = ResourceUpdater(ROOT, stopping=lambda: context.tasker.stopping)
+                with updater.locked():
+                    onnx_runtime.install(data_directory(ROOT) / "gkmsuinet", updater.check_stop, logger.info)
+            except UpdateCancelled:
+                return False
+            except Exception as exc:
+                logger.error(f"ONNX 推理组件安装未完成：{exc}")
+                onnx_ok = False
+        if not database or context.tasker.stopping:
+            return onnx_ok and not context.tasker.stopping
         try:
             updater = configured_updater(ROOT, stopping=lambda: context.tasker.stopping, log=logger.info, debug=logger.debug)
             updater.update()
             load_gallery.cache_clear()
             produce_resources_status.cache_clear()
-            return True
+            return onnx_ok
         except UpdateCancelled:
             logger.info("资源更新已取消，下载断点保留在 temp/produce_update")
             return False
@@ -213,7 +239,7 @@ class ProduceUpdateResources(CustomAction):
                 logger.error(f"资源需修复，停止后续培育：{recovery}")
                 return False
             logger.warning("继续使用现有数据库和素材；缺失图标保留未知")
-            return not context.tasker.stopping
+            return onnx_ok and not context.tasker.stopping
 
 
 @AgentServer.custom_action("ProduceRewardObserve")

@@ -467,6 +467,8 @@ class OfflineVision:
         current = lesson_turns(tokens, roi) if state["layout"] == "lesson" else number_field(tokens, roi, maximum=99)
         if current["value"] != turns["value"]:
             return False
+        if target is None:
+            return True
         if "slot" in target:
             bottles = self.drink_reader.read(array, image.shape[1::-1])
             return any(b["slot"] == target["slot"] and (b.get("identity") or {}).get("catalog_id") == target["identity"]["catalog_id"]

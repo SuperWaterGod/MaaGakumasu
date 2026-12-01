@@ -9,9 +9,11 @@ from maa.custom_action import CustomAction
 from utils.task_control import wait_running, click_running
 from maa.agent.agent_server import AgentServer
 
+from . import onnx_runtime
 from .state import selected_card
-from .capture import DecisionCapture, produce_fast_mode, produce_battle_rules_enabled
+from .capture import DecisionCapture, produce_fast_mode, produce_onnx_enabled, produce_battle_rules_enabled
 from .sessions import SESSIONS
+from .onnx_battle import OnnxBattle
 from .battle_policy import possible_item_uses, choose_battle_action, choose_retrieved_card
 
 
@@ -59,6 +61,8 @@ class ProduceCardsAuto(CustomAction):
         self._last_wait_image = None
         self._frame_observed_at_ns = None
         self._read_ahead_enabled = False
+        self._onnx = None
+        self._onnx_choice = None
         self._profile = None
         self._last_drink_window = None
         self._failed_drink_window = None
@@ -88,6 +92,8 @@ class ProduceCardsAuto(CustomAction):
                 "mode": "agent_actions", "action": "ProduceCardsAuto", "entry": entry,
                 "coverage": "single_action_invocation", "policy": "existing_auto", "game_action_confirmation": "unknown",
             }, console=logger.info, context=context)
+        self._onnx = OnnxBattle() if entry != "IdolRoadAuto" and produce_onnx_enabled(context) else None
+        self._onnx_choice = None
         self._profile = self._capture.battle_profile if session and entry != "IdolRoadAuto" else None
         self._rules_without_profile = bool(not self._profile and session and entry != "IdolRoadAuto" and produce_battle_rules_enabled(context))
         self._peak_multiplier = 0
@@ -98,7 +104,10 @@ class ProduceCardsAuto(CustomAction):
         self._untracked_card_uses = 0 if session and (session.get("fresh_game_started_in_segment") or session.get("battle_exit_seen")) else None
         self._extra_drink_turn = None
         notice = None
-        if self._profile:
+        if self._onnx:
+            self._read_ahead_enabled = False
+            notice = "战斗－启用 GKMSUINet（CPU）"
+        elif self._profile:
             self._read_ahead_enabled = False
             notice = f"[color:DeepSkyBlue]战斗规则－启用「{self._profile['effect']}」[/color]"
         elif self._rules_without_profile:
@@ -152,7 +161,9 @@ class ProduceCardsAuto(CustomAction):
         try:
             self._active_decision = self._record(
                 "decision_before", image, save_frame=True, operation=kind, candidates=card_candidates(results),
-                source="battle_rules" if rule_id else "existing_auto", frame_observed_at_ns=self._frame_observed_at_ns,
+                source="onnx" if self._onnx_choice else "battle_rules" if rule_id else "existing_auto", frame_observed_at_ns=self._frame_observed_at_ns,
+                **({"policy_choice": self._onnx_choice} if self._onnx_choice else {}),
+                **({"onnx_fallback": self._policy_notice} if self._onnx and not self._onnx_choice and self._policy_notice else {}),
                 **({"rule_id": rule_id} if rule_id else {}), **data,
             )
             self._flush_decision(self._active_decision)
@@ -185,7 +196,7 @@ class ProduceCardsAuto(CustomAction):
         if context.tasker.stopping:
             return True
         if getattr(argv, "node_name", None) == "IdolRoadAuto" or (
-            self._profile is None and (produce_fast_mode(context) or not produce_battle_rules_enabled(context))
+            self._onnx is None and self._profile is None and (produce_fast_mode(context) or not produce_battle_rules_enabled(context))
         ):
             self._use_opening_drinks(context)
         else:
@@ -242,11 +253,17 @@ class ProduceCardsAuto(CustomAction):
             reco_detail = context.run_recognition("ProduceRecognitionCards", image)
             results = reco_detail.all_results if reco_detail and reco_detail.hit else ()
             timed_out = time.time() - self.start_time >= self.TIME_OUT
-            if self._profile and not self._wait_for_recommendation:
+            if self._onnx and not self._wait_for_recommendation and not timed_out:
+                try:
+                    if self._try_onnx(context, image, results):
+                        continue
+                except Exception as exc:
+                    return onnx_runtime.report_failure(context, exc, logger.error)
+            if (self._profile or self._onnx) and not self._wait_for_recommendation:
                 if timed_out:
                     self._notice_policy("决策超时，本次优先游戏推荐，无推荐时按超时兜底出牌")
                     self._wait_for_recommendation = True
-                elif self._try_policy_action(context, image, results):
+                elif self._profile and self._try_policy_action(context, image, results):
                     continue
             if reco_detail and reco_detail.hit:
 
@@ -302,6 +319,58 @@ class ProduceCardsAuto(CustomAction):
 
             if not wait_running(context.tasker, self.CLICK_DELAY):
                 return True
+        return True
+
+    def _try_onnx(self, context, image, results):
+        if not self._capture:
+            self._notice_policy("ONNX 战斗画面读取不可用，本次优先游戏推荐")
+            self._wait_for_recommendation = True
+            return True
+        ready = context.run_recognition("ProduceRecognitionSkipRound", image)
+        if not (ready and ready.hit):
+            wait_running(context.tasker, self.CLICK_DELAY)
+            return True
+        candidates = card_candidates(results)
+        empty = not candidates and context.run_recognition("ProduceRecognitionNoCards", image)
+        observed = self._capture.read_battle(image, candidates, context=context) or {}
+        choice = self._onnx.choose(observed, self._capture.selection, empty_hand=bool(empty and empty.hit))
+        if not choice:
+            if not self._retried_hand_read:
+                self._retried_hand_read = True
+                wait_running(context.tasker, self.CLICK_DELAY)
+            else:
+                self._notice_policy("ONNX 画面信息不足，本次优先游戏推荐")
+                self._wait_for_recommendation = True
+            return True
+
+        action, target = choice["action"], choice["target"]
+        state = observed["battle_state"]
+        ready = self._policy_target_current(context, image, state, target)
+        if not ready or context.tasker.stopping:
+            wait_running(context.tasker, self.CLICK_DELAY)
+            return True
+        reason = f"GKMSUINet · {choice['probability']:.1%}"
+        self._onnx_choice = {k: choice[k] for k in ("action", "legal", "probability")}
+        try:
+            if action[0] == "play":
+                if self._play_a_card(context, target["box"], image, results, reason):
+                    ids = choice["hand_ids"]
+                    self._onnx.pending_card = (ids, ids[action[1]])
+            elif action[0] == "drink":
+                self._onnx.drink_window = choice["drink_window"]
+                effect = (target["identity"].get("reference_effect_dsl") or {}).get("actions", "")
+                role = "hold_card" if "holdSelected[" in effect else "retrieve_card" if "moveSelectedToHand[" in effect else None
+                self._use_drink(context, image, results, {"reason": reason, "rule_id": role}, target, observed)
+            else:
+                self._begin_decision("skip_round", image, results, reason=reason)
+                click = context.run_action("ProduceRecognitionSkipRound", box=ready.box)
+                succeeded = bool(click and click.success)
+                if succeeded:
+                    self._onnx.end_turn = self._onnx.remaining
+                self._finish_decision(self._wait_until_playable(context), framework_action_succeeded=succeeded)
+                self._reset_window()
+        finally:
+            self._onnx_choice = None
         return True
 
     def _notice_policy(self, message):
@@ -376,12 +445,12 @@ class ProduceCardsAuto(CustomAction):
         ready = context.run_recognition("ProduceRecognitionSkipRound", current)
         if not (ready and ready.hit):
             return False
-        if "slot" not in target:
+        if target is not None and "slot" not in target:
             detail = context.run_recognition("ProduceRecognitionCards", current)
             card = selected_card(card_candidates(detail.all_results), target["box"]) if detail and detail.hit else None
             if not card or not card["available"]:
                 return False
-        return self._capture.verify_battle_target(current, state, target, context=context)
+        return ready if self._capture.verify_battle_target(current, state, target, context=context) else False
 
     def _use_drink(self, context, image, results, choice, bottle, observation=None):
         """选择当前瓶位，确认弹窗后结束这次操作。"""
@@ -554,7 +623,7 @@ class ProduceCardsAuto(CustomAction):
         candidates = reader.icons.scan(image, "move_cards", allow_unverified_variant=True) if reader and reader.icons else []
         choice = None
         if candidates and capture.selection:
-            if role == "retrieve_card" and observation:
+            if role == "retrieve_card" and observation and self._profile:
                 choice = choose_retrieved_card(candidates, capture.selection, self._profile, observation)
             if not choice:
                 choice = capture.selection.choose(candidates, "battle_select")

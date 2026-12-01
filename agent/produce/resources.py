@@ -364,7 +364,7 @@ class ResourceUpdater:
                 raise ValueError("内置数据库文件与清单不一致")
             validate_catalogs(bundled)
         except (OSError, ValueError, KeyError, TypeError) as exc:
-            raise RecoveryError(f"内置数据库校验失败，请执行“更新数据库和素材”：{exc}") from exc
+            raise RecoveryError(f"内置数据库校验失败，请执行“培育资源管理”：{exc}") from exc
         self.work = self.temp / manifest["version"]
         stage = self.work / "stage"
         stage.mkdir(parents=True, exist_ok=True)
@@ -372,7 +372,7 @@ class ResourceUpdater:
             shutil.copyfile(bundled / name, stage / name)
         self.install(manifest, sorted(DATABASES), [])
         self.finish_work(self.work)
-        self.log("已安装内置数据库，可通过“更新数据库和素材”获取更新及图标")
+        self.log("已安装内置数据库，可通过“培育资源管理”获取更新及图标")
 
     def discard_bundled_database(self):
         """正式数据确认可用后清理内置副本，仅删除打包白名单内的文件。"""
@@ -546,7 +546,7 @@ def ensure_resources_ready(root):
     updater.recover()
     state = updater.data / STATE_NAME
     if not state.is_file():
-        raise RecoveryError("尚未安装培育数据库和素材，请先执行“更新数据库和素材”")
+        raise RecoveryError("尚未安装培育数据库和素材，请先执行“培育资源管理”")
     manifest = validate_manifest(json.loads(state.read_text(encoding="utf-8")))
     # 数据库必须有效；图库由培育入口另行核验并按缺失范围降级。
     core = {**manifest, "files": [row for row in manifest["files"] if row["path"] in DATABASES]}

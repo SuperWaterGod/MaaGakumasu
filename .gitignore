@@ -469,3 +469,4 @@ config
 debug
 *.bat
 *.bak
+/assets/data/gkmsuinet/

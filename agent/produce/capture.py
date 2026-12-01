@@ -23,9 +23,13 @@ def produce_fast_mode(context):
     return (context.get_node_data("Produce") or {}).get("attach", {}).get("fast_mode", True) is not False
 
 
+def produce_onnx_enabled(context):
+    return not produce_fast_mode(context) and (context.get_node_data("Produce") or {}).get("attach", {}).get("battle_strategy") == "onnx"
+
+
 def produce_battle_rules_enabled(context):
     """完整模式默认使用流派策略，旧配置也沿用此默认值。"""
-    return (context.get_node_data("Produce") or {}).get("attach", {}).get("battle_strategy") != "game"
+    return (context.get_node_data("Produce") or {}).get("attach", {}).get("battle_strategy") not in ("game", "onnx")
 
 
 class DecisionCapture:

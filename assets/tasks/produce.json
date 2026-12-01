@@ -155,6 +155,17 @@
           }
         },
         {
+          "name": "ONNX",
+          "label": "$ONNX出牌策略",
+          "pipeline_override": {
+            "Produce": {
+              "attach": {
+                "battle_strategy": "onnx"
+              }
+            }
+          }
+        },
+        {
           "name": "流派策略",
           "label": "$流派策略",
           "pipeline_override": {
