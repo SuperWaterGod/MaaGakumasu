@@ -1,9 +1,7 @@
 name: Publish produce resources
 
 on:
-  # 北京时间每天 08:17 检查上游资源，避开 GitHub Actions 整点高峰。
-  schedule:
-    - cron: "17 0 * * *"
+  # 所有输入留空时，检查默认上游并按内容变化发布资源。
   workflow_dispatch:
     inputs:
       revision:
@@ -19,7 +17,7 @@ on:
         required: false
         type: string
       rollback:
-        description: "回退到保留的资源版本（留空则构建）"
+        description: "回退到保留的资源版本（检查更新时留空）"
         required: false
         type: string
 
@@ -56,7 +54,6 @@ jobs:
       - name: Verify distribution worker
         run: node --test cloud/produce-resources/worker.test.mjs
       - name: Validate inputs
-        if: github.event_name == 'workflow_dispatch'
         env:
           REVISION: ${{ inputs.revision }}
           GAME_REVISION: ${{ inputs.game_revision }}
@@ -73,7 +70,7 @@ jobs:
               raise SystemExit('source revisions and rollback are mutually exclusive')
           PY
       - name: Check out fixed upstream source
-        if: github.event_name == 'schedule' || inputs.rollback == ''
+        if: inputs.rollback == ''
         uses: actions/checkout@v4
         with:
           repository: gakumas-tools/gakumas-tools
@@ -85,7 +82,7 @@ jobs:
             packages/gakumas-images/images/pDrinks/icons
             packages/gakumas-images/images/pItems/icons
       - name: Check out fixed game names
-        if: github.event_name == 'schedule' || inputs.rollback == ''
+        if: inputs.rollback == ''
         uses: actions/checkout@v4
         with:
           repository: vertesan/gakumasu-diff
@@ -99,7 +96,7 @@ jobs:
             /ProduceCustomizeItem.yaml
             /SupportCard.yaml
       - name: Check out fixed plugin translations
-        if: github.event_name == 'schedule' || inputs.rollback == ''
+        if: inputs.rollback == ''
         uses: actions/checkout@v4
         with:
           repository: chinosk6/GakumasTranslationData
@@ -113,13 +110,13 @@ jobs:
             /local-files/masterTrans/ProduceCustomizeItem.json
             /local-files/masterTrans/SupportCard.json
       - name: Build and publish
-        if: github.event_name == 'schedule' || inputs.rollback == ''
+        if: inputs.rollback == ''
         run: >-
           python tools/build_produce_resources.py --source upstream-produce
           --game-source upstream-game --translation-source upstream-translations
           --output "$RUNNER_TEMP/produce-resources" --publish
       - name: Roll back published pointer
-        if: github.event_name == 'workflow_dispatch' && inputs.rollback != ''
+        if: inputs.rollback != ''
         env:
           ROLLBACK: ${{ inputs.rollback }}
         run: python tools/build_produce_resources.py --rollback "$ROLLBACK" --output "$RUNNER_TEMP/produce-resources" --publish
