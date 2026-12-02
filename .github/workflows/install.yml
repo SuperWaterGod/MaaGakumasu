@@ -73,7 +73,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install database build dependencies
-        run: python -m pip install Pillow PyYAML
+        run: python -m pip install Pillow PyYAML numpy
       - name: Check out database source
         uses: actions/checkout@v6
         with:
@@ -117,6 +117,14 @@ jobs:
           name: produce-databases
           path: build-databases/payload
 
+      - name: Build GKMSUINet assets
+        run: python tools/build_gkmsuinet_bundle.py --output build-policy
+      - uses: actions/upload-artifact@v7
+        with:
+          name: gkmsuinet-assets
+          path: build-policy
+          if-no-files-found: error
+
   windows:
     needs: [meta, databases]
     runs-on: windows-latest
@@ -136,6 +144,11 @@ jobs:
         with:
           name: produce-databases
           path: assets/data/bundled
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: gkmsuinet-assets
+          path: assets
 
       - name: Resolve MaaFramework version
         id: maa_version
@@ -327,6 +340,11 @@ jobs:
         with:
           name: produce-databases
           path: assets/data/bundled
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: gkmsuinet-assets
+          path: assets
 
       - name: Resolve MaaFramework version
         id: maa_version

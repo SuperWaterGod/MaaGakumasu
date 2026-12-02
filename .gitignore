@@ -470,3 +470,7 @@ debug
 *.bat
 *.bak
 /assets/data/gkmsuinet/
+
+/assets/data/gkmsuinet-policy/
+/assets/resource/base/model/gkms_uinet.onnx
+/assets/data/gkmsuinet-policy.zip

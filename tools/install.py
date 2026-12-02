@@ -10,7 +10,16 @@ sys.path.append(script_dir)
 working_dir = Path(__file__).parent.parent
 sys.path.insert(0, str(working_dir / "agent"))
 
-from produce.resources import DATABASES, STATE_NAME, BATTLE_RULES_NAME, REWARD_RULES_NAME, files_valid, validate_catalogs, validate_manifest
+from produce.resources import (
+    DATABASES,
+    STATE_NAME,
+    BATTLE_RULES_NAME,
+    REWARD_RULES_NAME,
+    files_valid,
+    validate_catalogs,
+    validate_manifest,
+)
+from produce.onnx_runtime import POLICY_DATA, policy_assets
 
 install_path = working_dir / Path("install")
 version = len(sys.argv) > 1 and sys.argv[1] or "v0.0.1"
@@ -85,6 +94,12 @@ def install_resource():
     data_dst.mkdir(parents=True, exist_ok=True)
     for name in ("idols_cards.json", "battle_buff_templates.json", REWARD_RULES_NAME, BATTLE_RULES_NAME):
         shutil.copy2(data_src / name, data_dst / name)
+    for _, path in policy_assets(working_dir / "assets"):
+        dest = install_path / path.relative_to(working_dir / "assets")
+        if path.is_relative_to(data_src):
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(path, dest)
+    shutil.copy2(working_dir / "assets" / POLICY_DATA / "files.json", install_path / POLICY_DATA / "files.json")
     bundled = data_src / "bundled"
     manifest = validate_manifest(json.loads((bundled / STATE_NAME).read_text(encoding="utf-8")))
     if {entry["path"] for entry in manifest["files"]} != DATABASES or not files_valid(bundled, manifest):
