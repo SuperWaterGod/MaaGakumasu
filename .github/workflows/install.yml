@@ -10,6 +10,8 @@ on:
       - "**"
     paths:
       - ".github/workflows/install.yml"
+      - "requirements.txt"
+      - "pyproject.toml"
       - "assets/**"
       - "**.py"
       - "config.template.json"
@@ -18,6 +20,8 @@ on:
       - "**"
     paths:
       - ".github/workflows/install.yml"
+      - "requirements.txt"
+      - "pyproject.toml"
       - "assets/**"
       - "**.py"
       - "config.template.json"
@@ -141,15 +145,14 @@ jobs:
         id: maa_version
         shell: bash
         run: |
-          tag=$(curl -s -H "authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" \
-            "https://api.github.com/repos/MaaXYZ/MaaFramework/releases/latest" \
-            | python -c "import json,sys; print(json.load(sys.stdin)['tag_name'])")
-          maafw_version=${tag#v}
-          if [[ ! $maafw_version =~ ^[0-9]+\.[0-9]+\.[0-9]+ ]]; then
-            echo "Unexpected MaaFramework tag: '${tag}'" >&2
+          # UI 尚未适配 6.x，原生库与 Python 绑定统一读取仓库锁定版本。
+          maafw_version=$(python -c "from pathlib import Path; print(next(line.removeprefix('maafw==') for line in Path('requirements.txt').read_text().splitlines() if line.startswith('maafw==')))")
+          if [[ ! $maafw_version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Invalid pinned MaaFramework version: '${maafw_version}'" >&2
             exit 1
           fi
-          echo "MaaFramework latest: ${tag} -> maafw ${maafw_version}"
+          tag="v${maafw_version}"
+          echo "MaaFramework pinned: ${tag} -> maafw ${maafw_version}"
           echo "tag=${tag}" | tee -a "$GITHUB_OUTPUT"
           echo "maafw_version=${maafw_version}" | tee -a "$GITHUB_OUTPUT"
 
@@ -332,15 +335,14 @@ jobs:
         id: maa_version
         shell: bash
         run: |
-          tag=$(curl -s -H "authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" \
-            "https://api.github.com/repos/MaaXYZ/MaaFramework/releases/latest" \
-            | python -c "import json,sys; print(json.load(sys.stdin)['tag_name'])")
-          maafw_version=${tag#v}
-          if [[ ! $maafw_version =~ ^[0-9]+\.[0-9]+\.[0-9]+ ]]; then
-            echo "Unexpected MaaFramework tag: '${tag}'" >&2
+          # UI 尚未适配 6.x，原生库与 Python 绑定统一读取仓库锁定版本。
+          maafw_version=$(python -c "from pathlib import Path; print(next(line.removeprefix('maafw==') for line in Path('requirements.txt').read_text().splitlines() if line.startswith('maafw==')))")
+          if [[ ! $maafw_version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Invalid pinned MaaFramework version: '${maafw_version}'" >&2
             exit 1
           fi
-          echo "MaaFramework latest: ${tag} -> maafw ${maafw_version}"
+          tag="v${maafw_version}"
+          echo "MaaFramework pinned: ${tag} -> maafw ${maafw_version}"
           echo "tag=${tag}" | tee -a "$GITHUB_OUTPUT"
           echo "maafw_version=${maafw_version}" | tee -a "$GITHUB_OUTPUT"
 

@@ -6,6 +6,8 @@ on:
       - "**"
     paths:
       - ".github/workflows/check.yml"
+      - "requirements.txt"
+      - "pyproject.toml"
       - "assets/**"
       - "**.py"
   pull_request:
@@ -13,6 +15,8 @@ on:
       - "**"
     paths:
       - ".github/workflows/check.yml"
+      - "requirements.txt"
+      - "pyproject.toml"
       - "assets/**"
       - "**.py"
   workflow_dispatch:
@@ -27,13 +31,12 @@ jobs:
         with:
           fetch-depth: 0
 
-      # pip install maafw（动态取 PyPI 最新 stable 版本固定安装，与发布包保持一致）
-      - name: Resolve maafw version from PyPI
+      # 与发布包共用 requirements.txt 中锁定的 MaaFramework 版本。
+      - name: Resolve pinned maafw version
         id: maa_version
         shell: bash
         run: |
-          curl -sf "https://pypi.org/pypi/maafw/json" \
-            | python -c "import json,sys; print('maafw_version=' + json.load(sys.stdin)['info']['version'])" \
+          python -c "from pathlib import Path; print('maafw_version=' + next(line.removeprefix('maafw==') for line in Path('requirements.txt').read_text().splitlines() if line.startswith('maafw==')))" \
             | tee -a "$GITHUB_OUTPUT"
 
       - name: Install maafw
