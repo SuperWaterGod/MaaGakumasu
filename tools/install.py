@@ -57,6 +57,8 @@ def install_resource():
     shutil.copytree(
         working_dir / "assets" / "resource",
         install_path / "resource",
+        # main 尚未接入 ONNX 策略，排除切换分支后保留的本地实验模型。
+        ignore=shutil.ignore_patterns("gkms_uinet.onnx"),
         dirs_exist_ok=True,
     )
     shutil.copytree(

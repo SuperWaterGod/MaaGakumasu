@@ -1,4 +1,11 @@
 {
+  "ProduceDrinkNoButton": {
+    "recognition": {
+      "param": {
+        "template": "produce/drink_keep.png"
+      }
+    }
+  },
   "ProduceLanguage": {
     "attach": {
       "language": "zh-CN"
