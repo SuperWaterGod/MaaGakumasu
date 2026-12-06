@@ -1450,7 +1450,7 @@
   },
   {
     "id": 325,
-    "name": "初めての場所",
+    "name": "初めての場所+",
     "rarity": "R",
     "plan": "logic",
     "type": "mental",
@@ -1459,7 +1459,7 @@
   },
   {
     "id": 327,
-    "name": "初めてのご褒美",
+    "name": "初めてのご褒美+",
     "rarity": "R",
     "plan": "sense",
     "type": "mental",
@@ -2080,7 +2080,7 @@
   },
   {
     "id": 465,
-    "name": "愛をこめて+",
+    "name": "愛を込めて+",
     "rarity": "SSR",
     "plan": "logic",
     "type": "active",
@@ -2629,7 +2629,7 @@
   },
   {
     "id": 587,
-    "name": "月明りに包まれて+",
+    "name": "月明かりに包まれて+",
     "rarity": "SSR",
     "plan": "free",
     "type": "mental",
@@ -3313,7 +3313,7 @@
   },
   {
     "id": 730,
-    "name": "夢と現境界線+",
+    "name": "夢と現の境界線+",
     "rarity": "SSR",
     "plan": "logic",
     "type": "active",
@@ -4101,6 +4101,168 @@
     "plan": "sense",
     "type": "mental",
     "sourceType": "support",
+    "upgraded": true
+  },
+  {
+    "id": 888,
+    "name": "スイートトラップ♡+",
+    "rarity": "SSR",
+    "plan": "logic",
+    "type": "mental",
+    "sourceType": "pIdol",
+    "upgraded": true
+  },
+  {
+    "id": 890,
+    "name": "競争原理+",
+    "rarity": "R",
+    "plan": "sense",
+    "type": "mental",
+    "sourceType": "produce",
+    "upgraded": true
+  },
+  {
+    "id": 892,
+    "name": "安定感+",
+    "rarity": "R",
+    "plan": "sense",
+    "type": "mental",
+    "sourceType": "produce",
+    "upgraded": true
+  },
+  {
+    "id": 894,
+    "name": "再始動+",
+    "rarity": "SR",
+    "plan": "sense",
+    "type": "active",
+    "sourceType": "produce",
+    "upgraded": true
+  },
+  {
+    "id": 896,
+    "name": "衝動+",
+    "rarity": "SR",
+    "plan": "sense",
+    "type": "active",
+    "sourceType": "produce",
+    "upgraded": true
+  },
+  {
+    "id": 898,
+    "name": "メイクアップ+",
+    "rarity": "R",
+    "plan": "logic",
+    "type": "mental",
+    "sourceType": "produce",
+    "upgraded": true
+  },
+  {
+    "id": 900,
+    "name": "ロマンチック+",
+    "rarity": "R",
+    "plan": "logic",
+    "type": "mental",
+    "sourceType": "produce",
+    "upgraded": true
+  },
+  {
+    "id": 902,
+    "name": "天使の微笑み+",
+    "rarity": "SR",
+    "plan": "logic",
+    "type": "active",
+    "sourceType": "produce",
+    "upgraded": true
+  },
+  {
+    "id": 904,
+    "name": "ごきげんスキップ+",
+    "rarity": "SR",
+    "plan": "logic",
+    "type": "active",
+    "sourceType": "produce",
+    "upgraded": true
+  },
+  {
+    "id": 906,
+    "name": "ラッシュ+",
+    "rarity": "SR",
+    "plan": "anomaly",
+    "type": "active",
+    "sourceType": "produce",
+    "upgraded": true
+  },
+  {
+    "id": 908,
+    "name": "ブースト+",
+    "rarity": "SR",
+    "plan": "anomaly",
+    "type": "active",
+    "sourceType": "produce",
+    "upgraded": true
+  },
+  {
+    "id": 910,
+    "name": "獲物はあなた+",
+    "rarity": "SSR",
+    "plan": "sense",
+    "type": "active",
+    "sourceType": "pIdol",
+    "upgraded": true
+  },
+  {
+    "id": 912,
+    "name": "結果としての今+",
+    "rarity": "SSR",
+    "plan": "anomaly",
+    "type": "active",
+    "sourceType": "pIdol",
+    "upgraded": true
+  },
+  {
+    "id": 914,
+    "name": "ファンが望むこと+",
+    "rarity": "SSR",
+    "plan": "anomaly",
+    "type": "mental",
+    "sourceType": "pIdol",
+    "upgraded": true
+  },
+  {
+    "id": 916,
+    "name": "なにかを続ける尊さ+",
+    "rarity": "SSR",
+    "plan": "anomaly",
+    "type": "mental",
+    "sourceType": "pIdol",
+    "upgraded": true
+  },
+  {
+    "id": 918,
+    "name": "わずかずつの歩み+",
+    "rarity": "SSR",
+    "plan": "anomaly",
+    "type": "mental",
+    "sourceType": "pIdol",
+    "upgraded": true
+  },
+  {
+    "id": 920,
+    "name": "ありのままのわたし+",
+    "rarity": "SSR",
+    "plan": "logic",
+    "type": "mental",
+    "sourceType": "pIdol",
+    "upgraded": true
+  },
+  {
+    "id": 922,
+    "name": "認めてくれるひと+",
+    "rarity": "SSR",
+    "plan": "logic",
+    "type": "active",
+    "sourceType": "pIdol",
     "upgraded": true
   }
 ]

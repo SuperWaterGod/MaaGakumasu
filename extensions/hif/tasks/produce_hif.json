@@ -25,11 +25,15 @@
         "HIF.第6天行动",
         "HIF.第二次授业：优先换出首次换入卡",
         "HIF.第二次授业：相谈删除本次换入卡",
+        "HIF.授业再抽选",
+        "HIF.支给再抽选",
+        "HIF.所持上限页按优先级保留",
         "HIF.相谈购买饮料",
         "HIF.自定义卡后购买饮料",
         "HIF.HIF中场休息回血",
         "HIF.HIF技能卡定制",
         "HIF.SKIP本战1",
+        "HIF.极速HIF",
         "HIF.SKIP本战2",
         "HIF.本战1再挑战",
         "HIF.重开分数线",
@@ -38,104 +42,6 @@
       "resource": [
         "官服",
         "DMM"
-      ],
-      "default_check": false,
-      "doc": "$HIF培育说明",
-      "label": "$HIF培育",
-      "pipeline_override": {
-        "ProduceHIF__ProduceLackAPCancel": {
-          "next": [
-            "ProduceHIF__ProduceHIFLackAPStop"
-          ]
-        },
-        "ProduceHIF__ProduceChooseScenario": {
-          "recognition": {
-            "param": {
-              "template": [
-                "hif/produce/produce_mainpage_hif.png"
-              ]
-            }
-          }
-        },
-        "ProduceHIF__ProduceChooseDifficulty": {
-          "expected": "本",
-          "next": [
-            "ProduceHIF__ProduceLackAP",
-            "ProduceHIF__ProduceChooseIdolNext"
-          ]
-        },
-        "ProduceHIF__ProduceChooseIdolNext": {
-          "next": [
-            "ProduceHIF__ProduceUseItem"
-          ]
-        },
-        "ProduceHIF__ProduceUseNote": {
-          "recognition": {
-            "param": {
-              "roi": [
-                528,
-                942,
-                78,
-                60
-              ]
-            }
-          }
-        },
-        "ProduceHIF__ProduceUsePt": {
-          "recognition": {
-            "param": {
-              "roi": [
-                610,
-                942,
-                80,
-                60
-              ]
-            }
-          }
-        },
-        "ProduceHIF__ProduceEntryFlag": {
-          "next": "ProduceHIF__ProduceEntryHIF"
-        }
-      }
-    },
-    {
-      "name": "HIF培育-zh_CN",
-      "entry": "ProduceHIF",
-      "option": [
-        "HIF.培育次数",
-        "HIF.使用体力药",
-        "HIF.使用道具",
-        "HIF.跳过准备阶段",
-        "HIF.角色职业",
-        "HIF.HIF战斗出牌优先级配置",
-        "HIF.HIF优先获取卡配置",
-        "HIF.HIF授业优先换出卡配置",
-        "HIF.HIF饮料配置",
-        "HIF.HIF自定义卡配置",
-        "HIF.老师活动",
-        "HIF.第1次授业属性",
-        "HIF.第1次授业卡类别",
-        "HIF.第2次授业属性",
-        "HIF.第2次授业卡类别",
-        "HIF.SP第一优先级",
-        "HIF.SP第二优先级",
-        "HIF.第3天行动",
-        "HIF.第6天行动",
-        "HIF.第二次授业：优先换出首次换入卡",
-        "HIF.第二次授业：相谈删除本次换入卡",
-        "HIF.相谈购买饮料",
-        "HIF.自定义卡后购买饮料",
-        "HIF.HIF中场休息回血",
-        "HIF.HIF技能卡定制",
-        "HIF.SKIP本战1",
-        "HIF.SKIP本战2",
-        "HIF.本战1再挑战",
-        "HIF.重开分数线",
-        "HIF.HIF Debug"
-      ],
-      "resource": [
-        "插件版汉化",
-        "DMM插件汉化版"
       ],
       "default_check": false,
       "doc": "$HIF培育说明",
@@ -280,6 +186,25 @@
         }
       ]
     },
+    "HIF.极速HIF": {
+      "type": "switch",
+      "default_case": "No",
+      "label": "极速hif",
+      "description": "仅 HIF 路线。开启后**优先于其他开关**，用于快速跑完一轮：授业变卡不再检索，选卡a直接接受第1张候选卡、选卡b固定换出网格第1格；所有授业固定选 Vo 属性（忽略属性配置与 SP 优先级）；强制跳过本战1与本战2（即使「SKIP本战1/2」未开启）；本战1后的中间商店不做技能卡定制、不回血、不购饮，直接终了。关闭时完全恢复原有流程。",
+      "cases": [
+        {
+          "name": "Yes",
+          "pipeline_override": {
+            "ProduceHIF__ProduceHIFSpeedRun": {
+              "enabled": true
+            }
+          }
+        },
+        {
+          "name": "No"
+        }
+      ]
+    },
     "HIF.SKIP本战1": {
       "type": "switch",
       "default_case": "No",
@@ -303,7 +228,7 @@
       "type": "switch",
       "default_case": "Yes",
       "label": "HIF技能卡定制",
-      "description": "开启时按「HIF技能卡定制配置」面板已选项目定制卡牌；关闭时保留面板选择，只跳过本次定制。中场回血和定制后购饮仍由各自开关控制。",
+      "description": "开启时按「HIF 策略」页「获取与定制」中设置的定制项目定制卡牌；关闭时保留已有设置，只跳过本次定制。中场回血和定制后购饮仍由各自开关控制。",
       "cases": [
         {
           "name": "Yes"
@@ -322,7 +247,7 @@
       "type": "switch",
       "default_case": "No",
       "label": "HIF中场休息回血",
-      "description": "开启后，在中场休息商店点回復、固定点10次＋并确认；等待商店页恢复后继续技能卡定制及已开启的购饮流程。",
+      "description": "开启后，进入中场商店时点回復、固定点10次＋并确认；技能卡定制及已开启的购饮结束后，再次回血并退出。仅开启回血时只回血一次；关闭购饮不影响定制后的再次回血。",
       "cases": [
         {
           "name": "Yes",
@@ -341,7 +266,7 @@
       "type": "switch",
       "default_case": "No",
       "label": "技能卡定制后购买饮料",
-      "description": "开启后，技能卡定制结束时按当前职业饮料面板中勾选「购买」的顺序比较右下两格；无合适饮料时限次刷新，饮料栏满时停止",
+      "description": "开启后，技能卡定制结束时按当前职业「饮料」标签中开启「购买」的饮料顺序比较右下两格；无合适饮料时限次刷新，饮料栏满时停止",
       "cases": [
         {
           "name": "Yes",
@@ -360,7 +285,7 @@
       "type": "switch",
       "default_case": "No",
       "label": "相谈购买饮料",
-      "description": "开启后按当前职业饮料面板中勾选「购买」的顺序，在相谈商店选择可负担的饮料；名单为空则不购买",
+      "description": "开启后按当前职业「饮料」标签中开启「购买」的饮料顺序，在相谈商店选择可负担的饮料；名单为空则不购买",
       "cases": [
         {
           "name": "Yes",
@@ -378,11 +303,49 @@
         }
       ]
     },
+    "HIF.支给再抽选": {
+      "type": "switch",
+      "default_case": "No",
+      "label": "支给再抽选",
+      "description": "仅 HIF 路线。支给领取技能卡时，候选卡都不在当前职业优先获取卡名单中就点「再抽選」重抽，与授业共用游戏内次数，识别不到「再抽選」按钮即停止；关闭时直接领取第1张。",
+      "cases": [
+        {
+          "name": "Yes",
+          "pipeline_override": {
+            "ProduceHIF__ProduceHIFSupplyRedraw": {
+              "enabled": true
+            }
+          }
+        },
+        {
+          "name": "No"
+        }
+      ]
+    },
+    "HIF.授业再抽选": {
+      "type": "switch",
+      "default_case": "Yes",
+      "label": "授业再抽选",
+      "description": "仅 HIF 路线。授业换卡时，候选卡都不在当前职业优先获取卡名单中就点「再抽選」重抽，与支给共用游戏内次数，识别不到「再抽選」按钮即停止；关闭时直接选第1张。",
+      "cases": [
+        {
+          "name": "Yes",
+          "pipeline_override": {
+            "ProduceHIF__ProduceHIFLessonRedraw": {
+              "enabled": true
+            }
+          }
+        },
+        {
+          "name": "No"
+        }
+      ]
+    },
     "HIF.第二次授业：相谈删除本次换入卡": {
       "type": "switch",
       "default_case": "No",
       "label": "第二次授业：相谈删除本次换入卡",
-      "description": "仅 HIF 路线。记录前两次授业换入的卡；第二次优先换出第一次换入的卡，并在之后的相谈商店删除第二次换入的卡。本模式优先于「第二次授业：优先换出首次换入卡」。",
+      "description": "仅 HIF 路线。记录前两次授业换入的卡；第二次优先换出第一次换入的卡，并在之后的相谈商店删除第二次换入的卡。本模式优先于「第二次授业：优先换出首次换入卡」。纯删卡事件不受本开关影响：按当前职业优先换出名单顺序删除，其次删除基本卡，均未找到时删除第一张。",
       "cases": [
         {
           "name": "Yes",
@@ -404,7 +367,7 @@
       "type": "switch",
       "default_case": "No",
       "label": "第二次授业：优先换出首次换入卡",
-      "description": "仅 HIF 路线。第一次授业换卡记录换入卡；第二次优先换出该卡，找不到时依次查优先换出名单和基本卡。换入时优先从「HIF优先获取卡配置」的当前职业名单中选择。本开关不在相谈商店删卡；同时开启「第二次授业：相谈删除本次换入卡」时，按后者流程。",
+      "description": "仅 HIF 路线。第一次授业换卡记录换入卡；第二次优先换出该卡，找不到时依次查优先换出名单和基本卡。换入时优先从「HIF 策略」页「获取与定制」中开启「优先获取」的当前职业卡牌中选择。本开关不在相谈商店删卡；同时开启「第二次授业：相谈删除本次换入卡」时，按后者流程。",
       "cases": [
         {
           "name": "Yes",
@@ -693,7 +656,7 @@
       "type": "select",
       "label": "HIF技能卡定制配置",
       "default_case": "打开原生面板",
-      "description": "对应游戏内「スキルカードカスタマイズ」。打开时显示主界面所选职业，可切换六种职业独立导入卡牌并勾选定制项目；保存后 HIF 只执行主界面职业的配置。",
+      "description": "对应游戏内「スキルカードカスタマイズ」。在「HIF 策略」页的「获取与定制」中按职业设置：卡牌在「卡库」加入，逐项设置累计目标次数；HIF 只执行主界面职业的配置。",
       "cases": [
         {
           "name": "打开原生面板"
@@ -704,7 +667,7 @@
       "type": "select",
       "label": "HIF饮料配置",
       "default_case": "打开原生面板",
-      "description": "按职业排列饮料领取优先级；勾选「购买」决定商店候选，勾选「不使用」排除领取、购买和本战自动使用。单项与未指定饮料的本战使用时机均在面板配置；所持上限替换暂未接入。",
+      "description": "在「HIF 策略」页的「饮料」中按职业排列饮料领取优先级；开启「购买」决定商店候选，「一战使用」「二战使用」都关闭时排除领取、购买和本战自动使用。单项与未配置饮料的本战使用时机均在此设置；所持上限页的保留方式由「所持上限页按优先级保留」控制。",
       "cases": [
         {
           "name": "打开原生面板"
@@ -715,7 +678,7 @@
       "type": "select",
       "label": "HIF授业优先换出卡配置",
       "default_case": "打开原生面板",
-      "description": "按职业导入、删除并调整授业换卡时优先被换出的卡。第一次先找面板名单；开启换卡开关时，第二次先找第一次换进的卡，再找名单，最后回退基本卡。",
+      "description": "在「HIF 策略」页的「授业换出卡」中按职业调整授业换卡时优先被换出的卡，卡牌在「卡库」加入。第一次先找名单；开启换卡开关时，第二次先找第一次换进的卡，再找名单，最后回退基本卡。",
       "cases": [
         {
           "name": "打开原生面板"
@@ -726,7 +689,7 @@
       "type": "select",
       "label": "HIF优先获取卡配置",
       "default_case": "打开原生面板",
-      "description": "点击「打开 HIF 优先获取卡面板」按职业查看、筛选、导入或删除优先获取的卡。名单用于第二次授业换入卡选择和支给领取技能卡；保存后下次开始培育生效。",
+      "description": "在「HIF 策略」页的「获取与定制」中按职业开启卡牌的「优先获取」，卡牌在「卡库」加入。名单用于第二次授业换入卡选择和支给领取技能卡；保存后下次开始培育生效。",
       "cases": [
         {
           "name": "打开原生面板"
@@ -737,7 +700,7 @@
       "type": "select",
       "label": "HIF战斗出牌优先级配置",
       "default_case": "打开原生面板",
-      "description": "点击「打开 HIF 战斗出牌优先级面板」可按职业配置各卡的出牌优先级、兜底优先级及全力职业的条件规则。兜底优先级用于未单独配置或暂未识别的卡牌。打开时先显示主界面所选职业；保存后下次开始培育生效，仅作用于 HIF。",
+      "description": "在「HIF 策略」页的「出牌优先级」中可按职业配置各卡的出牌优先级、兜底优先级及全力职业的条件规则。兜底优先级用于未单独配置或暂未识别的卡牌。从任务设置进入时先显示所选职业；保存后下次开始培育生效，仅作用于 HIF。",
       "cases": [
         {
           "name": "打开原生面板"
@@ -961,6 +924,30 @@
         }
       },
       "label": "手动输入培育次数"
+    },
+    "HIF.所持上限页按优先级保留": {
+      "type": "switch",
+      "default_case": "No",
+      "label": "$所持上限页按优先级保留",
+      "description": "$所持上限页按优先级保留说明",
+      "cases": [
+        {
+          "name": "No",
+          "pipeline_override": {
+            "ProduceHIF__ProduceHIFKeepDrinkPriority": {
+              "enabled": false
+            }
+          }
+        },
+        {
+          "name": "Yes",
+          "pipeline_override": {
+            "ProduceHIF__ProduceHIFKeepDrinkPriority": {
+              "enabled": true
+            }
+          }
+        }
+      ]
     }
   }
 }

@@ -1,5 +1,5 @@
 {
-  "revision": "1c0907223dcd9da1754aa435a50b893f4fc0f11f",
+  "revision": "cac263162450fb2a265df57d757db6703843ae2e",
   "icons": {
     "2": {
       "source": "2.webp",
@@ -1828,6 +1828,78 @@
     "886": {
       "source": "886.webp",
       "sha256": "fa834f8ee8efba07bd17d582acfe932ed5ca12c1dc613887288c4f1b00e024ce"
+    },
+    "888": {
+      "source": "888.webp",
+      "sha256": "23b917daa5bbbd2b728b56e2b1266f419e8420b797af6d61a03d5a8a144146bb"
+    },
+    "890": {
+      "source": "890.webp",
+      "sha256": "667899648323f6fe6725b490c0b177f7f5ee82ee5e296e227fc085957d861ba3"
+    },
+    "892": {
+      "source": "892.webp",
+      "sha256": "c2974ef62ff3aba20a7b353d6076408b601bc475c50073fa22db4c7238050fba"
+    },
+    "894": {
+      "source": "894.webp",
+      "sha256": "bfd41bc025c2a836ab56d6b48956f854fcbb44efec67b99f67acee659b9f8a6e"
+    },
+    "896": {
+      "source": "896.webp",
+      "sha256": "99ac962b89d121120775e5ec15df312bcb8672a4d2d6e60f32c5b78e1f6f064e"
+    },
+    "898": {
+      "source": "898.webp",
+      "sha256": "52dcf18ddcb9e39c0229f9d694f7330e055dd30cd945057c2d043a1ae2ccb709"
+    },
+    "900": {
+      "source": "900.webp",
+      "sha256": "57c64cd271e2e502da5531987173e9ca2b1dfdaeb5adeb0df81161993cf169af"
+    },
+    "902": {
+      "source": "902.webp",
+      "sha256": "b27d4482b9173e35ad4c2a1663c9efe2ed105b9347bdec179a333436707e399f"
+    },
+    "904": {
+      "source": "904.webp",
+      "sha256": "343d62ff786e07ea88012220310cc9542828461dbd36e6bcae1b7e3c2e854ed9"
+    },
+    "906": {
+      "source": "906.webp",
+      "sha256": "ac1a7b57046ed3e52a0c0e8275eef060c2ff3f995fedbe02b42445b85c9b966b"
+    },
+    "908": {
+      "source": "908.webp",
+      "sha256": "ba694e1a72d705d84a2cb952233f17d2eae9905905082a3bbfa7727670363b30"
+    },
+    "910": {
+      "source": "910.webp",
+      "sha256": "4503d6676d91b8c1b625c486e6d25e85d3e2ebdc38359c709515d686288a6743"
+    },
+    "912": {
+      "source": "912.webp",
+      "sha256": "355da4c0089e2e4733750dd68e012de3485c30753329d76a6f2a49bc474b97ed"
+    },
+    "914": {
+      "source": "914.webp",
+      "sha256": "e0287b96797ee13b0c5563c288584edb3986943239ca743b7439304c60b8954e"
+    },
+    "916": {
+      "source": "916.webp",
+      "sha256": "78cc99e79609bbd2c39563154c4fd860d62818e9d20996fa1cc8234e771d53fe"
+    },
+    "918": {
+      "source": "918.webp",
+      "sha256": "93251f51499006763b154f7a30afdee348c8eab2b06e8334f6ea7dc39ac35be9"
+    },
+    "920": {
+      "source": "920.webp",
+      "sha256": "820afcc302ebc1d58fa719cab80c2ebdaac2a6342086838a8f17238af6a7f825"
+    },
+    "922": {
+      "source": "922.webp",
+      "sha256": "fdd22f4ba8a0e20eefeed0303dd49bfb43bf4fa7ffd07efd03ed5fd06d9ced0c"
     }
   }
 }

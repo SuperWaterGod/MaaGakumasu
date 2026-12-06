@@ -129,6 +129,7 @@
     "ProduceFailedRetryConfirm": "ProduceHIF__ProduceFailedRetryConfirm",
     "ProduceEntryHIF": "ProduceHIF__ProduceEntryHIF",
     "ProduceHIFBattle1Skip": "ProduceHIF__ProduceHIFBattle1Skip",
+    "ProduceHIFSpeedRun": "ProduceHIF__ProduceHIFSpeedRun",
     "ProduceHIFBattle2Skip": "ProduceHIF__ProduceHIFBattle2Skip",
     "ProduceHIFFailedFlag": "ProduceHIF__ProduceHIFFailedFlag",
     "ProduceHIFFailedStop": "ProduceHIF__ProduceHIFFailedStop",
@@ -148,6 +149,7 @@
     "ProduceHIFEndFlag": "ProduceHIF__ProduceHIFEndFlag",
     "ProduceHIFButton": "ProduceHIF__ProduceHIFButton",
     "ProduceHIFCardDeleteFlag": "ProduceHIF__ProduceHIFCardDeleteFlag",
+    "ProduceHIFCardCopyFlag": "ProduceHIF__ProduceHIFCardCopyFlag",
     "ProduceHIFCardCustomFlag": "ProduceHIF__ProduceHIFCardCustomFlag",
     "ProduceHIFDebug": "ProduceHIF__ProduceHIFDebug",
     "ProduceHIFIntervalHeal": "ProduceHIF__ProduceHIFIntervalHeal",
@@ -162,7 +164,6 @@
     "ProduceHIFDrinkFullKeepFlag": "ProduceHIF__ProduceHIFDrinkFullKeepFlag",
     "ProduceHIFCardsFlag": "ProduceHIF__ProduceHIFCardsFlag",
     "ProduceHIFNextFlag": "ProduceHIF__ProduceHIFNextFlag",
-    "ProduceHIFStarGetFlag": "ProduceHIF__ProduceHIFStarGetFlag",
     "ProduceHIFFinalRatingFlag": "ProduceHIF__ProduceHIFFinalRatingFlag",
     "ProduceHIFPhotoMemoryFlag": "ProduceHIF__ProduceHIFPhotoMemoryFlag",
     "ProduceHIFGenerateFlag": "ProduceHIF__ProduceHIFGenerateFlag",
@@ -223,6 +224,8 @@
     "ProduceHIFSecondSwapPreferFirstAcquiredCardOut": "ProduceHIF__ProduceHIFSecondSwapPreferFirstAcquiredCardOut",
     "ProduceHIFSecondSwapConsultDeleteAcquiredCard": "ProduceHIF__ProduceHIFSecondSwapConsultDeleteAcquiredCard",
     "ProduceHIFTeacherEvent": "ProduceHIF__ProduceHIFTeacherEvent",
+    "ProduceHIFLessonRedraw": "ProduceHIF__ProduceHIFLessonRedraw",
+    "ProduceHIFSupplyRedraw": "ProduceHIF__ProduceHIFSupplyRedraw",
     "ProduceHIFProfessionFlag": "ProduceHIF__ProduceHIFProfessionFlag",
     "ProduceEntryNIA": "ProduceHIF__ProduceEntryNIA",
     "ProduceChooseNIAEventFlag": "ProduceHIF__ProduceChooseNIAEventFlag",
@@ -270,6 +273,7 @@
     "ProduceRecognitionUncheckedMark": "ProduceHIF__ProduceRecognitionUncheckedMark",
     "ProduceDrinkNoButton": "ProduceHIF__ProduceDrinkNoButton",
     "ProduceCheckDrinkButton": "ProduceHIF__ProduceCheckDrinkButton",
+    "ProduceDrinkEmptySlot": "ProduceHIF__ProduceDrinkEmptySlot",
     "ProduceUseDrink": "ProduceHIF__ProduceUseDrink",
     "ProduceUseDrinkConfirm": "ProduceHIF__ProduceUseDrinkConfirm",
     "Click_1": "ProduceHIF__Click_1",
@@ -397,7 +401,8 @@
     "WorkSure": "ProduceHIF__WorkSure",
     "WorkStart": "ProduceHIF__WorkStart",
     "WorkChooseGood": "ProduceHIF__WorkChooseGood",
-    "WorkAlready": "ProduceHIF__WorkAlready"
+    "WorkAlready": "ProduceHIF__WorkAlready",
+    "ProduceHIFKeepDrinkPriority": "ProduceHIF__ProduceHIFKeepDrinkPriority"
   },
   "options": {
     "HIF Debug": "HIF.HIF Debug",
@@ -409,6 +414,8 @@
     "HIF中场休息回血": "HIF.HIF中场休息回血",
     "自定义卡后购买饮料": "HIF.自定义卡后购买饮料",
     "相谈购买饮料": "HIF.相谈购买饮料",
+    "支给再抽选": "HIF.支给再抽选",
+    "授业再抽选": "HIF.授业再抽选",
     "第二次授业：相谈删除本次换入卡": "HIF.第二次授业：相谈删除本次换入卡",
     "第二次授业：优先换出首次换入卡": "HIF.第二次授业：优先换出首次换入卡",
     "第6天行动": "HIF.第6天行动",
@@ -430,7 +437,8 @@
     "使用道具": "HIF.使用道具",
     "使用体力药": "HIF.使用体力药",
     "培育次数": "HIF.培育次数",
-    "手动输入培育次数": "HIF.手动输入培育次数"
+    "手动输入培育次数": "HIF.手动输入培育次数",
+    "所持上限页按优先级保留": "HIF.所持上限页按优先级保留"
   },
   "source": "HIF implementation snapshot",
   "snapshot_commit": "7355ece1a75e990fd2a87a91493928ccb7eef1ef"

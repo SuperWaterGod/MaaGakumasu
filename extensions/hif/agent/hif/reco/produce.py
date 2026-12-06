@@ -1,16 +1,15 @@
 import os
-import json
 import re
 import time
-import unicodedata
 from typing import Tuple, Union, Optional
-from difflib import SequenceMatcher
 
 from utils import logger
 from maa.define import RectType
 from maa.context import Context
 from maa.agent.agent_server import AgentServer
 from maa.custom_recognition import CustomRecognition
+from extensions.hif.recovery import state as _hif_recovery
+from extensions.hif.show_screen import unrotated_show
 from ..action.produce import (
     ProduceHIF__ProduceCardsAuto,
     ProduceHIF__ProduceHIFConsultAuto,
@@ -21,6 +20,21 @@ from ..action.produce import (
 )
 
 
+@AgentServer.custom_recognition('ProduceHIF__DateRequestedAuto')
+class ProduceHIF__DateRequestedAuto(CustomRecognition):
+    def analyze(self, context, argv):
+        return CustomRecognition.AnalyzeResult(
+            box=[0, 0, 1, 1] if _hif_recovery.date_requested else None, detail='日期中断恢复')
+
+
+@AgentServer.custom_recognition('ProduceHIF__ProduceHIFRecoveryExpiredAuto')
+class ProduceHIF__ProduceHIFRecoveryExpiredAuto(CustomRecognition):
+    def analyze(self, context, argv):
+        state = _hif_recovery.bind(argv)
+        expired = state.deadline is not None and state.now() >= state.deadline
+        return CustomRecognition.AnalyzeResult(box=[0, 0, 1, 1] if expired else None, detail='恢复预算检查')
+
+
 @AgentServer.custom_recognition('ProduceHIF__ProduceExtraTurns')
 class ProduceHIF__ProduceExtraTurns(CustomRecognition):
     """独立查询待转入倒计时的额外回合；不触发出牌或用饮。"""
@@ -29,87 +43,6 @@ class ProduceHIF__ProduceExtraTurns(CustomRecognition):
         return CustomRecognition.AnalyzeResult(
             box=ProduceHIF__ProduceCardsAuto.EXTRA_TURN_ROI if count and count > 0 else None,
             detail={'extra_turns': count, 'confirmed': count is not None})
-
-
-@AgentServer.custom_recognition("ProduceHIF__ProduceChooseIdolAuto")
-class ProduceHIF__ProduceChooseIdolAuto(CustomRecognition):
-    """
-    自动识别当前偶像名称和歌曲
-    """
-
-    SIMILARITY_THRESHOLD = 0.7
-
-    def analyze(
-        self,
-        context: Context,
-        argv: CustomRecognition.AnalyzeArg,
-    ) -> Union[CustomRecognition.AnalyzeResult, Optional[RectType]]:
-        idol_name = json.loads(argv.custom_recognition_param)["idol_name"]
-        song_name = json.loads(argv.custom_recognition_param)["song_name"]
-        recognized_name = ""
-        recognized_song = ""
-
-        true_end_detail = context.run_recognition(
-            "ProduceHIF__ProduceChooseIdolTrueEnd",
-            argv.image,
-            pipeline_override={
-                "ProduceHIF__ProduceChooseIdolTrueEnd": {
-                    "recognition": "OCR",
-                    "expected": ["True", "End"],
-                    "roi": [430, 34, 266, 48],
-                }
-            },
-        )
-        if true_end_detail and true_end_detail.hit:
-            logger.debug("识别到True End")
-            idol_name_roi = [440, 128, 280, 64]
-            song_name_roi = [380, 90, 320, 45]
-        else:
-            logger.debug("未识别到True End")
-            idol_name_roi = [400, 98, 320, 64]
-            song_name_roi = [340, 60, 380, 45]
-
-        name_detail = context.run_recognition(
-            "ProduceHIF__ProduceChooseIdolName",
-            argv.image,
-            pipeline_override={"ProduceHIF__ProduceChooseIdolName": {"recognition": "OCR", "roi": idol_name_roi}},
-        )
-        name_score = 0.0
-        if name_detail and name_detail.hit:
-            recognized_name = "".join([item.text for item in name_detail.all_results]).replace(" ", "")
-            name_score = self.similarity_ratio(recognized_name, idol_name)
-            logger.info(f"识别到偶像名称: {recognized_name}，相似度: {name_score:.2f}")
-
-        song_detail = context.run_recognition(
-            "ProduceHIF__ProduceChooseIdolSong",
-            argv.image,
-            pipeline_override={"ProduceHIF__ProduceChooseIdolSong": {"recognition": "OCR", "roi": song_name_roi}},
-        )
-        song_score = 0.0
-        if song_detail and song_detail.hit:
-            recognized_song = "".join([item.text for item in song_detail.all_results]).replace("[", "").replace("]", "")
-            song_score = self.similarity_ratio(recognized_song, song_name)
-            logger.info(f"识别到歌曲名称: {recognized_song}，相似度: {song_score:.2f}")
-
-        if name_score >= self.SIMILARITY_THRESHOLD and song_score >= self.SIMILARITY_THRESHOLD:
-            return CustomRecognition.AnalyzeResult(box=[0, 0, 1, 1], detail={"detail": "识别偶像卡成功"})
-        else:
-            logger.debug(f"识别偶像卡失败，偶像相似度: {name_score:.2f}，歌曲相似度: {song_score:.2f}")
-            return CustomRecognition.AnalyzeResult(box=None, detail={"detail": "识别偶像卡失败"})
-
-    @staticmethod
-    def normalize_text(text: str) -> str:
-        """NFKC 归一化后忽略 OCR 中不稳定的空格与标点。"""
-        return "".join(ch for ch in unicodedata.normalize("NFKC", text) if ch.isalnum())
-
-    @staticmethod
-    def similarity_ratio(str1, str2):
-        """返回0-1之间的相似度分数，比较时忽略符号差异。"""
-        return SequenceMatcher(
-            None,
-            ProduceHIF__ProduceChooseIdolAuto.normalize_text(str1),
-            ProduceHIF__ProduceChooseIdolAuto.normalize_text(str2),
-        ).ratio()
 
 
 @AgentServer.custom_recognition("ProduceHIF__ProduceShowStart")
@@ -128,6 +61,10 @@ class ProduceHIF__ProduceShowStart(CustomRecognition):
         height, width = image.shape[0], image.shape[1]
         if height < width:
             return CustomRecognition.AnalyzeResult(box=[0, 0, 1, 1], detail={"detail": "屏幕旋转"})
+        if unrotated_show(image):
+            # 模拟器卡顿时可能不转横屏，演出仍以竖屏截图播放；按演出开始处理，等它放完。
+            logger.info("HIF演出: 模拟器未转横屏，按竖屏演出等待播放结束")
+            return CustomRecognition.AnalyzeResult(box=[0, 0, 1, 1], detail={"detail": "竖屏演出"})
         return CustomRecognition.AnalyzeResult(box=None, detail={"detail": "屏幕未旋转"})
 
 
@@ -146,29 +83,10 @@ class ProduceHIF__ProduceShowEnd(CustomRecognition):
         height, width = image.shape[0], image.shape[1]
         context.run_action("ProduceHIF__Click_1")
         if height > width:
+            if unrotated_show(image):
+                return CustomRecognition.AnalyzeResult(box=None, detail={"detail": "竖屏演出播放中"})
             return CustomRecognition.AnalyzeResult(box=[0, 0, 1, 1], detail={"detail": "屏幕旋转"})
         return CustomRecognition.AnalyzeResult(box=None, detail={"detail": "屏幕未旋转"})
-
-
-@AgentServer.custom_recognition("ProduceHIF__ProduceCardsFlagAuto")
-class ProduceHIF__ProduceCardsFlagAuto(CustomRecognition):
-    """
-    自动识别出牌场景
-    """
-
-    def analyze(
-        self,
-        context: Context,
-        argv: CustomRecognition.AnalyzeArg,
-    ) -> Union[CustomRecognition.AnalyzeResult, Optional[RectType]]:
-        context.run_action("ProduceHIF__Click_1")
-        cards_reco_detail = context.run_recognition("ProduceHIF__ProduceRecognitionCards", argv.image)
-        health_reco_detail = context.run_recognition("ProduceHIF__ProduceRecognitionHealthFlag", argv.image)
-        if cards_reco_detail and cards_reco_detail.hit and health_reco_detail and health_reco_detail.hit:
-            logger.success("事件: 出牌场景")
-            return CustomRecognition.AnalyzeResult(box=[0, 0, 1, 1], detail={"detail": "识别到出牌场景"})
-        else:
-            return CustomRecognition.AnalyzeResult(box=None, detail={"detail": "未识别到选择场景"})
 
 
 @AgentServer.custom_recognition("ProduceHIF__ProduceHIFCardsFlagAuto")
@@ -299,9 +217,6 @@ class ProduceHIF__ProduceHIFRestConfirmFlagAuto(CustomRecognition):
 class ProduceHIF__ProduceHIFConsultShopFlagAuto(CustomRecognition):
     """相谈商店识别：终了后的退场动画内不重复触发购饮。"""
 
-    SHOP_ROI = [0, 0, 220, 170]
-    SHOP_EXPECTED = r"相[谈談]"
-
     def analyze(
         self,
         context: Context,
@@ -312,20 +227,9 @@ class ProduceHIF__ProduceHIFConsultShopFlagAuto(CustomRecognition):
                 box=None, detail={"detail": "相谈已终了，忽略退场动画"}
             )
         try:
-            reco = context.run_recognition(
-                "ProduceHIF__ProduceRecognitionScore",
-                argv.image,
-                pipeline_override={
-                    "ProduceHIF__ProduceRecognitionScore": {
-                        "recognition": "OCR",
-                        "roi": self.SHOP_ROI,
-                        "expected": self.SHOP_EXPECTED,
-                    }
-                },
-            )
-            if reco and reco.hit:
+            if ProduceHIF__ProduceHIFConsultAuto()._shop_visible(context, argv.image):
                 return CustomRecognition.AnalyzeResult(
-                    box=[0, 0, 1, 1], detail={"detail": "识别到相谈商店"}
+                    box=[0, 0, 1, 1], detail={"detail": "相谈标题及兑换说明均已确认"}
                 )
         except Exception as e:  # pylint: disable=broad-except
             logger.warning(f"HIF相谈商店flag: OCR异常 {e!r}")
@@ -334,7 +238,7 @@ class ProduceHIF__ProduceHIFConsultShopFlagAuto(CustomRecognition):
 
 @AgentServer.custom_recognition("ProduceHIF__ProduceHIFRestFlagAuto")
 class ProduceHIF__ProduceHIFRestFlagAuto(CustomRecognition):
-    """HIF休息识别：训练点击后的动画期不把残留「休む」误判成休息动作。"""
+    """仅识别第3/6天行动页，日期不明或其它日的「休む」不得触发。"""
 
     REST_ROI = [580, 755, 140, 150]
     REST_EXPECTED = "休む"
@@ -345,6 +249,10 @@ class ProduceHIF__ProduceHIFRestFlagAuto(CustomRecognition):
         argv: CustomRecognition.AnalyzeArg,
     ) -> Union[CustomRecognition.AnalyzeResult, Optional[RectType]]:
         day = ProduceHIF__ProduceHIFTrainFlagAuto._read_day_counter(context, argv.image)
+        if day not in ProduceHIF__ProduceHIFRestAuto.REST_POS:
+            return CustomRecognition.AnalyzeResult(
+                box=None, detail={"detail": "非已确认的第3/6天行动页", "day": day}
+            )
         if ProduceHIF__ProduceHIFTrainFlagAuto._click_gate_active(
             day, argv.image, argv.task_detail.task_id
         ):
@@ -376,9 +284,6 @@ class ProduceHIF__ProduceHIFRestFlagAuto(CustomRecognition):
 class ProduceHIF__ProduceHIFLessonFlagAuto(CustomRecognition):
     """HIF授业识别：点击授业后的动画期不重复触发另一列授业。"""
 
-    LESSON_ROI = [0, 1000, 720, 150]
-    LESSON_EXPECTED = "授業"
-
     def analyze(
         self,
         context: Context,
@@ -407,21 +312,34 @@ class ProduceHIF__ProduceHIFOptionFlagAuto(CustomRecognition):
     """HIF授业后三选项识别：选择后不重复点击残留选项。"""
 
     OPTION_ROI = [100, 290, 520, 140]
-    OPTION_EXPECTED = "3200"
-    CHOICE_EDGES = (660, 760, 860)
-    CHOICE_EDGE_DIFF_MIN = 70.0
+    # 授业后三选项页中央显示的属性上限数值。不同育成阶段/难度会出现不同档位，
+    # 原版硬编码 "3200" 会在其它档位（如 3000）时识别不到整个授业后三选项页。
+    # 新档位直接追加到这个元组即可，OPTION_EXPECTED 会自动拼成正则。
+    OPTION_LIMIT_VALUES = ("3200", "3000")
+    OPTION_EXPECTED = "|".join(OPTION_LIMIT_VALUES)
+    CHOICE_ROI = [70, 660, 510, 275]
+    CHOICE_ROWS = ((660, 735), (760, 835), (860, 935))
 
     @classmethod
-    def _has_three_choice_rows(cls, image) -> bool:
-        """按三条选项栏的上边界判断，允许蓝、黄、红等不同配色。"""
-        if image is None or not hasattr(image, "shape") or image.shape[0] < 870:
-            return False
-        for y in cls.CHOICE_EDGES:
-            above = image[y - 8, 100:600].astype("int16")
-            below = image[y + 8, 100:600].astype("int16")
-            if above.size == 0 or float(abs(above - below).mean()) < cls.CHOICE_EDGE_DIFF_MIN:
-                return False
-        return True
+    def _has_three_choice_rows(cls, context, image) -> bool:
+        """确认三个固定选项行都有文字，不依赖按钮配色或边界对比度。"""
+        result = context.run_recognition(
+            "ProduceHIF__ProduceRecognitionScore", image,
+            pipeline_override={"ProduceHIF__ProduceRecognitionScore": {
+                "recognition": "OCR", "roi": cls.CHOICE_ROI, "expected": r"\S.{1,}",
+            }},
+        )
+        rows = set()
+        for item in result.all_results if result and result.hit else ():
+            if len(re.sub(r"\s+", "", item.text or "")) < 2:
+                continue
+            x, y, width, height = item.box
+            if not 70 <= x + width / 2 <= 580:
+                continue
+            for index, (top, bottom) in enumerate(cls.CHOICE_ROWS):
+                if top <= y + height / 2 <= bottom:
+                    rows.add(index)
+        return len(rows) == 3
 
     def analyze(
         self,
@@ -445,7 +363,17 @@ class ProduceHIF__ProduceHIFOptionFlagAuto(CustomRecognition):
                 },
             )
             if reco and reco.hit:
-                if not self._has_three_choice_rows(argv.image):
+                title = context.run_recognition(
+                    "ProduceHIF__ProduceRecognitionScore", argv.image,
+                    pipeline_override={"ProduceHIF__ProduceRecognitionScore": {
+                        "recognition": "OCR", "roi": [30, 35, 150, 115], "expected": "授業",
+                    }},
+                )
+                if not (title and title.hit):
+                    return CustomRecognition.AnalyzeResult(
+                        box=None, detail={"detail": "属性上限可见，但未确认授业标识"}
+                    )
+                if not self._has_three_choice_rows(context, argv.image):
                     return CustomRecognition.AnalyzeResult(
                         box=None, detail={"detail": "属性上限可见，但未见授业三条选项"}
                     )
@@ -509,6 +437,9 @@ class ProduceHIF__ProduceHIFTrainFlagAuto(CustomRecognition):
             ProduceHIF__ProduceHIFTrainAuto._clear_recognition_gate()
             return False
         now = time.time()
+        if day is not None and day not in ProduceHIF__ProduceHIFTrainAuto.TRAIN_DAYS:
+            ProduceHIF__ProduceHIFTrainAuto._clear_recognition_gate()
+            return False
         if now >= ProduceHIF__ProduceHIFTrainAuto._recognition_block_expires:
             ProduceHIF__ProduceHIFTrainAuto._clear_recognition_gate()
             return False
@@ -530,6 +461,8 @@ class ProduceHIF__ProduceHIFTrainFlagAuto(CustomRecognition):
         day = self._read_day_counter(context, argv.image)
         if self._click_gate_active(day, argv.image, argv.task_detail.task_id):
             return CustomRecognition.AnalyzeResult(box=None, detail={"detail": "训练点击后的动画/同日门控"})
+        if day not in self.FORCE_TRAIN_DAYS:
+            return CustomRecognition.AnalyzeResult(box=None, detail={"detail": "非训练日或日期未确认"})
 
         # ① 正常路径: 底部「公開」OCR 命中即触发训练
         try:
@@ -543,8 +476,8 @@ class ProduceHIF__ProduceHIFTrainFlagAuto(CustomRecognition):
         except Exception as e:  # pylint: disable=broad-except
             logger.warning(f"HIF训练flag: OCR公開异常 {e!r}")
         # ② 兜底: 「公開」漏检时, 训练日(计数=5/2, 第2/5天)强制触发训练
-        if day in self.FORCE_TRAIN_DAYS:
-            logger.info(f"HIF训练flag: 计数={day}(训练日)强制训练")
+        if day in self.FORCE_TRAIN_DAYS and ProduceHIF__ProduceHIFTrainAuto._training_buttons_ready(context, argv.image):
+            logger.info(f"HIF训练flag: 计数={day}（训练日）强制训练")
             return CustomRecognition.AnalyzeResult(box=self.STABLE_BOX, detail={"detail": "训练日强制训练"})
         return CustomRecognition.AnalyzeResult(box=None, detail={"detail": "非训练屏"})
 
@@ -557,15 +490,11 @@ class ProduceHIF__ProduceHIFPhotoMemoryFlagAuto(CustomRecognition):
     避免演出过程或横竖屏切换时误判。
     """
 
-    # 诊断开关: True=打印回忆照片识别诊断(刷屏), False=不显示(默认)。排查时临时置True。
-    DIAG = False
     STABLE_N = 2                   # 连续命中N帧才点次へ(抗转场特效瞬帧)
     _stable = 0
 
     def analyze(self, context: Context, argv: CustomRecognition.AnalyzeArg) -> Union[CustomRecognition.AnalyzeResult, Optional[RectType]]:
         h, w = argv.image.shape[:2]
-        if self.DIAG:
-            logger.info(f"回忆照片诊断: 尺寸={w}x{h} {'横屏' if h < w else '竖屏'}")
         if h < w:
             # 横屏(演出中/旋转期) → 不触发
             self._stable = 0
@@ -584,17 +513,13 @@ class ProduceHIF__ProduceHIFPhotoMemoryFlagAuto(CustomRecognition):
         )
         if reco and reco.hit and reco.filtered_results:
             self._stable += 1
-            if self.DIAG:
-                logger.info(f"回忆照片: 命中次へ(连续{self._stable}/{self.STABLE_N}帧)")
+            # 达到稳定帧后不清零：页面停留期间每帧都算命中，入口恢复的连续确认才能成立；未命中时才清零。
             if self._stable >= self.STABLE_N:
-                self._stable = 0
                 # 返回次へ实际命中框,action 点其中心(自适应位置,抗坐标漂移)
                 b = reco.filtered_results[0].box
                 return CustomRecognition.AnalyzeResult(box=list(b), detail={"detail": "竖屏+次へ,识别到回忆选择"})
             return CustomRecognition.AnalyzeResult(box=None, detail={"detail": "次へ命中但未达稳定帧"})
         self._stable = 0
-        if self.DIAG:
-            logger.warning("回忆照片诊断: 竖屏但次へ模板未命中")
         return CustomRecognition.AnalyzeResult(box=None, detail={"detail": "竖屏但未见次へ"})
 
 
@@ -626,9 +551,10 @@ class ProduceHIF__ProduceHIFFinalRatingFlagAuto(CustomRecognition):
         )
         if reco and reco.hit:
             self._stable += 1
-            logger.info(f"最终评价识别: 命中(连续{self._stable}/{self.STABLE_N}帧)")
+            if self._stable == self.STABLE_N:
+                logger.info(f"HIF最终评价: 连续{self.STABLE_N}帧命中，确认最终评价页")
+            # 达到稳定帧后不清零：页面停留期间每帧都算命中，入口恢复的连续确认才能成立；未命中时才清零。
             if self._stable >= self.STABLE_N:
-                self._stable = 0
                 return CustomRecognition.AnalyzeResult(box=list(self.TAP_BOX), detail={"detail": "识别到最终评价界面,点TAP"})
             return CustomRecognition.AnalyzeResult(box=None, detail={"detail": "最终评价命中但未达稳定帧"})
         self._stable = 0
