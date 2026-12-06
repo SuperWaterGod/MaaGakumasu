@@ -1,0 +1,222 @@
+{
+  "ShoppingCoinGacha": {
+    "recognition": {
+      "type": "DirectHit",
+      "param": {}
+    },
+    "action": {
+      "type": "DoNothing",
+      "param": {}
+    },
+    "next": [
+      "ShoppingCoinGachaStart",
+      "ShoppingCoinGachaMenuClick",
+      "[JumpBack]CloseMenu",
+      "[JumpBack]BackHome",
+      "[JumpBack]CloseRoundButton"
+    ]
+  },
+  "ShoppingCoinGachaMenuClick": {
+    "recognition": {
+      "type": "TemplateMatch",
+      "param": {
+        "roi": [
+          600,
+          1160,
+          120,
+          120
+        ],
+        "template": [
+          "menu.png"
+        ]
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {}
+    },
+    "post_wait_freezes": 200,
+    "next": [
+      "ShoppingCoinGachaClick"
+    ]
+  },
+  "ShoppingCoinGachaClick": {
+    "recognition": {
+      "type": "TemplateMatch",
+      "param": {
+        "template": "shopping.png"
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {}
+    },
+    "post_wait_freezes": 500,
+    "next": [
+      "ShoppingCoinGachaStart"
+    ]
+  },
+  "ShoppingCoinGachaStart": {
+    "recognition": {
+      "type": "TemplateMatch",
+      "param": {
+        "roi": [
+          0,
+          660,
+          720,
+          460
+        ],
+        "template": "shopping_coin_gacha.png"
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {}
+    },
+    "pre_wait_freezes": 500,
+    "next": [
+      "ShoppingDailyCoinGachaController"
+    ]
+  },
+  "ShoppingDailyCoinGachaController": {
+    "recognition": {
+      "type": "TemplateMatch",
+      "param": {
+        "template": "shopping_coin_button.png"
+      }
+    },
+    "action": {
+      "type": "Custom",
+      "param": {
+        "custom_action": "ShoppingCoinGachaAuto"
+      }
+    },
+    "focus": {
+      "Node.Action.Succeeded": "[color:DeepSkyBlue]扭蛋已兑换[/color]"
+    },
+    "next": [
+      "[JumpBack]CloseButton",
+      "BackHome"
+    ]
+  },
+  "ShoppingCoinGachaCount": {
+    "recognition": "OCR",
+    "expected": ".*\\d.*",
+    "roi": [
+      345,
+      25,
+      345,
+      170
+    ],
+    "threshold": 0.9
+    },
+  "ShoppingCoinGachaBuy": {
+    "recognition": {
+      "type": "OCR",
+      "param": {
+        "expected": [
+          "期限",
+          "フレンドガシャ",
+          "センスガシャ",
+          "ロジックガシャ",
+          "アノマリーガシャ",
+          "好友扭蛋",
+          "感性扭蛋",
+          "理性扭蛋",
+          "非凡扭蛋"
+        ],
+        "roi": [
+          40, 
+          280, 
+          300, 
+          900
+        ]
+      }
+    }
+  },
+  "ShoppingCoinGachaDecide": {
+    "recognition": {
+      "type": "TemplateMatch",
+      "param": {
+        "template": "decide.png"
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {}
+    },
+    "post_wait_freezes": 500,
+    "next": [
+      "ShoppingCoinButton",
+      "[JumpBack]CloseButton",
+      "[JumpBack]ClickCenter"
+    ]
+  },
+  "ShoppingCoinButton": {
+    "recognition": {
+      "type": "TemplateMatch",
+      "param": {
+        "template": "shopping_coin_button.png"
+      }
+    },
+    "action": {
+      "type": "DoNothing",
+      "param": {}
+    }
+  },
+  "ShoppingCoinGachaFriendGacha": {
+    "enabled": true,
+    "recognition": {
+      "type": "DirectHit",
+      "param": {}
+    },
+    "action": {
+      "type": "DoNothing",
+      "param": {}
+    }
+  },
+  "ShoppingCoinGachaSenseGacha": {
+    "enabled": false,
+    "recognition": {
+      "type": "DirectHit",
+      "param": {}
+    },
+    "action": {
+      "type": "DoNothing",
+      "param": {}
+    }
+  },
+  "ShoppingCoinGachaLogicGacha": {
+    "enabled": false,
+    "recognition": {
+      "type": "DirectHit",
+      "param": {}
+    },
+    "action": {
+      "type": "DoNothing",
+      "param": {}
+    }
+  },
+  "ShoppingCoinGachaAnomalyGacha": {
+    "enabled": false,
+    "recognition": {
+      "type": "DirectHit",
+      "param": {}
+    },
+    "action": {
+      "type": "DoNothing",
+      "param": {}
+    }
+  },
+  "ShoppingCoinGachaActivityGacha": {
+    "enabled": false,
+    "recognition": {
+      "type": "DirectHit",
+      "param": {}
+    },
+    "action": {
+      "type": "DoNothing",
+      "param": {}
+    }
+  }
+}

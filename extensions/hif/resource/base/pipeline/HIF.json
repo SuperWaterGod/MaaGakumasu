@@ -1,0 +1,2690 @@
+{
+  "ProduceHIF__DateChanged": {
+    "recognition": "And",
+    "all_of": [
+      {
+        "recognition": "OCR",
+        "roi": [
+          40,
+          940,
+          620,
+          165
+        ],
+        "expected": [
+          "日付変更",
+          "日付が変わりました",
+          "日期变更",
+          "日期變更"
+        ]
+      },
+      {
+        "recognition": "OCR",
+        "roi": [
+          225,
+          1115,
+          275,
+          95
+        ],
+        "expected": [
+          "タイトルへ",
+          "返回标题",
+          "返回標題"
+        ]
+      }
+    ],
+    "box_index": 1,
+    "action": "Click",
+    "post_delay": 1000
+  },
+  "ProduceHIF__DateTitle": {
+    "recognition": "And",
+    "all_of": [
+      {
+        "recognition": "OCR",
+        "roi": [
+          20,
+          95,
+          160,
+          55
+        ],
+        "expected": [
+          "データ連携",
+          "数据关联",
+          "資料連動"
+        ]
+      },
+      {
+        "recognition": "OCR",
+        "roi": [
+          20,
+          55,
+          410,
+          45
+        ],
+        "expected": [
+          "プロデューサー",
+          "制作人",
+          "製作人"
+        ]
+      }
+    ],
+    "action": "DoNothing"
+  },
+  "ProduceHIF__DateRecover": {
+    "on_error": ["ProduceHIF__DateRecoveryStop"],
+    "recognition": "Or",
+    "any_of": [
+      "ProduceHIF__DateChanged",
+      "ProduceHIF__DateTitle"
+    ],
+    "action": {
+      "type": "Custom",
+      "param": {
+        "custom_action": "ProduceHIF__DateRecoverAuto"
+      }
+    },
+    "next": [
+      "ProduceHIF__ProduceEntryHIF"
+    ]
+  },
+  "ProduceHIF__DateRequested": {
+    "on_error": ["ProduceHIF__DateRecoveryStop"],
+    "recognition": {
+      "type": "Custom",
+      "param": {
+        "custom_recognition": "ProduceHIF__DateRequestedAuto"
+      }
+    },
+    "action": {
+      "type": "Custom",
+      "param": {
+        "custom_action": "ProduceHIF__DateRecoverAuto"
+      }
+    },
+    "next": [
+      "ProduceHIF__ProduceEntryHIF"
+    ]
+  },
+  "ProduceHIF__DateRecoveryStop": {
+    "recognition": "DirectHit",
+    "action": "StopTask",
+    "focus": {"Node.Action.Starting": "HIF日期恢复失败，已保留现场并停止任务"}
+  },
+  "ProduceHIF__ProduceNetworkRetry": {
+    "recognition": "And",
+    "all_of": [
+      {
+        "recognition": "OCR",
+        "roi": [40, 940, 620, 165],
+        "expected": ["通信エラー", "通信中にエラー", "网络错误", "通信错误"]
+      },
+      {
+        "recognition": "OCR",
+        "roi": [370, 1115, 265, 90],
+        "expected": ["リトライ", "重试", "重試"]
+      }
+    ],
+    "box_index": 1,
+    "action": "Click",
+    "post_delay": 3000,
+    "focus": {
+      "Node.Action.Starting": "HIF通信错误：点击重试，等待网络恢复"
+    }
+  },
+  "ProduceHIF__ProduceExtraTurns": {
+    "recognition": "Custom",
+    "custom_recognition": "ProduceHIF__ProduceExtraTurns",
+    "custom_recognition_param": {},
+    "action": "DoNothing"
+  },
+  "ProduceHIF__ProduceExtraTurnNumber": {
+    "recognition": "OCR",
+    "roi": [103, 126, 46, 28],
+    "expected": "^\\s*[+＋]\\s*[1-9]\\d?\\s*$",
+    "only_rec": true,
+    "threshold": 0.75,
+    "action": "DoNothing"
+  },
+  "ProduceHIF": {
+    "recognition": {
+      "type": "DirectHit",
+      "param": {}
+    },
+    "action": {
+      "type": "DoNothing",
+      "param": {}
+    },
+    "next": [
+      "ProduceHIF__ProduceLoop",
+      "ProduceHIF__TaskFinished"
+    ]
+  },
+  "ProduceHIF__ProduceLoop": {
+    "recognition": {
+      "type": "DirectHit",
+      "param": {}
+    },
+    "action": {
+      "type": "DoNothing",
+      "param": {}
+    },
+    "next": [
+      "[JumpBack]ProduceHIF__ProduceNetworkRetry",
+      "ProduceHIF__DateRecover",
+      "ProduceHIF__ProduceSkipPreparation",
+      "[JumpBack]ProduceHIF__ProduceStartPopUpButtons",
+      "ProduceHIF__ProduceHomeFlag",
+      "[JumpBack]ProduceHIF__ReturnHome",
+      "[JumpBack]ProduceHIF__BackHome"
+    ]
+  },
+  "ProduceHIF__ProduceSkipPreparation": {
+    "enabled": false,
+    "max_hit": 1,
+    "recognition": {
+      "type": "DirectHit",
+      "param": {}
+    },
+    "action": {
+      "type": "DoNothing",
+      "param": {}
+    },
+    "next": [
+      "ProduceHIF__ProduceEntryFlag"
+    ]
+  },
+  "ProduceHIF__ProduceHomeFlag": {
+    "recognition": {
+      "type": "TemplateMatch",
+      "param": {
+        "template": [
+          "hif/home.png",
+          "hif/home_1.png"
+        ]
+      }
+    },
+    "action": {
+      "type": "DoNothing",
+      "param": {}
+    },
+    "next": [
+      "[JumpBack]ProduceHIF__ProduceNetworkRetry",
+      "ProduceHIF__DateRecover",
+      "ProduceHIF__ProduceStart",
+      "ProduceHIF__ProduceContinue"
+    ],
+    "focus": {
+      "Node.PipelineNode.Failed": "[color:OrangeRed]识别失败，请检查设置是否正确！[/color]"
+    }
+  },
+  "ProduceHIF__ProduceStartPopUpButtons": {
+    "recognition": {
+      "type": "TemplateMatch",
+      "param": {
+        "roi": [
+          264,
+          1080,
+          200,
+          186
+        ],
+        "template": [
+          "hif/close_icon.png"
+        ]
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {}
+    },
+    "post_wait_freezes": 500
+  },
+  "ProduceHIF__ProduceStart": {
+    "recognition": {
+      "type": "TemplateMatch",
+      "param": {
+        "template": [
+          "hif/home.png"
+        ]
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {}
+    },
+    "post_wait_freezes": 200,
+    "next": [
+      "[JumpBack]ProduceHIF__ProduceNetworkRetry",
+      "ProduceHIF__DateRecover",
+      "ProduceHIF__ProduceMainPage"
+    ]
+  },
+  "ProduceHIF__ProduceContinue": {
+    "recognition": {
+      "type": "TemplateMatch",
+      "param": {
+        "template": [
+          "hif/home_1.png"
+        ]
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {}
+    },
+    "post_wait_freezes": 200,
+    "next": [
+      "[JumpBack]ProduceHIF__ProduceNetworkRetry",
+      "ProduceHIF__DateRecover",
+      "ProduceHIF__ProduceChooseContinue"
+    ]
+  },
+  "ProduceHIF__ProduceChooseContinue": {
+    "recognition": {
+      "type": "TemplateMatch",
+      "param": {
+        "template": [
+          "hif/produce/continue.png"
+        ]
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {}
+    },
+    "next": [
+      "ProduceHIF__ProduceEntryFlag"
+    ]
+  },
+  "ProduceHIF__ProduceMainPage": {
+    "recognition": {
+      "type": "TemplateMatch",
+      "param": {
+        "roi": [
+          500,
+          1050,
+          200,
+          80
+        ],
+        "template": [
+          "hif/produce/produce_mainpage_ranking.png",
+          "hif/produce/produce_mainpage_ranking_1.png"
+        ]
+      }
+    },
+    "action": {
+      "type": "DoNothing",
+      "param": {}
+    },
+    "next": [
+      "[JumpBack]ProduceHIF__ProduceNetworkRetry",
+      "ProduceHIF__DateRecover",
+      "ProduceHIF__ProduceChooseScenario",
+      "[JumpBack]ProduceHIF__ProduceLastPage",
+      "[JumpBack]ProduceHIF__ProduceNextPage"
+    ]
+  },
+  "ProduceHIF__ProduceChooseScenario": {
+    "recognition": {
+      "type": "TemplateMatch",
+      "param": {
+        "roi": [
+          120,
+          120,
+          480,
+          480
+        ],
+        "template": [
+          "hif/produce/produce_mainpage_hajime.png"
+        ]
+      }
+    },
+    "action": {
+      "type": "DoNothing",
+      "param": {}
+    },
+    "next": [
+      "[JumpBack]ProduceHIF__ProduceNetworkRetry",
+      "ProduceHIF__DateRecover",
+      "ProduceHIF__ProduceChooseDifficulty"
+    ]
+  },
+  "ProduceHIF__ProduceLastPage": {
+    "max_hit": 2,
+    "recognition": {
+      "type": "DirectHit",
+      "param": {}
+    },
+    "action": {
+      "type": "Swipe",
+      "param": {
+        "begin": [
+          120,
+          600,
+          1,
+          1
+        ],
+        "end": [
+          [
+            600,
+            600,
+            1,
+            1
+          ]
+        ]
+      }
+    },
+    "post_wait_freezes": 200
+  },
+  "ProduceHIF__ProduceNextPage": {
+    "max_hit": 2,
+    "recognition": {
+      "type": "DirectHit",
+      "param": {}
+    },
+    "action": {
+      "type": "Swipe",
+      "param": {
+        "begin": [
+          600,
+          600,
+          1,
+          1
+        ],
+        "end": [
+          [
+            120,
+            600,
+            1,
+            1
+          ]
+        ]
+      }
+    },
+    "post_wait_freezes": 200
+  },
+  "ProduceHIF__ProduceChooseDifficulty": {
+    "recognition": {
+      "type": "OCR",
+      "param": {
+        "roi": [
+          0,
+          824,
+          719,
+          171
+        ],
+        "expected": "MASTER"
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {}
+    },
+    "post_wait_freezes": 200,
+    "next": [
+      "[JumpBack]ProduceHIF__ProduceNetworkRetry",
+      "ProduceHIF__DateRecover",
+      "ProduceHIF__ProduceLackAP",
+      "ProduceHIF__ProduceChooseIdolNext"
+    ]
+  },
+  "ProduceHIF__ProduceLackAP": {
+    "recognition": {
+      "type": "TemplateMatch",
+      "param": {
+        "template": [
+          "hif/produce/ap_lack.png"
+        ]
+      }
+    },
+    "action": {
+      "type": "DoNothing",
+      "param": {}
+    },
+    "post_wait_freezes": 200,
+    "focus": {
+      "Node.Action.Succeeded": "[color:orange]体力不足！[/color]"
+    },
+    "next": [
+      "[JumpBack]ProduceHIF__ProduceNetworkRetry",
+      "ProduceHIF__DateRecover",
+      "ProduceHIF__ProduceLackAPRestore"
+    ]
+  },
+  "ProduceHIF__ProduceLackAPRestore": {
+    "recognition": {
+      "type": "TemplateMatch",
+      "param": {
+        "roi": [
+          26,
+          750,
+          670,
+          465
+        ],
+        "template": [
+          "hif/produce/ap_restore.png"
+        ]
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {}
+    },
+    "post_wait_freezes": 200,
+    "next": [
+      "[JumpBack]ProduceHIF__ProduceNetworkRetry",
+      "ProduceHIF__DateRecover",
+      "ProduceHIF__ProduceLackAPDecide",
+      "[JumpBack]ProduceHIF__ProduceLackAPUse"
+    ]
+  },
+  "ProduceHIF__ProduceLackAPUse": {
+    "recognition": {
+      "type": "TemplateMatch",
+      "param": {
+        "roi": [
+          26,
+          750,
+          666,
+          412
+        ],
+        "template": [
+          "hif/produce/ap_use.png"
+        ]
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {}
+    },
+    "post_wait_freezes": 200
+  },
+  "ProduceHIF__ProduceLackAPDecide": {
+    "recognition": {
+      "type": "TemplateMatch",
+      "param": {
+        "roi": [
+          26,
+          750,
+          670,
+          465
+        ],
+        "template": [
+          "hif/produce/ap_restore.png"
+        ]
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {}
+    },
+    "post_wait_freezes": 200,
+    "focus": {
+      "Node.Action.Succeeded": "[color:LimeGreen]已使用体力药[/color]"
+    },
+    "next": [
+      "[JumpBack]ProduceHIF__ProduceNetworkRetry",
+      "ProduceHIF__DateRecover",
+      "ProduceHIF__ProduceChooseDifficulty"
+    ]
+  },
+  "ProduceHIF__ProduceLackAPCancel": {
+    "recognition": {
+      "type": "TemplateMatch",
+      "param": {
+        "template": [
+          "hif/produce/cancel.png"
+        ]
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {}
+    },
+    "post_wait_freezes": 200,
+    "focus": {
+      "Node.Action.Succeeded": "[color:LimeGreen]已放弃使用体力药[/color]"
+    },
+    "next": [
+      "[JumpBack]ProduceHIF__ProduceNetworkRetry",
+      "ProduceHIF__DateRecover",
+      "ProduceHIF__BackHome"
+    ]
+  },
+  "ProduceHIF__ProduceChooseIdolNext": {
+    "recognition": {
+      "type": "TemplateMatch",
+      "param": {
+        "template": [
+          "hif/next.png"
+        ]
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {}
+    },
+    "next": [
+      "[JumpBack]ProduceHIF__ProduceNetworkRetry",
+      "ProduceHIF__DateRecover",
+      "ProduceHIF__ProduceUseItem"
+    ]
+  },
+  "ProduceHIF__ProduceUseItem": {
+    "recognition": {
+      "type": "TemplateMatch",
+      "param": {
+        "template": [
+          "hif/produce/produce_start.png"
+        ]
+      }
+    },
+    "action": {
+      "type": "DoNothing",
+      "param": {}
+    },
+    "next": [
+      "[JumpBack]ProduceHIF__ProduceNetworkRetry",
+      "ProduceHIF__DateRecover",
+      "ProduceHIF__ProduceUseNote",
+      "ProduceHIF__ProduceUsePt",
+      "ProduceHIF__ProduceLauncher"
+    ]
+  },
+  "ProduceHIF__ProduceUseNote": {
+    "on_error": ["ProduceHIF__DateRequested"],
+    "enabled": false,
+    "recognition": {
+      "type": "DirectHit",
+      "param": {}
+    },
+    "action": {
+      "type": "Custom",
+      "param": {
+        "custom_action": "ProduceHIF__ProduceUseNoteClickAuto"
+      }
+    },
+    "post_wait_freezes": 200,
+    "next": [
+      "[JumpBack]ProduceHIF__ProduceNetworkRetry",
+      "ProduceHIF__DateRecover",
+      "ProduceHIF__ProduceUsePt",
+      "ProduceHIF__ProduceLauncher"
+    ]
+  },
+  "ProduceHIF__ProduceUsePt": {
+    "on_error": ["ProduceHIF__DateRequested"],
+    "enabled": false,
+    "recognition": {
+      "type": "DirectHit",
+      "param": {}
+    },
+    "action": {
+      "type": "Custom",
+      "param": {
+        "custom_action": "ProduceHIF__ProduceUsePtClickAuto"
+      }
+    },
+    "post_wait_freezes": 200,
+    "next": [
+      "[JumpBack]ProduceHIF__ProduceNetworkRetry",
+      "ProduceHIF__DateRecover",
+      "ProduceHIF__ProduceLauncher",
+      "[JumpBack]ProduceHIF__ProduceDecide",
+      "[JumpBack]ProduceHIF__ProduceNext"
+    ]
+  },
+  "ProduceHIF__ProduceLauncher": {
+    "recognition": {
+      "type": "TemplateMatch",
+      "param": {
+        "template": [
+          "hif/produce/produce_start.png"
+        ]
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {}
+    },
+    "next": [
+      "[JumpBack]ProduceHIF__ProduceNetworkRetry",
+      "ProduceHIF__DateRecover",
+      "ProduceHIF__ProduceEntryFlag",
+      "[JumpBack]ProduceHIF__ProduceNext"
+    ]
+  },
+  "ProduceHIF__ProduceEntryFlag": {
+    "recognition": {
+      "type": "DirectHit",
+      "param": {}
+    },
+    "action": {
+      "type": "DoNothing",
+      "param": {}
+    },
+    "next": [
+      "ProduceHIF__ProduceEntryHIF"
+    ]
+  },
+  "ProduceHIF__ProduceExit": {
+    "timeout": 120000,
+    "recognition": {
+      "type": "Custom",
+      "param": {
+        "custom_recognition": "ProduceHIF__ProduceShowStart"
+      }
+    },
+    "action": {
+      "type": "DoNothing",
+      "param": {}
+    },
+    "focus": {
+      "Node.Recognition.Succeeded": "[color:LimeGreen]事件: 演出开始[/color]"
+    },
+    "next": [
+      "[JumpBack]ProduceHIF__ProduceNetworkRetry",
+      "ProduceHIF__DateRecover",
+      "ProduceHIF__ProduceEnd",
+      "[JumpBack]ProduceHIF__ProduceSkipShowConfirm",
+      "[JumpBack]ProduceHIF__ProduceSkipShow"
+    ]
+  },
+  "ProduceHIF__ProduceButton": {
+    "recognition": {
+      "type": "TemplateMatch",
+      "param": {
+        "roi": [
+          0,
+          780,
+          720,
+          500
+        ],
+        "template": [
+          "hif/next.png",
+          "hif/produce/round_close_button.png",
+          "hif/produce/retry.png",
+          "hif/produce/yes.png",
+          "hif/produce/start.png",
+          "hif/produce/close.png",
+          "hif/produce/shop_exit.png",
+          "hif/cancel.png"
+        ],
+        "order_by": "Score"
+      }
+    },
+    "pre_delay": 0,
+    "action": {
+      "type": "Click",
+      "param": {
+        "target_offset": [
+          0,
+          0,
+          0,
+          -10
+        ]
+      }
+    },
+    "post_delay": 0
+  },
+  "ProduceHIF__ProduceEnd": {
+    "timeout": 180000,
+    "recognition": {
+      "type": "Custom",
+      "param": {
+        "custom_recognition": "ProduceHIF__ProduceShowEnd"
+      }
+    },
+    "action": {
+      "type": "DoNothing",
+      "param": {}
+    },
+    "focus": {
+      "Node.Recognition.Succeeded": "[color:LimeGreen]事件: 演出结束[/color]"
+    },
+    "next": [
+      "[JumpBack]ProduceHIF__ProduceNetworkRetry",
+      "ProduceHIF__DateRecover",
+      "ProduceHIF__ProduceGeneration",
+      "ProduceHIF__ProduceFinished",
+      "ProduceHIF__ProduceHomeFlag",
+      "[JumpBack]ProduceHIF__ProduceSkipED",
+      "[JumpBack]ProduceHIF__ProduceSkipShowConfirm",
+      "[JumpBack]ProduceHIF__ProduceNext",
+      "[JumpBack]ProduceHIF__ProduceSkip",
+      "[JumpBack]ProduceHIF__ProduceDecide",
+      "[JumpBack]ProduceHIF__CloseRoundButton",
+      "[JumpBack]ProduceHIF__ProduceError",
+      "[JumpBack]ProduceHIF__Click_1"
+    ]
+  },
+  "ProduceHIF__ProduceSkipED": {
+    "on_error": ["ProduceHIF__DateRequested"],
+    "recognition": {
+      "type": "Custom",
+      "param": {
+        "custom_recognition": "ProduceHIF__ProduceShowStart"
+      }
+    },
+    "action": {
+      "type": "Custom",
+      "param": {
+        "custom_action": "ProduceHIF__ProduceSkipShowAuto"
+      }
+    },
+    "focus": {
+      "Node.Recognition.Succeeded": "[color:LimeGreen]事件: 播放ED[/color]"
+    }
+  },
+  "ProduceHIF__ProduceGeneration": {
+    "recognition": {
+      "type": "OCR",
+      "param": {
+        "roi": [
+          310,
+          945,
+          100,
+          60
+        ],
+        "expected": "生成"
+      }
+    },
+    "pre_delay": 0,
+    "action": {
+      "type": "Click",
+      "param": {}
+    },
+    "post_delay": 0,
+    "focus": {
+      "Node.Recognition.Succeeded": "[color:DeepSkyBlue]回忆已生成[/color]"
+    },
+    "next": [
+      "[JumpBack]ProduceHIF__ProduceNetworkRetry",
+      "ProduceHIF__DateRecover",
+      "ProduceHIF__ProduceFinished",
+      "ProduceHIF__ProduceHomeFlag",
+      "[JumpBack]ProduceHIF__ProduceSkipED",
+      "[JumpBack]ProduceHIF__ProduceSkipChatFlag",
+      "[JumpBack]ProduceHIF__ProduceNext",
+      "[JumpBack]ProduceHIF__CloseRoundButton",
+      "[JumpBack]ProduceHIF__DecideButton",
+      "[JumpBack]ProduceHIF__ProduceEventResultButton",
+      "[JumpBack]ProduceHIF__Click_1"
+    ]
+  },
+  "ProduceHIF__ProduceFinished": {
+    "recognition": {
+      "type": "TemplateMatch",
+      "param": {
+        "template": [
+          "hif/produce/finished.png"
+        ],
+        "threshold": 0.8
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {}
+    },
+    "pre_wait_freezes": 200,
+    "next": [
+      "[JumpBack]ProduceHIF__ProduceNetworkRetry",
+      "ProduceHIF__DateRecover",
+      "ProduceHIF__ProduceFinished",
+      "ProduceHIF__ProduceBackHome",
+      "[JumpBack]ProduceHIF__ProduceFollow",
+      "[JumpBack]ProduceHIF__ProduceSkipChatFlag",
+      "[JumpBack]ProduceHIF__ProduceSkip",
+      "[JumpBack]ProduceHIF__CloseRoundButton",
+      "[JumpBack]ProduceHIF__ProduceEventResultButton",
+      "[JumpBack]ProduceHIF__Click_1"
+    ]
+  },
+  "ProduceHIF__ProduceFollow": {
+    "recognition": {
+      "type": "TemplateMatch",
+      "param": {
+        "template": "hif/produce/follow.png"
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {}
+    }
+  },
+  "ProduceHIF__ProduceBackHome": {
+    "recognition": {
+      "type": "TemplateMatch",
+      "param": {
+        "template": [
+          "hif/home.png",
+          "hif/home_1.png"
+        ]
+      }
+    },
+    "action": {
+      "type": "DoNothing",
+      "param": {}
+    },
+    "focus": {
+      "Node.Action.Succeeded": {
+        "content": "[color:LimeGreen]✅ 考试通过，成功培育[/color]",
+        "display": [
+          "log",
+          "notification"
+        ]
+      }
+    },
+    "next": [
+      "ProduceHIF__ProduceLoop",
+      "ProduceHIF__TaskFinished"
+    ]
+  },
+  "ProduceHIF__ProduceEntryHIF": {
+    "timeout": 120000,
+    "recognition": {
+      "type": "DirectHit",
+      "param": {}
+    },
+    "action": {
+      "type": "Custom",
+      "param": {"custom_action": "ProduceHIF__ProduceHIFEntryObserveAuto"}
+    },
+    "on_error": ["ProduceHIF__DateRequested", "ProduceHIF__ProduceHIFEntryRecovery"],
+    "next": [
+      "[JumpBack]ProduceHIF__ProduceNetworkRetry",
+      "ProduceHIF__DateRecover",
+      "[JumpBack]ProduceHIF__ProduceHIFRecoveryExpired",
+      "ProduceHIF__ProduceExit",
+      "ProduceHIF__ProduceHIFFailedFlag",
+      "[JumpBack]ProduceHIF__ProduceHIFCardsFlag",
+      "[JumpBack]ProduceHIF__ProduceHIFSupportOKFlag",
+      "ProduceHIF__ProduceHIFCardDeleteFlag",
+      "ProduceHIF__ProduceHIFCardCopyFlag",
+      "ProduceHIF__ProduceHIFCardCustomFlag",
+      "[JumpBack]ProduceHIF__ProduceHIFConsultShopFlag",
+      "[JumpBack]ProduceHIF__ProduceHIFEndFlag",
+      "[JumpBack]ProduceHIF__ProduceHIFCardSwapFlag",
+      "[JumpBack]ProduceHIF__ProduceHIFDrinkFlag",
+      "[JumpBack]ProduceHIF__ProduceHIFDrinkFullFlag",
+      "[JumpBack]ProduceHIF__ProduceHIFDrinkFullConfirmFlag",
+      "[JumpBack]ProduceHIF__ProduceHIFDrinkFullKeepFlag",
+      "[JumpBack]ProduceHIF__ProduceHIFExchangeFlag",
+      "[JumpBack]ProduceHIF__ProduceHIFOptionFlag",
+      "[JumpBack]ProduceHIF__ProduceHIFLessonFlag",
+      "[JumpBack]ProduceHIF__ProduceHIFTrainFlag",
+      "[JumpBack]ProduceHIF__ProduceHIFSPRewardFlag",
+      "[JumpBack]ProduceHIF__ProduceHIFSupplyFlag",
+      "[JumpBack]ProduceHIF__ProduceHIFRestFlag",
+      "[JumpBack]ProduceHIF__ProduceHIFRestConfirmFlag",
+      "[JumpBack]ProduceHIF__ProduceHIFSupplyCardFlag",
+      "[JumpBack]ProduceHIF__ProduceHIFConsultFlag",
+      "[JumpBack]ProduceHIF__ProduceHIFReChallengeFlag",
+      "[JumpBack]ProduceHIF__ProduceHIFNextFlag",
+      "[JumpBack]ProduceHIF__ProduceHIFFinalRatingFlag",
+      "[JumpBack]ProduceHIF__ProduceHIFPhotoMemoryFlag",
+      "[JumpBack]ProduceHIF__ProduceHIFGenerateFlag",
+      "ProduceHIF__ProduceHIFFinishedFlag",
+      "[JumpBack]ProduceHIF__ProduceHIFButton",
+      "[JumpBack]ProduceHIF__ProduceSkipChatFlag",
+      "[JumpBack]ProduceHIF__ProduceSkip",
+      "ProduceHIF__ProduceHIFMainScreenFlag"
+    ]
+  },
+  "ProduceHIF__ProduceHIFEntryRecovery": {
+    "on_error": ["ProduceHIF__DateRequested"],
+    "recognition": "DirectHit",
+    "action": {"type": "Custom", "param": {"custom_action": "ProduceHIF__ProduceHIFEntryRecoveryAuto"}},
+    "next": ["ProduceHIF__ProduceEntryHIF"]
+  },
+  "ProduceHIF__ProduceHIFRecoveryExpired": {
+    "on_error": ["ProduceHIF__DateRequested"],
+    "recognition": {"type": "Custom", "param": {"custom_recognition": "ProduceHIF__ProduceHIFRecoveryExpiredAuto"}},
+    "action": {"type": "Custom", "param": {"custom_action": "ProduceHIF__ProduceHIFRecoveryExpiredAction"}}
+  },
+  "ProduceHIF__ProduceHIFSpeedRun": {
+    "enabled": false,
+    "recognition": {
+      "type": "DirectHit",
+      "param": {}
+    },
+    "action": {
+      "type": "DoNothing",
+      "param": {}
+    }
+  },
+  "ProduceHIF__ProduceHIFBattle1Skip": {
+    "enabled": false,
+    "recognition": {
+      "type": "DirectHit",
+      "param": {}
+    },
+    "action": {
+      "type": "DoNothing",
+      "param": {}
+    }
+  },
+  "ProduceHIF__ProduceHIFBattle2Skip": {
+    "enabled": false,
+    "recognition": {
+      "type": "DirectHit",
+      "param": {}
+    },
+    "action": {
+      "type": "DoNothing",
+      "param": {}
+    }
+  },
+  "ProduceHIF__ProduceHIFFailedFlag": {
+    "recognition": {
+      "type": "TemplateMatch",
+      "param": {
+        "roi": [
+          0,
+          700,
+          720,
+          250
+        ],
+        "template": [
+          "hif/produce/exam_failed.png"
+        ],
+        "threshold": 0.9
+      }
+    },
+    "pre_delay": 0,
+    "pre_wait_freezes": 200,
+    "action": {
+      "type": "DoNothing",
+      "param": {}
+    },
+    "post_delay": 0,
+    "post_wait_freezes": 200,
+    "focus": {
+      "Node.Recognition.Succeeded": {
+        "content": "[color:OrangeRed]❌ 考试失败[/color]",
+        "display": [
+          "log",
+          "notification"
+        ]
+      }
+    },
+    "next": [
+      "[JumpBack]ProduceHIF__ProduceNetworkRetry",
+      "ProduceHIF__DateRecover",
+      "ProduceHIF__ProduceHIFFailedStop"
+    ]
+  },
+  "ProduceHIF__ProduceHIFFailedStop": {
+    "recognition": {
+      "type": "TemplateMatch",
+      "param": {
+        "roi": [
+          16,
+          1040,
+          688,
+          220
+        ],
+        "template": [
+          "hif/produce/end.png"
+        ]
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {}
+    },
+    "focus": {
+      "Node.Recognition.Succeeded": "[color:orange]考试失败-终止按钮[/color]"
+    },
+    "next": [
+      "[JumpBack]ProduceHIF__ProduceNetworkRetry",
+      "ProduceHIF__DateRecover",
+      "ProduceHIF__ProduceHIFGenerateFlag",
+      "ProduceHIF__ProduceExit",
+      "[JumpBack]ProduceHIF__Click_1"
+    ]
+  },
+  "ProduceHIF__ProduceHIFCardSwapFlag": {
+    "on_error": ["ProduceHIF__DateRequested"],
+    "recognition": {
+      "type": "OCR",
+      "param": {
+        "roi": [
+          0,
+          1060,
+          720,
+          55
+        ],
+        "expected": "次[へヘ入]"
+      }
+    },
+    "pre_wait_freezes": 200,
+    "action": {
+      "type": "Custom",
+      "param": {
+        "custom_action": "ProduceHIF__ProduceHIFCardSwapAuto"
+      }
+    },
+    "focus": {
+      "Node.Recognition.Succeeded": "[color:LimeGreen]事件: 换卡-新卡候选页[/color]"
+    },
+    "next": [
+      "[JumpBack]ProduceHIF__ProduceNetworkRetry",
+      "ProduceHIF__DateRecover",
+      "ProduceHIF__ProduceHIFExchangeFlag",
+      "ProduceHIF__ProduceEntryHIF"
+    ]
+  },
+  "ProduceHIF__ProduceHIFExchangeFlag": {
+    "on_error": ["ProduceHIF__DateRequested"],
+    "recognition": {
+      "type": "TemplateMatch",
+      "param": {
+        "roi": [
+          0,
+          90,
+          720,
+          400
+        ],
+        "template": [
+          "hif/produce/choose_move_cards.png"
+        ],
+        "threshold": 0.8
+      }
+    },
+    "pre_wait_freezes": 200,
+    "action": {
+      "type": "Custom",
+      "param": {
+        "custom_action": "ProduceHIF__ProduceHIFExchangeAuto"
+      }
+    },
+    "focus": {
+      "Node.Recognition.Succeeded": "[color:LimeGreen]事件: 换卡-被替换卡选择页[/color]"
+    },
+    "next": [
+      "ProduceHIF__ProduceEntryHIF"
+    ]
+  },
+  "ProduceHIF__ProduceHIFDrinkFlag": {
+    "on_error": ["ProduceHIF__DateRequested"],
+    "recognition": {
+      "type": "OCR",
+      "param": {
+        "roi": [
+          80,
+          530,
+          560,
+          200
+        ],
+        "expected": "受け取るPドリンク"
+      }
+    },
+    "pre_wait_freezes": 200,
+    "action": {
+      "type": "Custom",
+      "param": {
+        "custom_action": "ProduceHIF__ProduceHIFDrinkAuto"
+      }
+    },
+    "focus": {
+      "Node.Recognition.Succeeded": "[color:LimeGreen]事件: P饮料待领取[/color]"
+    },
+    "next": [
+      "ProduceHIF__ProduceEntryHIF"
+    ]
+  },
+  "ProduceHIF__ProduceHIFDrinkFullFlag": {
+    "on_error": ["ProduceHIF__DateRequested"],
+    "recognition": {
+      "type": "OCR",
+      "param": {
+        "roi": [
+          0,
+          980,
+          720,
+          220
+        ],
+        "expected": "所持上限"
+      }
+    },
+    "pre_wait_freezes": 200,
+    "action": {
+      "type": "Custom",
+      "param": {
+        "custom_action": "ProduceHIF__ProduceHIFDrinkAuto"
+      }
+    },
+    "focus": {
+      "Node.Recognition.Succeeded": "[color:LimeGreen]事件: P饮料所持上限提示[/color]"
+    },
+    "next": [
+      "ProduceHIF__ProduceEntryHIF"
+    ]
+  },
+  "ProduceHIF__ProduceHIFDrinkFullConfirmFlag": {
+    "recognition": {
+      "type": "OCR",
+      "param": {
+        "roi": [
+          0,
+          560,
+          720,
+          120
+        ],
+        "expected": "受け取らない"
+      }
+    },
+    "pre_wait_freezes": 200,
+    "action": {
+      "type": "Click",
+      "param": {
+        "target_offset": [
+          0,
+          466,
+          0,
+          0
+        ]
+      }
+    },
+    "focus": {
+      "Node.Recognition.Succeeded": "[color:LimeGreen]事件: P饮料不领取确认页[/color]"
+    },
+    "next": [
+      "ProduceHIF__ProduceEntryHIF"
+    ]
+  },
+  "ProduceHIF__ProduceHIFOptionFlag": {
+    "on_error": ["ProduceHIF__DateRequested"],
+    "recognition": {
+      "type": "Custom",
+      "param": {
+        "custom_recognition": "ProduceHIF__ProduceHIFOptionFlagAuto"
+      }
+    },
+    "pre_wait_freezes": 200,
+    "action": {
+      "type": "Custom",
+      "param": {
+        "custom_action": "ProduceHIF__ProduceHIFOptionAuto"
+      }
+    },
+    "focus": {
+      "Node.Recognition.Succeeded": "[color:LimeGreen]事件: 授业后三选项[/color]"
+    },
+    "next": [
+      "ProduceHIF__ProduceEntryHIF"
+    ]
+  },
+  "ProduceHIF__ProduceHIFLessonFlag": {
+    "on_error": ["ProduceHIF__DateRequested"],
+    "recognition": {
+      "type": "Custom",
+      "param": {
+        "custom_recognition": "ProduceHIF__ProduceHIFLessonFlagAuto"
+      }
+    },
+    "pre_wait_freezes": 200,
+    "action": {
+      "type": "Custom",
+      "param": {
+        "custom_action": "ProduceHIF__ProduceHIFLessonAuto"
+      }
+    },
+    "focus": {
+      "Node.Recognition.Succeeded": "[color:LimeGreen]事件: 授业属性选择页[/color]"
+    },
+    "next": [
+      "ProduceHIF__ProduceEntryHIF"
+    ]
+  },
+  "ProduceHIF__ProduceHIFTrainFlag": {
+    "on_error": ["ProduceHIF__DateRequested"],
+    "recognition": {
+      "type": "Custom",
+      "param": {
+        "custom_recognition": "ProduceHIF__ProduceHIFTrainFlagAuto"
+      }
+    },
+    "pre_wait_freezes": 200,
+    "action": {
+      "type": "Custom",
+      "param": {
+        "custom_action": "ProduceHIF__ProduceHIFTrainAuto"
+      }
+    },
+    "focus": {
+      "Node.Recognition.Succeeded": "[color:LimeGreen]事件: 公开训练选课页[/color]"
+    },
+    "next": [
+      "ProduceHIF__ProduceEntryHIF"
+    ]
+  },
+  "ProduceHIF__ProduceHIFSPRewardFlag": {
+    "recognition": {
+      "type": "OCR",
+      "param": {
+        "roi": [
+          140,
+          440,
+          440,
+          110
+        ],
+        "expected": "SPレッスン終了時"
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {}
+    },
+    "next": [
+      "ProduceHIF__ProduceEntryHIF"
+    ]
+  },
+  "ProduceHIF__ProduceHIFSupplyFlag": {
+    "enabled": false,
+    "recognition": {
+      "type": "OCR",
+      "param": {
+        "roi": [
+          0,
+          1000,
+          720,
+          150
+        ],
+        "expected": "差し入れ"
+      }
+    },
+    "pre_wait_freezes": 200,
+    "action": {
+      "type": "Click",
+      "param": {}
+    },
+    "focus": {
+      "Node.Recognition.Succeeded": "[color:LimeGreen]事件: 差し入れ按钮[/color]"
+    },
+    "next": [
+      "ProduceHIF__ProduceEntryHIF"
+    ]
+  },
+  "ProduceHIF__ProduceHIFRestFlag": {
+    "on_error": ["ProduceHIF__DateRequested"],
+    "recognition": {
+      "type": "Custom",
+      "param": {
+        "custom_recognition": "ProduceHIF__ProduceHIFRestFlagAuto"
+      }
+    },
+    "pre_wait_freezes": 200,
+    "action": {
+      "type": "Custom",
+      "param": {
+        "custom_action": "ProduceHIF__ProduceHIFRestAuto"
+      }
+    },
+    "focus": {
+      "Node.Recognition.Succeeded": "[color:LimeGreen]事件: HIF第3/6天行动页[/color]"
+    },
+    "next": [
+      "ProduceHIF__ProduceEntryHIF"
+    ]
+  },
+  "ProduceHIF__ProduceHIFConsultFlag": {
+    "on_error": ["ProduceHIF__DateRequested"],
+    "enabled": false,
+    "recognition": {
+      "type": "OCR",
+      "param": {
+        "roi": [
+          0,
+          1000,
+          720,
+          150
+        ],
+        "expected": "^相[谈談]$"
+      }
+    },
+    "pre_wait_freezes": 200,
+    "action": {
+      "type": "Custom",
+      "param": {
+        "custom_action": "ProduceHIF__ProduceHIFConsultAuto"
+      }
+    },
+    "focus": {
+      "Node.Recognition.Succeeded": "[color:LimeGreen]事件: 相谈按钮[/color]"
+    },
+    "next": [
+      "ProduceHIF__ProduceEntryHIF"
+    ]
+  },
+  "ProduceHIF__ProduceHIFConsultShopFlag": {
+    "on_error": ["ProduceHIF__DateRequested"],
+    "enabled": false,
+    "recognition": {
+      "type": "Custom",
+      "param": {
+        "custom_recognition": "ProduceHIF__ProduceHIFConsultShopFlagAuto"
+      }
+    },
+    "pre_wait_freezes": 200,
+    "action": {
+      "type": "Custom",
+      "param": {
+        "custom_action": "ProduceHIF__ProduceHIFConsultShopAuto"
+      }
+    },
+    "focus": {
+      "Node.Recognition.Succeeded": "[color:LimeGreen]事件: 相谈商店处理[/color]"
+    },
+    "next": [
+      "ProduceHIF__ProduceEntryHIF"
+    ]
+  },
+  "ProduceHIF__ProduceHIFEndFlag": {
+    "recognition": {
+      "type": "OCR",
+      "param": {
+        "roi": [
+          0,
+          1000,
+          720,
+          150
+        ],
+        "expected": "終了"
+      }
+    },
+    "pre_wait_freezes": 200,
+    "action": {
+      "type": "Click",
+      "param": {}
+    },
+    "focus": {
+      "Node.Recognition.Succeeded": "[color:LimeGreen]事件: 終了按钮[/color]"
+    },
+    "next": [
+      "ProduceHIF__ProduceEntryHIF"
+    ],
+    "enabled": true
+  },
+  "ProduceHIF__ProduceHIFButton": {
+    "recognition": {
+      "type": "TemplateMatch",
+      "param": {
+        "roi": [
+          0,
+          780,
+          720,
+          500
+        ],
+        "template": [
+          "hif/next.png",
+          "hif/produce/round_close_button.png",
+          "hif/produce/ok.png",
+          "hif/produce/ok_1.png",
+          "hif/produce/decide.png",
+          "hif/produce/start.png",
+          "hif/produce/yes.png",
+          "hif/produce/skip_confirm.png",
+          "hif/produce/shop_exit.png",
+          "hif/produce/close.png"
+        ],
+        "order_by": "Score"
+      }
+    },
+    "pre_delay": 0,
+    "action": {
+      "type": "Click",
+      "param": {
+        "target_offset": [
+          0,
+          0,
+          0,
+          -10
+        ]
+      }
+    },
+    "post_delay": 0
+  },
+  "ProduceHIF__ProduceHIFCardDeleteFlag": {
+    "on_error": ["ProduceHIF__DateRequested"],
+    "recognition": {
+      "type": "TemplateMatch",
+      "param": {
+        "roi": [
+          0,
+          20,
+          200,
+          80
+        ],
+        "template": [
+          "hif/produce/delete_icon.png"
+        ]
+      }
+    },
+    "pre_wait_freezes": 200,
+    "action": {
+      "type": "Custom",
+      "param": {
+        "custom_action": "ProduceHIF__ProduceHIFCardDeleteAuto"
+      }
+    },
+    "focus": {
+      "Node.Recognition.Succeeded": "[color:LimeGreen]事件: 删卡页[/color]"
+    },
+    "next": [
+      "ProduceHIF__ProduceEntryHIF"
+    ]
+  },
+  "ProduceHIF__ProduceHIFCardCopyFlag": {
+    "on_error": ["ProduceHIF__DateRequested"],
+    "recognition": {
+      "type": "TemplateMatch",
+      "param": {
+        "roi": [
+          0,
+          20,
+          200,
+          80
+        ],
+        "template": [
+          "hif/produce/copy_icon.png"
+        ]
+      }
+    },
+    "pre_wait_freezes": 200,
+    "action": {
+      "type": "Custom",
+      "param": {
+        "custom_action": "ProduceHIF__ProduceHIFCardCopyAuto"
+      }
+    },
+    "focus": {
+      "Node.Recognition.Succeeded": "[color:LimeGreen]事件: 复制卡页[/color]"
+    },
+    "next": [
+      "ProduceHIF__ProduceEntryHIF"
+    ]
+  },
+  "ProduceHIF__ProduceHIFCardCustomFlag": {
+    "on_error": ["ProduceHIF__DateRequested"],
+    "recognition": {
+      "type": "Custom",
+      "param": {
+        "custom_recognition": "ProduceHIF__ProduceHIFCardCustomFlagAuto"
+      }
+    },
+    "pre_wait_freezes": 200,
+    "action": {
+      "type": "Custom",
+      "param": {
+        "custom_action": "ProduceHIF__ProduceHIFCardCustomAuto"
+      }
+    },
+    "focus": {
+      "Node.Action.Starting": "[color:LimeGreen]事件: 技能卡定制入口[/color]"
+    },
+    "next": [
+      "ProduceHIF__ProduceEntryHIF"
+    ],
+    "enabled": true
+  },
+  "ProduceHIF__ProduceHIFDebug": {
+    "recognition": {
+      "type": "DirectHit",
+      "param": {}
+    },
+    "action": {
+      "type": "DoNothing",
+      "param": {}
+    },
+    "enabled": false
+  },
+  "ProduceHIF__ProduceHIFIntervalHeal": {
+    "recognition": {
+      "type": "DirectHit",
+      "param": {}
+    },
+    "action": {
+      "type": "DoNothing",
+      "param": {}
+    },
+    "enabled": false
+  },
+  "ProduceHIF__ProduceHIFCardCustomEnabled": {
+    "recognition": {
+      "type": "DirectHit",
+      "param": {}
+    },
+    "action": {
+      "type": "DoNothing",
+      "param": {}
+    },
+    "enabled": true
+  },
+  "ProduceHIF__ProduceHIFMainScreenFlag": {
+    "recognition": {
+      "type": "TemplateMatch",
+      "param": {
+        "template": [
+          "hif/home.png",
+          "hif/home_1.png"
+        ]
+      }
+    },
+    "pre_wait_freezes": 200,
+    "action": {
+      "type": "DoNothing",
+      "param": {}
+    },
+    "focus": {
+      "Node.Recognition.Succeeded": "[color:LimeGreen]事件: HIF育成结束，返回主界面[/color]"
+    },
+    "next": [
+      "ProduceHIF__ProduceLoop",
+      "ProduceHIF__TaskFinished"
+    ]
+  },
+  "ProduceHIF__TaskFinished": {
+    "recognition": {"type": "DirectHit", "param": {}},
+    "action": {"type": "StopTask", "param": {}},
+    "focus": {"Node.Action.Succeeded": "HIF培育次数已完成"}
+  },
+  "ProduceHIF__ProduceHIFLackAPStop": {
+    "recognition": {
+      "type": "DirectHit",
+      "param": {}
+    },
+    "action": {
+      "type": "StopTask",
+      "param": {}
+    },
+    "focus": {
+      "Node.Action.Starting": "[color:orange]体力不足且已放弃使用体力药，结束本次育成任务[/color]"
+    }
+  },
+  "ProduceHIF__ProduceHIFSupplyCardFlag": {
+    "on_error": ["ProduceHIF__DateRequested"],
+    "enabled": false,
+    "recognition": {
+      "type": "OCR",
+      "param": {
+        "roi": [
+          0,
+          0,
+          200,
+          100
+        ],
+        "expected": "差し入れ"
+      }
+    },
+    "pre_wait_freezes": 200,
+    "action": {
+      "type": "Custom",
+      "param": {
+        "custom_action": "ProduceHIF__ProduceHIFSupplyCardAuto"
+      }
+    },
+    "focus": {
+      "Node.Recognition.Succeeded": "[color:LimeGreen]事件: 差し入れ过场或新卡领取[/color]"
+    },
+    "next": [
+      "ProduceHIF__ProduceEntryHIF"
+    ]
+  },
+  "ProduceHIF__ProduceHIFDrinkFullKeepFlag": {
+    "on_error": ["ProduceHIF__DateRequested"],
+    "recognition": {
+      "type": "OCR",
+      "param": {
+        "roi": [
+          0,
+          60,
+          720,
+          180
+        ],
+        "expected": "Pドリンク所持上限"
+      }
+    },
+    "pre_wait_freezes": 600,
+    "action": {
+      "type": "Custom",
+      "param": {
+        "custom_action": "ProduceHIF__ProduceHIFKeepDrinkAuto"
+      }
+    },
+    "next": [
+      "ProduceHIF__ProduceEntryHIF"
+    ]
+  },
+  "ProduceHIF__ProduceHIFCardsFlag": {
+    "on_error": ["ProduceHIF__DateRequested"],
+    "recognition": {
+      "type": "Custom",
+      "param": {
+        "custom_recognition": "ProduceHIF__ProduceHIFCardsFlagAuto"
+      }
+    },
+    "pre_delay": 100,
+    "action": {
+      "type": "Custom",
+      "param": {
+        "custom_action": "ProduceHIF__ProduceCardsAuto"
+      }
+    },
+    "post_delay": 100,
+    "focus": {
+      "Node.Recognition.Succeeded": "[color:LimeGreen]事件: HIF本战场景[/color]"
+    }
+  },
+  "ProduceHIF__ProduceHIFNextFlag": {
+    "recognition": {
+      "type": "TemplateMatch",
+      "param": {
+        "roi": [
+          180,
+          1030,
+          400,
+          180
+        ],
+        "template": [
+          "hif/produce/hif_result_next.png"
+        ],
+        "threshold": 0.7
+      }
+    },
+    "pre_wait_freezes": 200,
+    "action": {
+      "type": "Click",
+      "param": {
+        "target_offset": [
+          0,
+          0,
+          0,
+          0
+        ]
+      }
+    },
+    "focus": {
+      "Node.Recognition.Succeeded": "[color:LimeGreen]事件: 结果页-次へ按钮[/color]"
+    },
+    "next": [
+      "ProduceHIF__ProduceEntryHIF"
+    ]
+  },
+  "ProduceHIF__ProduceHIFFinalRatingFlag": {
+    "on_error": ["ProduceHIF__DateRequested"],
+    "recognition": {
+      "type": "Custom",
+      "param": {
+        "custom_recognition": "ProduceHIF__ProduceHIFFinalRatingFlagAuto"
+      }
+    },
+    "pre_wait_freezes": 200,
+    "action": {
+      "type": "Custom",
+      "param": {
+        "custom_action": "ProduceHIF__ProduceHIFClickRecoBoxAuto"
+      }
+    },
+    "focus": {
+      "Node.Recognition.Succeeded": "[color:LimeGreen]事件: 最终评价页-TAP继续[/color]"
+    },
+    "next": [
+      "ProduceHIF__ProduceEntryHIF"
+    ]
+  },
+  "ProduceHIF__ProduceHIFPhotoMemoryFlag": {
+    "on_error": ["ProduceHIF__DateRequested"],
+    "recognition": {
+      "type": "Custom",
+      "param": {
+        "custom_recognition": "ProduceHIF__ProduceHIFPhotoMemoryFlagAuto"
+      }
+    },
+    "pre_wait_freezes": 200,
+    "action": {
+      "type": "Custom",
+      "param": {
+        "custom_action": "ProduceHIF__ProduceHIFClickRecoBoxAuto"
+      }
+    },
+    "focus": {
+      "Node.Recognition.Succeeded": "[color:LimeGreen]事件: 回忆照片选择页-次へ按钮[/color]"
+    },
+    "next": [
+      "ProduceHIF__ProduceEntryHIF"
+    ]
+  },
+  "ProduceHIF__ProduceHIFGenerateFlag": {
+    "on_error": ["ProduceHIF__DateRequested"],
+    "recognition": "And",
+    "all_of": [
+      {
+        "recognition": "OCR",
+        "roi": [280, 160, 160, 55],
+        "expected": "^MEMORY$"
+      },
+      {
+        "recognition": "OCR",
+        "roi": [310, 945, 100, 60],
+        "expected": "^\\s*生成\\s*$"
+      }
+    ],
+    "box_index": 1,
+    "pre_wait_freezes": 200,
+    "action": {
+      "type": "Custom",
+      "param": {
+        "custom_action": "ProduceHIF__ProduceHIFClickRecoBoxAuto"
+      }
+    },
+    "focus": {
+      "Node.Recognition.Succeeded": "[color:LimeGreen]事件: 回忆生成页-生成按钮[/color]"
+    },
+    "next": [
+      "ProduceHIF__ProduceEntryHIF"
+    ]
+  },
+  "ProduceHIF__ProduceHIFFinishedFlag": {
+    "on_error": ["ProduceHIF__DateRequested"],
+    "recognition": "And",
+    "all_of": [
+      {
+        "recognition": "OCR",
+        "roi": [150, 630, 420, 70],
+        "expected": "プロデュース評価"
+      },
+      {
+        "recognition": "TemplateMatch",
+        "roi": [180, 1090, 360, 140],
+        "template": ["hif/produce/finished.png"],
+        "threshold": 0.8
+      }
+    ],
+    "box_index": 1,
+    "pre_wait_freezes": 200,
+    "action": {
+      "type": "DoNothing",
+      "param": {}
+    },
+    "focus": {
+      "Node.Recognition.Succeeded": "[color:LimeGreen]事件: 培育结果页-完了する，转入培育结束流程[/color]"
+    },
+    "next": [
+      "[JumpBack]ProduceHIF__ProduceNetworkRetry",
+      "ProduceHIF__DateRecover",
+      "ProduceHIF__ProduceFinished"
+    ]
+  },
+  "ProduceHIF__ProduceHIFSupportOKFlag": {
+    "recognition": {
+      "type": "OCR",
+      "param": {
+        "roi": [
+          10,
+          960,
+          620,
+          60
+        ],
+        "expected": "サポートイベント効果"
+      }
+    },
+    "pre_wait_freezes": 200,
+    "action": {
+      "type": "Click",
+      "param": {
+        "target": [
+          385,
+          1150,
+          60,
+          60
+        ]
+      }
+    },
+    "focus": {
+      "Node.Recognition.Succeeded": "[color:LimeGreen]事件: 支援事件效果页-OK按钮[/color]"
+    },
+    "next": [
+      "ProduceHIF__ProduceEntryHIF"
+    ]
+  },
+  "ProduceHIF__ProduceHIFRestConfirmFlag": {
+    "recognition": {
+      "type": "Custom",
+      "param": {
+        "custom_recognition": "ProduceHIF__ProduceHIFRestConfirmFlagAuto"
+      }
+    },
+    "pre_wait_freezes": 200,
+    "action": {
+      "type": "Click",
+      "param": {
+        "target": [
+          502,
+          1124,
+          50,
+          50
+        ]
+      }
+    },
+    "focus": {
+      "Node.Recognition.Succeeded": "[color:LimeGreen]事件: 休息确认页-休む按钮[/color]"
+    },
+    "next": [
+      "ProduceHIF__ProduceEntryHIF"
+    ]
+  },
+  "ProduceHIF__ProduceHIFLesson1AttrFlag": {
+    "recognition": {
+      "type": "DirectHit",
+      "param": {}
+    },
+    "action": {
+      "type": "DoNothing",
+      "param": {}
+    },
+    "enabled": false
+  },
+  "ProduceHIF__ProduceHIFLesson2AttrFlag": {
+    "recognition": {
+      "type": "DirectHit",
+      "param": {}
+    },
+    "action": {
+      "type": "DoNothing",
+      "param": {}
+    },
+    "enabled": false
+  },
+  "ProduceHIF__ProduceHIFLesson1CategoryFlag": {
+    "recognition": {
+      "type": "DirectHit",
+      "param": {}
+    },
+    "action": {
+      "type": "DoNothing",
+      "param": {}
+    },
+    "enabled": false
+  },
+  "ProduceHIF__ProduceHIFLesson2CategoryFlag": {
+    "recognition": {
+      "type": "DirectHit",
+      "param": {}
+    },
+    "action": {
+      "type": "DoNothing",
+      "param": {}
+    },
+    "enabled": false
+  },
+  "ProduceHIF__ProduceHIFReChallengeFlag": {
+    "on_error": ["ProduceHIF__DateRequested"],
+    "recognition": {
+      "type": "OCR",
+      "param": {
+        "roi": [
+          0,
+          70,
+          420,
+          80
+        ],
+        "expected": "ラウンド1結果"
+      }
+    },
+    "pre_wait_freezes": 200,
+    "action": {
+      "type": "Custom",
+      "param": {
+        "custom_action": "ProduceHIF__ProduceHIFReChallengeAuto"
+      }
+    },
+    "focus": {
+      "Node.Recognition.Succeeded": "[color:LimeGreen]事件: 本战1再挑战判定[/color]"
+    },
+    "next": [
+      "ProduceHIF__ProduceEntryHIF"
+    ],
+    "enabled": false
+  },
+  "ProduceHIF__ProduceHIFSPFirstDa": {
+    "recognition": {
+      "type": "DirectHit",
+      "param": {}
+    },
+    "action": {
+      "type": "DoNothing",
+      "param": {}
+    },
+    "enabled": false
+  },
+  "ProduceHIF__ProduceHIFSPFirstVo": {
+    "recognition": {
+      "type": "DirectHit",
+      "param": {}
+    },
+    "action": {
+      "type": "DoNothing",
+      "param": {}
+    },
+    "enabled": false
+  },
+  "ProduceHIF__ProduceHIFSPFirstVi": {
+    "recognition": {
+      "type": "DirectHit",
+      "param": {}
+    },
+    "action": {
+      "type": "DoNothing",
+      "param": {}
+    },
+    "enabled": false
+  },
+  "ProduceHIF__ProduceHIFSPSecondDa": {
+    "recognition": {
+      "type": "DirectHit",
+      "param": {}
+    },
+    "action": {
+      "type": "DoNothing",
+      "param": {}
+    },
+    "enabled": false
+  },
+  "ProduceHIF__ProduceHIFSPSecondVo": {
+    "recognition": {
+      "type": "DirectHit",
+      "param": {}
+    },
+    "action": {
+      "type": "DoNothing",
+      "param": {}
+    },
+    "enabled": false
+  },
+  "ProduceHIF__ProduceHIFSPSecondVi": {
+    "recognition": {
+      "type": "DirectHit",
+      "param": {}
+    },
+    "action": {
+      "type": "DoNothing",
+      "param": {}
+    },
+    "enabled": false
+  },
+  "ProduceHIF__ProduceHIFDay3Rest": {
+    "recognition": {
+      "type": "DirectHit",
+      "param": {}
+    },
+    "action": {
+      "type": "DoNothing",
+      "param": {}
+    },
+    "enabled": false
+  },
+  "ProduceHIF__ProduceHIFDay3Supply": {
+    "recognition": {
+      "type": "DirectHit",
+      "param": {}
+    },
+    "action": {
+      "type": "DoNothing",
+      "param": {}
+    },
+    "enabled": false
+  },
+  "ProduceHIF__ProduceHIFDay6Rest": {
+    "recognition": {
+      "type": "DirectHit",
+      "param": {}
+    },
+    "action": {
+      "type": "DoNothing",
+      "param": {}
+    },
+    "enabled": false
+  },
+  "ProduceHIF__ProduceHIFDay6Consult": {
+    "recognition": {
+      "type": "DirectHit",
+      "param": {}
+    },
+    "action": {
+      "type": "DoNothing",
+      "param": {}
+    },
+    "enabled": false
+  },
+  "ProduceHIF__ProduceHIFConsultBuyDrink": {
+    "recognition": {
+      "type": "DirectHit",
+      "param": {}
+    },
+    "action": {
+      "type": "DoNothing",
+      "param": {}
+    },
+    "enabled": false
+  },
+  "ProduceHIF__ProduceHIFCustomEndBuyDrink": {
+    "recognition": {
+      "type": "DirectHit",
+      "param": {}
+    },
+    "action": {
+      "type": "DoNothing",
+      "param": {}
+    },
+    "enabled": false
+  },
+  "ProduceHIF__ProduceHIFSecondSwapPreferFirstAcquiredCardOut": {
+    "recognition": {
+      "type": "DirectHit",
+      "param": {}
+    },
+    "action": {
+      "type": "DoNothing",
+      "param": {}
+    },
+    "enabled": false
+  },
+  "ProduceHIF__ProduceHIFSecondSwapConsultDeleteAcquiredCard": {
+    "recognition": {
+      "type": "DirectHit",
+      "param": {}
+    },
+    "action": {
+      "type": "DoNothing",
+      "param": {}
+    },
+    "enabled": false
+  },
+  "ProduceHIF__ProduceHIFTeacherEvent": {
+    "recognition": {
+      "type": "DirectHit",
+      "param": {}
+    },
+    "action": {
+      "type": "DoNothing",
+      "param": {}
+    },
+    "enabled": false
+  },
+  "ProduceHIF__ProduceHIFLessonRedraw": {
+    "recognition": {
+      "type": "DirectHit",
+      "param": {}
+    },
+    "action": {
+      "type": "DoNothing",
+      "param": {}
+    },
+    "enabled": false
+  },
+  "ProduceHIF__ProduceHIFSupplyRedraw": {
+    "recognition": {
+      "type": "DirectHit",
+      "param": {}
+    },
+    "action": {
+      "type": "DoNothing",
+      "param": {}
+    },
+    "enabled": false
+  },
+  "ProduceHIF__ProduceHIFProfessionFlag": {
+    "recognition": {
+      "type": "DirectHit",
+      "param": {}
+    },
+    "action": {
+      "type": "DoNothing",
+      "param": {}
+    },
+    "enabled": false
+  },
+  "ProduceHIF__ProduceDecide": {
+    "recognition": {
+      "type": "TemplateMatch",
+      "param": {
+        "template": "hif/produce/decide.png",
+        "threshold": 0.8
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {
+        "target_offset": [
+          10,
+          -10,
+          -20,
+          -20
+        ]
+      }
+    }
+  },
+  "ProduceHIF__ProduceEventResultButton": {
+    "recognition": {
+      "type": "TemplateMatch",
+      "param": {
+        "template": [
+          "hif/produce/ok.png",
+          "hif/produce/ok_1.png",
+          "hif/next.png"
+        ]
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {}
+    }
+  },
+  "ProduceHIF__ProduceNext": {
+    "recognition": {
+      "type": "TemplateMatch",
+      "param": {
+        "template": "hif/next.png"
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {}
+    }
+  },
+  "ProduceHIF__ProduceSkip": {
+    "recognition": {
+      "type": "TemplateMatch",
+      "param": {
+        "roi": [
+          553,
+          1154,
+          166,
+          91
+        ],
+        "template": [
+          "hif/produce/skip_chat.png",
+          "hif/produce/skip_chat_1.png"
+        ],
+        "threshold": 0.8
+      }
+    },
+    "pre_delay": 0,
+    "action": {
+      "type": "Click",
+      "param": {}
+    },
+    "post_delay": 0
+  },
+  "ProduceHIF__ProduceSkipChatFlag": {
+    "enabled": true,
+    "recognition": {
+      "type": "TemplateMatch",
+      "param": {
+        "template": [
+          "hif/produce/skip_chat_confirm_flag.png"
+        ],
+        "threshold": 0.9
+      }
+    },
+    "pre_delay": 0,
+    "action": {
+      "type": "DoNothing",
+      "param": {}
+    },
+    "post_delay": 0,
+    "next": [
+      "[JumpBack]ProduceHIF__ProduceNetworkRetry",
+      "ProduceHIF__DateRecover",
+      "ProduceHIF__ProduceYes"
+    ]
+  },
+  "ProduceHIF__ProduceSkipShow": {
+    "on_error": ["ProduceHIF__DateRequested"],
+    "recognition": {
+      "type": "DirectHit",
+      "param": {}
+    },
+    "action": {
+      "type": "Custom",
+      "param": {
+        "custom_action": "ProduceHIF__ProduceSkipShowAuto"
+      }
+    }
+  },
+  "ProduceHIF__ProduceSkipShowConfirm": {
+    "recognition": {
+      "type": "TemplateMatch",
+      "param": {
+        "template": [
+          "hif/produce/skip_confirm.png"
+        ]
+      }
+    },
+    "pre_wait_freezes": 500,
+    "action": {
+      "type": "Click",
+      "param": {
+        "target_offset": [
+          0,
+          0,
+          0,
+          -20
+        ]
+      }
+    }
+  },
+  "ProduceHIF__ProduceYes": {
+    "recognition": {
+      "type": "TemplateMatch",
+      "param": {
+        "roi": [
+          0,
+          1080,
+          720,
+          200
+        ],
+        "template": [
+          "hif/produce/yes.png",
+          "hif/produce/decide.png"
+        ]
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {}
+    }
+  },
+  "ProduceHIF__ProduceError": {
+    "recognition": {
+      "type": "TemplateMatch",
+      "param": {
+        "roi": [
+          0,
+          700,
+          720,
+          250
+        ],
+        "template": [
+          "hif/produce/error.png"
+        ],
+        "threshold": 0.9
+      }
+    },
+    "action": {
+      "type": "DoNothing",
+      "param": {}
+    },
+    "next": [
+      "[JumpBack]ProduceHIF__ProduceNetworkRetry",
+      "ProduceHIF__DateRecover",
+      "ProduceHIF__ProduceCancel"
+    ]
+  },
+  "ProduceHIF__ProduceCancel": {
+    "recognition": {
+      "type": "TemplateMatch",
+      "param": {
+        "roi": [
+          0,
+          1080,
+          720,
+          200
+        ],
+        "template": [
+          "hif/produce/cancel.png"
+        ]
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {}
+    }
+  },
+  "ProduceHIF__ProduceRecognitionScore": {
+    "recognition": {
+      "type": "OCR",
+      "param": {
+        "expected": "\\d{3,}|/\\d{3,}",
+        "order_by": "Vertical"
+      }
+    },
+    "action": {
+      "type": "DoNothing",
+      "param": {}
+    }
+  },
+  "ProduceHIF__ProduceRecognitionNoCards": {
+    "recognition": {
+      "type": "OCR",
+      "param": {
+        "roi": [
+          159,
+          947,
+          393,
+          97
+        ],
+        "expected": "手札のスキルカードが0枚です"
+      }
+    },
+    "action": {
+      "type": "DoNothing",
+      "param": {}
+    }
+  },
+  "ProduceHIF__ProduceRecognitionChooseMoveCards": {
+    "recognition": {
+      "type": "TemplateMatch",
+      "param": {
+        "roi": [
+          0,
+          90,
+          720,
+          400
+        ],
+        "template": [
+          "hif/produce/choose_move_cards.png"
+        ]
+      }
+    },
+    "action": {
+      "type": "DoNothing",
+      "param": {}
+    }
+  },
+  "ProduceHIF__ProduceMoveCards": {
+    "recognition": {
+      "type": "TemplateMatch",
+      "param": {
+        "roi": [
+          0,
+          1100,
+          720,
+          180
+        ],
+        "template": [
+          "hif/produce/move_1.png",
+          "hif/produce/move_2.png"
+        ]
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {}
+    },
+    "timeout": 5000
+  },
+  "ProduceHIF__ProduceRecognitionSkipRound": {
+    "recognition": {
+      "type": "TemplateMatch",
+      "param": {
+        "roi": [
+          590,
+          720,
+          130,
+          120
+        ],
+        "template": [
+          "hif/produce/skip_round.png",
+          "hif/produce/skip_round_1.png",
+          "hif/produce/skip_round_2.png",
+          "hif/produce/skip_round_3.png"
+        ]
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {}
+    },
+    "post_delay": 500
+  },
+  "ProduceHIF__ProduceRecognitionCards": {
+    "recognition": {
+      "type": "NeuralNetworkDetect",
+      "param": {
+        "expected": [
+          0,
+          1,
+          2
+        ],
+        "model": "cards.onnx",
+        "labels": [
+          "cards",
+          "suggestions",
+          "useless"
+        ]
+      }
+    },
+    "action": {
+      "type": "DoNothing",
+      "param": {}
+    }
+  },
+  "ProduceHIF__ProduceRecognitionHealthFlag": {
+    "recognition": {
+      "type": "TemplateMatch",
+      "param": {
+        "roi": [
+          500,
+          180,
+          150,
+          90
+        ],
+        "template": "hif/produce/health.png",
+        "green_mask": true,
+        "threshold": 0.7
+      }
+    },
+    "action": {
+      "type": "DoNothing",
+      "param": {}
+    }
+  },
+  "ProduceHIF__ProduceRecognitionWorkOptions": {
+    "on_error": ["ProduceHIF__DateRequested"],
+    "recognition": {
+      "type": "TemplateMatch",
+      "param": {
+        "roi": [
+          0,
+          640,
+          720,
+          320
+        ],
+        "template": [
+          "hif/produce/choose_null.png",
+          "hif/produce/choose_Vi.png",
+          "hif/produce/choose_Vo.png",
+          "hif/produce/choose_Da.png"
+        ],
+        "green_mask": true,
+        "threshold": 0.9
+      }
+    },
+    "action": {
+      "type": "Custom",
+      "param": {
+        "custom_action": "ProduceHIF__ProduceChooseOptionsAuto"
+      }
+    },
+    "focus": {
+      "Node.Recognition.Succeeded": "[color:LimeGreen]事件: 选择冲刺/上课/外出[/color]"
+    }
+  },
+  "ProduceHIF__ProduceRecognitionUncheckedMark": {
+    "recognition": {
+      "type": "TemplateMatch",
+      "param": {
+        "template": [
+          "hif/produce/unchecked_mark.png"
+        ],
+        "threshold": 0.9
+      }
+    },
+    "action": {
+      "type": "DoNothing",
+      "param": {}
+    }
+  },
+  "ProduceHIF__ProduceCheckDrinkButton": {
+    "recognition": {
+      "type": "TemplateMatch",
+      "param": {
+        "roi": [
+          10,
+          1150,
+          350,
+          100
+        ],
+        "template": [
+          "hif/produce/drink_1.png",
+          "hif/produce/drink_2.png",
+          "hif/produce/drink_3.png"
+        ],
+        "green_mask": true,
+        "threshold": 0.8
+      }
+    },
+    "action": {
+      "type": "DoNothing",
+      "param": {}
+    }
+  },
+  "ProduceHIF__ProduceDrinkEmptySlot": {
+    "recognition": {
+      "type": "TemplateMatch",
+      "param": {
+        "roi": [
+          10,
+          1150,
+          350,
+          100
+        ],
+        "template": [
+          "hif/produce/drink_empty_slot.png"
+        ],
+        "green_mask": true,
+        "threshold": 0.5
+      }
+    },
+    "action": {
+      "type": "DoNothing",
+      "param": {}
+    }
+  },
+  "ProduceHIF__Click_1": {
+    "recognition": {
+      "type": "DirectHit",
+      "param": {}
+    },
+    "pre_delay": 0,
+    "action": {
+      "type": "Click",
+      "param": {
+        "target": [
+          20,
+          20,
+          5,
+          5
+        ]
+      }
+    },
+    "post_delay": 0
+  },
+  "ProduceHIF__CloseRoundButton": {
+    "recognition": {
+      "type": "TemplateMatch",
+      "param": {
+        "roi": [
+          0,
+          780,
+          720,
+          500
+        ],
+        "template": "hif/close_icon.png",
+        "threshold": 0.8
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {}
+    }
+  },
+  "ProduceHIF__DecideButton": {
+    "recognition": {
+      "type": "TemplateMatch",
+      "param": {
+        "template": "hif/decide.png"
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {}
+    }
+  },
+  "ProduceHIF__BackHome": {
+    "recognition": {
+      "type": "TemplateMatch",
+      "param": {
+        "template": "hif/homeflag_grey.png"
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {}
+    },
+    "next": [
+      "[JumpBack]ProduceHIF__ProduceNetworkRetry",
+      "ProduceHIF__DateRecover",
+      "ProduceHIF__HomeFlag",
+      "[JumpBack]ProduceHIF__ReturnHome"
+    ]
+  },
+  "ProduceHIF__ReturnHome": {
+    "recognition": {
+      "type": "TemplateMatch",
+      "param": {
+        "template": [
+          "hif/homeflag_black.png",
+          "hif/homeflag_grey.png"
+        ]
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {}
+    },
+    "next": [
+      "[JumpBack]ProduceHIF__ProduceNetworkRetry",
+      "ProduceHIF__DateRecover",
+      "ProduceHIF__HomeFlag"
+    ]
+  },
+  "ProduceHIF__HomeFlag": {
+    "recognition": {
+      "type": "TemplateMatch",
+      "param": {
+        "template": [
+          "hif/home.png",
+          "hif/home_1.png"
+        ]
+      }
+    },
+    "action": {
+      "type": "DoNothing",
+      "param": {}
+    }
+  },
+  "ProduceHIF__ProduceHIFKeepDrinkPriority": {
+    "enabled": false,
+    "recognition": {
+      "type": "DirectHit",
+      "param": {}
+    },
+    "action": {
+      "type": "DoNothing",
+      "param": {}
+    }
+  }
+}
