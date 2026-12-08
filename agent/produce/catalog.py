@@ -56,8 +56,8 @@ class SkillCardCatalog:
             for game in card.get("game_keys", []):
                 if game.get("table") == "ProduceCard" and game.get("upgradeCount") == 0:
                     self.base_ids[game["id"]].add(card["id"])
-            names = [card["name"], *card.get("aliases", []), *aliases.get(str(card["id"]), [])]
-            for name in names:
+            names = [card["name"], translated_name(card), *card.get("aliases", []), *aliases.get(str(card["id"]), [])]
+            for name in dict.fromkeys(name for name in names if name):
                 base, plus = split_variant(name)
                 self.entries.append((base, plus, card))
                 self.exact_names.add(normalize_name(name))

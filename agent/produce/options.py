@@ -12,6 +12,7 @@ from maa.agent.agent_server import AgentServer
 
 from .icons import drink_scroll
 from .state import PRODUCE_FRAME_SIZE, scale_box, normalized_image, produce_observation, read_produce_health, read_produce_attributes
+from .capture import produce_onnx_enabled
 from .console import log_operation
 from .sessions import SESSIONS
 from .selection import debug_choice
@@ -281,17 +282,29 @@ class ProduceChooseMirrorAuto(CustomAction):
             logger.debug(f"分数 {target_threshold:,} 已锁定，继续降档")
 
         # 在点击前判断当前是第几镜，若启用 focus 则点击后进入手动接管
-        mirror_idx = self._get_focus_mirror_index(context, image)
+        attach = (context.get_node_data("ProduceMirrorFlag") or {}).get("attach", {})
+        onnx = produce_onnx_enabled(context)
+        need_index = onnx or any(attach.get(f"focus_{i}") for i in range(1, 4))
+        mirror_idx = self._mirror_index(context, image) if need_index else 0
+        if onnx and (session := SESSIONS.get(context)):
+            health = read_produce_health(context, image)
+            SESSIONS.observe_max_stamina(session, health)
 
         logger.debug(f"当前投票: {vote:,}, 目标分数: {target_threshold:,}, 点击坐标: ({x}, {y - 20})")
         if not double_click_running(context.tasker, x, y - 20, self.CLICK_DELAY):
             return False
+        if onnx and (session := SESSIONS.get(context)):
+            number = sorted(thresholds).index(target_threshold) + 1
+            session["capture"].audition_index = mirror_idx
+            session["capture"].audition_number = number
+            session["state"].update(audition_index=mirror_idx, audition_number=number)
+            SESSIONS.persist(session)
         record_option(context, "试镜选择", f"点击门槛 {target_threshold:,}", image,
                       {"vote": produce_observation(vote, "ProduceRecognitionVote"),
                        "试镜门槛": "-".join(str(value) for value in sorted(thresholds))}, {},
                       actual_point=[x, y - 20], target_threshold=target_threshold)
 
-        if not mirror_idx or context.tasker.stopping:
+        if not attach.get(f"focus_{mirror_idx}") or context.tasker.stopping:
             return not context.tasker.stopping
 
         logger.debug(f"进入手动接管模式（第{mirror_idx}镜），由原生 focus 显示弹窗")
@@ -313,18 +326,8 @@ class ProduceChooseMirrorAuto(CustomAction):
         return True
 
     @staticmethod
-    def _get_focus_mirror_index(context: Context, image) -> int:
-        """获取当前试镜对应的 focus 镜号。"""
-        node_data = context.get_node_data("ProduceMirrorFlag")
-        if not node_data:
-            return 0
-        attach = node_data.get("attach", {})
-        logger.debug(f"focus 配置: {attach}")
-        # 仅当有 focus_x 为 true 时才识别
-        has_focus = any(attach.get(f"focus_{i}", False) for i in range(1, 4))
-        if not has_focus:
-            return 0
-
+    def _mirror_index(context: Context, image) -> int:
+        """通过当前试镜的选项模板识别镜号。"""
         for i in range(1, 4):
             reco_detail = context.run_recognition(
                 f"ProduceMirrorFlag_{i}",
@@ -339,7 +342,7 @@ class ProduceChooseMirrorAuto(CustomAction):
                 },
             )
             if reco_detail and reco_detail.hit:
-                return i if attach.get(f"focus_{i}", False) else 0
+                return i
         return 0
 
     @staticmethod

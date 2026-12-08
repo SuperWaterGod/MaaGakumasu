@@ -1,6 +1,7 @@
 """按配置和容量上限记录画面与动作，不控制游戏。"""
 
 import os
+import re
 import json
 import time
 import uuid
@@ -92,6 +93,14 @@ class DecisionCapture:
         self._battle_observer = None
         self._battle_verifier = None
         self.reward_reader = None
+        self.audition_index = None
+        self.audition_number = None
+        self.observed_max_stamina = None
+        self._panel_ocr = None
+        self._growth_icons = {}
+        self._growth_stage = None
+        self._lesson_info = None
+        self._idol_card = {}
         self.selection = None
         self.battle_profile = None
         self.shop = None
@@ -170,7 +179,7 @@ class DecisionCapture:
 
         def start_selection(reader):
             from .resources import BATTLE_RULES_NAME
-            from .selection import SelectionPolicy, song_id
+            from .selection import SelectionPolicy, song_identity
             from .battle_items import intrinsic_battle_items
             from .battle_policy import choose_profile, load_battle_rules
 
@@ -179,17 +188,21 @@ class DecisionCapture:
             settings = bindings.get("node_settings", {}).get("ProduceChooseNIAEventFlag", {})
             params = settings.get("action", {}).get("param", {}).get("custom_action_param", {})
             idols_path = database.with_name("idols_cards.json")
-            pid = song_id(json.loads(idols_path.read_bytes()), idol.get("idol_name", ""), idol.get("song_name", "")) if idols_path.is_file() else None
+            idols = json.loads(idols_path.read_bytes()) if idols_path.is_file() else {}
+            pid, _ = song_identity(idols, idol.get("idol_name", ""), idol.get("song_name", ""))
             self.selection = SelectionPolicy(reader.catalog, params.get("effect", ""), pid, bindings.get("scenario"))
             difficulty = bindings.get("difficulty") or []
             skip = bindings.get("node_settings", {}).get("ProduceSkipPreparation", {}).get("enabled", False)
+            verified = (bindings.get("idol_selection_enabled") and not skip) or self._manifest["metadata"].get("resumed_verified_idol")
+            actual = self._manifest["metadata"].get("observed_idol_card") or {}
+            actual_pid, self._idol_card = song_identity(idols, actual.get("idol"), actual.get("song"))
+            self._intrinsic_items = intrinsic_battle_items(self.selection.rows, actual_pid)
             if len(difficulty) == 1 and produce_battle_rules_enabled(context):
                 try:
                     config = load_battle_rules(database.with_name(BATTLE_RULES_NAME))
-                    verified = (bindings.get("idol_selection_enabled") and not skip) or self._manifest["metadata"].get("resumed_verified_idol")
                     verified_song = pid if verified else None
                     self.battle_profile = choose_profile(config, verified_song, params.get("effect"), bindings.get("scenario"), difficulty[0])
-                    if self.battle_profile:
+                    if self.battle_profile and actual_pid is None and not produce_onnx_enabled(context):
                         self._intrinsic_items = intrinsic_battle_items(self.selection.rows, self.battle_profile["idol_id"])
                 except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
                     from utils import logger
@@ -197,7 +210,8 @@ class DecisionCapture:
             return self.selection
 
         try:
-            def bind_battle(observer, verifier):
+            def bind_battle(observer, verifier, ocr):
+                self._panel_ocr = ocr
                 self._battle_observer = observer
                 self._battle_verifier = verifier
 
@@ -227,16 +241,144 @@ class DecisionCapture:
             self.context = None
             self._analyzing = False
 
-    def read_battle(self, image, candidates=None, *, context):
+    def read_battle(self, image, candidates=None, *, context, include_item_conditions=True):
         """同步返回当前帧的手牌、战斗状态和饮料，供决策读取。"""
         observation = self._read_battle(self._battle_observer, context, image, candidates)
         if observation is not None and self.selection:
-            from .battle_items import battle_item_conditions
-            observation.update(battle_item_conditions(self.selection, getattr(self, "_intrinsic_items", ())))
+            if include_item_conditions:
+                from .battle_items import battle_item_conditions
+                observation.update(battle_item_conditions(self.selection, getattr(self, "_intrinsic_items", ())))
+            observation["audition_index"] = self.audition_index
+            observation["idol_card"] = self._idol_card
             observation["catalog_sha256"] = self.selection.catalog.hashes.get("skill_cards")
-            if self.selection.health:
-                observation["max_stamina"] = self.selection.health.get("max")
+            observation["max_stamina"] = self.observed_max_stamina
         return observation
+
+    def read_exam_details(self, context, observed):
+        """读取当前对局详情；仅保存观测，不推进游戏规则或恢复旧状态。"""
+        from utils.task_control import wait_running
+
+        from .onnx_panels import ExamPanels
+        from .onnx_runtime import NATIVE_EXAMS, exam_criteria, master_directory, exam_gimmick_prefix
+
+        if self._panel_ocr is None or not self.selection:
+            return {}
+        state = observed["battle_state"]
+        self.context = context
+        try:
+            directory = master_directory()
+            panels = ExamPanels(context, self._panel_ocr, self.selection.rows, directory)
+            panel_name = "试镜回合详情"
+            lesson = state.get("layout") == "lesson"
+            panels.lesson = lesson
+            if lesson and self._lesson_info is None:
+                from .resources import data_directory
+
+                idols = json.loads((data_directory(ROOT) / "idols_cards.json").read_bytes())
+                self._lesson_info = panels.read_lesson_info(idols, max_stamina=self.observed_max_stamina)
+                self._idol_card = self._lesson_info["idol_card"]
+                observed["idol_card"] = self._idol_card
+                self._manifest["metadata"]["observed_idol_card"] = {
+                    "idol": self._idol_card["偶像名称"], "song": self._idol_card["歌曲名称"],
+                }
+                self.observed_max_stamina = self._lesson_info["max_stamina"]
+                observed["max_stamina"] = self.observed_max_stamina
+                self._save_manifest()
+            # 同次观测已经读过课程提示时不要再次点击：该入口会切换提示的显隐。
+            details = {"turn": state["lesson_turn"]["turn"]} if lesson and state.get("lesson_turn") else panels.read_turn(lesson=lesson)
+            if lesson and details:
+                remaining = (state.get("fields", {}).get("turns_remaining") or {}).get("value")
+                if type(remaining) is not int or remaining < 1:
+                    return {}
+                state["lesson_turn"] = {"turn": details["turn"], "limit": details["turn"] + remaining - 1}
+                details.update(layout="lesson", step=self._lesson_info["step"], permil=[0, 0, 0], crit=[0, 0, 0])
+                level = self._lesson_info["difficulty"]
+                details["produce"] = "produce-" + NATIVE_EXAMS["初", level]
+            def check_hud():
+                deadline = time.monotonic() + 3
+                while time.monotonic() < deadline:
+                    frame = context.tasker.controller.post_screencap().wait().get()
+                    ready = context.run_recognition("ProduceRecognitionSkipRound", frame) if frame is not None else None
+                    if ready and ready.hit and self._battle_verifier(frame, state, None):
+                        return
+                    if not wait_running(context.tasker, .35):
+                        raise InterruptedError("复核试镜回合时停止")
+                raise RuntimeError(f"{panel_name}关闭后无法复核原回合")
+
+            check_hud()
+            clock = state.get("lesson_turn") if lesson else state.get("turn_ring")
+            if not details or details["turn"] != clock["turn"]:
+                return {}
+            bindings = self._manifest["metadata"]["bindings"]
+            scenario = bindings["scenario"]
+            level = bindings.get("difficulty") or []
+            index = details.get("audition_index")
+            if index != self._growth_stage:
+                self._growth_icons.clear()
+                self._growth_stage = index
+            panels.growth_icons = self._growth_icons
+            number = 1 if scenario == "初" else self.audition_number if index == self.audition_index else None
+            if len(level) == 1 and not lesson:
+                native_id = NATIVE_EXAMS.get((scenario, level[0]))
+                if native_id is not None:
+                    details["produce"] = f"produce-{native_id}"
+                details["crit"] = exam_criteria(self._idol_card, scenario, level[0], index, number)
+            panel_name = "战斗日志"
+            details["played"] = panels.read_played(details["turn"])
+            details["played_source"] = "battle_log"
+            if lesson:
+                details["score"] = panels.read_lesson_score()
+            else:
+                details["score"] = panels.player_score
+            if lesson and details["score"] is None:
+                details["played_error"] = "完整课程日志未能确认本场得分"
+                return details
+            check_hud()
+            if details["played"] is None:
+                details["played_error"] = panels.played_failure or "无法从战斗日志确认本回合已用牌"
+                return details
+            gimmick = exam_gimmick_prefix(self._idol_card, scenario, level[0], index, number) if len(level) == 1 and not lesson else None
+            plan = self._idol_card.get("planType")
+            final_anomaly = scenario == "NIA" and index == 3 and plan == "ProducePlanType_Plan3"
+            panel_name = "效果列表"
+            details.update(panels.read_effects(state, directory, gimmick, idol_plan=plan, final_anomaly=final_anomaly))
+            check_hud()
+            if details.get("status") is None:
+                return details
+            panel_name = "牌区详情"
+            details["piles"] = panels.read_piles(directory)
+            details["piles_empty_evidence"] = getattr(panels, "pile_empty_evidence", {})
+            check_hud()
+            if details["piles"] is None:
+                details["piles_error"] = panels.pile_failure
+                return details
+            panels.correlate_pile_growth(details["piles"], details, directory)
+            panels.read_played_variants(details["played"], details["piles"], panels.play_log)
+            panel_name = "道具列表"
+            details["item_inventory"] = panels.read_items()
+            check_hud()
+            details["base_turn_limit"] = clock["limit"]
+            details["gauges"] = {key: (state.get("fields", {}).get(key) or {}).get("value") for key in ("stamina", "genki", "score")}
+            details["gauges"]["max_stamina"] = observed.get("max_stamina")
+            anomaly = state.get("anomaly") or {}
+            details["current_attribute"] = self._lesson_info["attribute"] if lesson else {1: "Vo", 2: "Da", 3: "Vi"}[clock["remaining_types"][0]]
+            if lesson:
+                details["lesson_info"] = self._lesson_info
+                goal = state.get("lesson_goal")
+                if goal and type(details.get("score")) is int:
+                    self._lesson_info.setdefault("goal_targets", {})[goal["phase"]] = details["score"] + goal["remaining"]
+            details["stance_schedule"] = {
+                "next": {"strength": "Concentration", "preservation": "Preservation", "fullPower": "FullPower",
+                         "leisurely": "Leisurely", "overPreservation": "OverPreservation"}.get((anomaly.get("next_stance") or {}).get("value")),
+                "in": (anomaly.get("transition_after_turns") or {}).get("value"),
+            }
+            if details.get("additional_uses") is not None:
+                # 回合可操作画面保留一次基础用卡机会；牌能否使用由独立的合法动作列表表示。
+                details["playable"] = 1 + details["additional_uses"]
+            check_hud()
+            return details
+        finally:
+            self.context = None
 
     def verify_battle_target(self, image, state, target, *, context):
         return self._read_battle(self._battle_verifier, context, image, state, target)

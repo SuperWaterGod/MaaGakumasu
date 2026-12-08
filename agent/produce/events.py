@@ -9,6 +9,7 @@ from maa.custom_action import CustomAction
 from utils.task_control import wait_running, double_click_running
 from maa.agent.agent_server import AgentServer
 
+from .capture import produce_onnx_enabled
 from .state import produce_observation, read_produce_health, read_produce_attributes
 from .console import format_operation, route_detail_rows
 from .sessions import SESSIONS
@@ -110,6 +111,8 @@ class ProduceChooseEventBase(CustomAction):
         session = SESSIONS.get(context)
         choice_id = None
         if session:
+            if produce_onnx_enabled(context):
+                SESSIONS.observe_max_stamina(session, self.health_observation.get("value"))
             policy = session["capture"].selection
             if policy:
                 policy.attributes = {k: obs["value"]["current"] for k, obs in self.attribute_observations.items() if obs.get("value")}

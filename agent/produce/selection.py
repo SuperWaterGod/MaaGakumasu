@@ -90,17 +90,35 @@ def face_roles(row, actions=None):
     return roles
 
 
-def song_id(data, idol, song):
+def song_identity(data, idol, song):
+    """按实际偶像定位歌曲；完整标题后的皮肤附加文案不参与卡片身份。"""
     def key(value):
-        return "".join(unicodedata.normalize("NFKC", value).split())
+        return "".join(unicodedata.normalize("NFKC", value or "").split())
 
-    # 配置可以使用简中译名。先在同一条记录中还原偶像和歌曲，再按稀有度精确关联。
-    ids = set()
-    for rarity, singers in rules()["song_index"].items():
-        for row in data.get(rarity, []):
-            if key(idol) in (key(row["偶像名称"]), key(row["偶像中文"])) and key(song) in (key(row["歌曲名称"]), key(row["歌曲中文"])):
-                ids.add(singers.get(key(row["偶像名称"]), {}).get(key(row["歌曲名称"])))
-    return ids.pop() if len(ids) == 1 else None
+    matches = []
+    decorated = []
+    if idol and song:
+        observed = "".join(char for char in key(song) if char.isalnum())
+        for rarity, singers in rules()["song_index"].items():
+            for row in data.get(rarity, []):
+                if key(idol) not in (key(row.get("偶像名称")), key(row.get("偶像中文"))):
+                    continue
+                pid = singers.get(key(row["偶像名称"]), {}).get(key(row["歌曲名称"]))
+                names = (key(row["歌曲名称"]), key(row.get("歌曲中文")))
+                if key(song) in names:
+                    matches.append((pid, row))
+                    continue
+                # 选卡 OCR 可包含标题后方的皮肤名。仅接受完整标题前缀，按最长标题消除包含关系。
+                titles = ["".join(char for char in name if char.isalnum()) for name in names if name]
+                lengths = [len(title) for title in titles if title and observed.startswith(title)]
+                if lengths:
+                    decorated.append((max(lengths), pid, row))
+    if matches:
+        return matches[0] if len(matches) == 1 else (None, {})
+    if decorated:
+        longest = max(length for length, _, _ in decorated)
+        matches = [(pid, row) for length, pid, row in decorated if length == longest]
+    return matches[0] if len(matches) == 1 else (None, {})
 
 
 class SelectionPolicy:

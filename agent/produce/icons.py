@@ -9,7 +9,7 @@ from functools import lru_cache
 import numpy as np
 from utils.image_io import bgr_image, read_image, resize_image
 
-from .state import PRODUCE_FRAME_SIZE, scale_box
+from .state import PRODUCE_FRAME_SIZE, scale_box, enlarged_number
 from .catalog import translated_name
 from .resources import ICON_FOLDERS
 
@@ -208,6 +208,53 @@ class UpstreamIcons:
         return {**entry, "similarity": round(score, 4), "catalog_hashes": self.hashes,
                 "query_icon_sha256": hashlib.sha256(crop.tobytes()).hexdigest(), "method": "upstream_icon_variant"}
 
+    def battle_remaining(self, image, names, read_ocr):
+        """用本体图库核对右侧道具，读取剩余次数；无数字且确认灰化才判为耗尽。"""
+        gallery = load_gallery(str(self.directory), self.idol_id).get("p_item")
+        result = {}
+        if gallery is None or "p_item" not in self.available_kinds:
+            return result
+        for name in names:
+            matches = []
+            for entry in gallery[0]:
+                if entry["database_name"].rstrip("+＋") != name:
+                    continue
+                reference = resize_image(read_image(entry["icon_path"]), 128, 128)
+                # 去掉稀有度外框及粉色渐变背景，核对道具本体而非 HUD 背景。
+                mask = np.zeros((128, 128), dtype=bool)
+                mask[17:113, 17:113] = True
+                mask &= reference[:, :, 2] < 230
+                if np.count_nonzero(mask) < 500:
+                    continue
+                vector = normalized(gray(reference)[mask])
+                saturation = float(np.ptp(reference, axis=2)[mask].mean())
+                for slot in range(6):
+                    best = None
+                    for size in (79, 81, 83):
+                        for dx in (-2, 0, 2):
+                            for dy in (-2, 0, 2):
+                                x, y = 626 + dx, 236 + 61 * slot + dy
+                                crop = resize_image(image[y:y + size, x:x + size], 128, 128)
+                                score = float(normalized(gray(crop)[mask]) @ vector)
+                                if best is None or score > best[0]:
+                                    best = (score, x, y, size, float(np.ptp(crop, axis=2)[mask].mean()))
+                    if best and best[0] >= .86:
+                        matches.append((slot, best, saturation))
+            if not matches or len({slot for slot, _, _ in matches}) != 1:
+                continue
+            _, best, reference_saturation = max(matches, key=lambda row: row[1][0])
+            score, x, y, size, saturation = best
+            roi = [x + size - 25, y - 9, 32, 36]
+            value = enlarged_number(image, roi, read_ocr, maximum=99)["value"]
+            if value is None:
+                rx, ry, rw, rh = roi
+                white = np.count_nonzero(np.all(image[ry:ry + rh, rx:rx + rw] > 230, axis=2))
+                if reference_saturation < 10 or saturation >= reference_saturation * .65 or white >= 8:
+                    continue
+                value = 0
+            result[name] = {"remaining": value, "source": "hud_item_icon_counter", "similarity": round(score, 4), "roi": roi}
+        return result
+
     def drink_rows(self, image, top, bottom):
         """按右侧勾选框定位完整行；同名瓶保留各自的位置。"""
         band = image[top:bottom, 615:640].astype(np.int16)
@@ -317,7 +364,49 @@ class BattleDrinkReader:
             # 去除圆框后，64 像素的内图对应图库中的完整方形图标。
             identity = self._identity(array[y + 3:y + h - 3, x + 3:x + w - 3])
             slots[slot] = {"slot": slot + 1, "box": scale_box(hit.box, PRODUCE_FRAME_SIZE, source_size), "identity": identity}
+        # 圆框受动画或背景影响时，用同一瓶位的完整瓶身独立核对图库。
+        for slot in range(4):
+            if slot in slots:
+                continue
+            x, y, size = 27 + 85 * slot, 1165, 70
+            identity = self._identity(array[y + 3:y + size - 3, x + 3:x + size - 3])
+            if identity:
+                slots[slot] = {"slot": slot + 1, "box": scale_box([x, y, size, size], PRODUCE_FRAME_SIZE, source_size), "identity": identity}
         return [slots[i] for i in sorted(slots)]
+
+
+def support_upgrade_marker(image, box):
+    """核对手牌右上方的支援缩略图边框和黄色追加强化号。"""
+    from .rewards import components
+
+    x, y, width, height = map(int, box)
+    crop = image[y:y + height, x:x + width].astype(np.int16)
+    if crop.shape[:2] != (height, width) or min(width, height) < 50:
+        return False
+    blue, green, red = crop.transpose(2, 0, 1)
+    yellow = (red > 235) & (green > 180) & (blue < 160) & (red - blue > 90)
+    pink = (red > 220) & (green < 110) & (blue > 85) & (red - green > 120) & (blue - green > 40)
+    yellow[:int(height * .2)] = False
+    # 多张支援卡叠加时，追加强化号随纵向肖像栈下移。
+    yellow[int(height * .65):] = False
+    yellow[:, :int(width * .78)] = False
+    for (left, top, w, h), count in components(yellow):
+        if not (8 <= w <= 30 and 8 <= h <= 30 and .6 <= w / h <= 1.6 and count >= 35):
+            continue
+        if left + w / 2 < width * .86 or not height * .3 <= top + h / 2 <= height * .65:
+            continue
+        border = pink[max(0, top - int(height * .2)):top - int(height * .05),
+                      max(0, left - int(width * .25)):left - int(width * .05)]
+        if np.count_nonzero(border) >= 20:
+            return True
+        # 缩略图边框会随支援卡与高亮动画变色，改用加号形状和上方彩色肖像交叉核对。
+        cross = yellow[top:top + h, left:left + w]
+        portrait = crop[max(0, top - int(height * .2)):top - int(height * .05),
+                        max(0, left - int(width * .25)):left - int(width * .05)]
+        if (cross.sum(axis=0).max() >= h * .55 and cross.sum(axis=1).max() >= w * .55
+                and np.count_nonzero(np.ptp(portrait, axis=2) > 35) >= 120):
+            return True
+    return False
 
 
 def locate_icons(image, region, sizes, operation=None):

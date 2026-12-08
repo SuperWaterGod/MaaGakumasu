@@ -204,6 +204,7 @@ class ProduceSessions:
             package_data / BATTLE_RULES_NAME,
             resource / "model/detect/cards.onnx",
             *sorted(Path(__file__).parent.glob("*.py")),
+            Path(__file__).with_name("onnx_version.json"),
             Path(__file__).with_name("replay.html"),
             ROOT / "agent/custom/reco/produce.py",
             ROOT / "agent/utils/image_io.py",
@@ -272,6 +273,11 @@ class ProduceSessions:
         initial = previous["bindings"] if previous else {}
         resumed_idol = bool(previous and previous.get("game_start_observed") and initial.get("idol_selection_enabled")
                             and not initial.get("node_settings", {}).get("ProduceSkipPreparation", {}).get("enabled", False))
+        preparation = origin.get("preparations", {}).get("ProduceChooseIdol", {})
+        recognized = (preparation.get("recognition") or {}).get("best", {}).get("detail") or {}
+        selected_idol = (previous or {}).get("observed_idol_card") or {}
+        if recognized.get("observed_idol") and recognized.get("observed_song"):
+            selected_idol = {"idol": recognized["observed_idol"], "song": recognized["observed_song"]}
         capture = DecisionCapture.from_config(
             {
                 "mode": "agent_actions",
@@ -281,6 +287,7 @@ class ProduceSessions:
                 "reward_language_layout": context.get_node_data("ProduceRewardReceive"),
                 "bindings": bindings,
                 "resumed_verified_idol": resumed_idol,
+                "observed_idol_card": selected_idol,
                 "entry": entry,
                 "task_started_at": (self.task_origins.get(key) or {}).get("task_started_at"),
                 "version_files": version_hashes,
@@ -309,6 +316,10 @@ class ProduceSessions:
             "start_observed": fresh_start,
             "settlement_observed": False,
         }
+        capture.audition_index = state.get("audition_index")
+        capture.audition_number = state.get("audition_number")
+        state["observed_idol_card"] = selected_idol
+        capture.observed_max_stamina = state.get("observed_max_stamina")
         policy = capture.selection
         saved = state.get("reward_selection", {})
         if policy and saved.get("catalog") == policy.catalog.hashes:
@@ -351,6 +362,13 @@ class ProduceSessions:
         logger.info(f"培育记录－{'继续本局' if previous else '开始本局'}；回放目录：{directory_name}")
         logger.debug(f"培育会话完整 ID: {session_id}; started_at={state['started_at']}")
         return session
+
+    def observe_max_stamina(self, session, health):
+        maximum = (health or {}).get("max")
+        if type(maximum) is int and maximum > 0 and maximum != session["state"].get("observed_max_stamina"):
+            session["capture"].observed_max_stamina = maximum
+            session["state"]["observed_max_stamina"] = maximum
+            self.persist(session)
 
     def persist(self, session):
         policy = session["capture"].selection

@@ -23,6 +23,64 @@ ANOMALY_FIELDS = (
 STANCE_NAMES = {"strength": "强气", "preservation": "温存", "fullPower": "全力", "none": "通常"}
 
 
+def exam_turn_ring(rgb, remaining, attribute):
+    """从十二点顺时针读取试镜回合环；最后一个彩色扇区对应当前回合。"""
+    if not isinstance(remaining, int) or remaining < 1 or attribute not in ("Vo", "Da", "Vi"):
+        return None
+    angles = np.radians(np.arange(360))
+    x = np.rint(62 + 40 * np.sin(angles)).astype(int)
+    y = np.rint(90 - 40 * np.cos(angles)).astype(int)
+    red, green, blue = rgb[y, x, :3].astype(int).T
+    colors = np.zeros(360, dtype=int)
+    colors[(red > green + 90) & (red > blue + 50) & (blue > green + 30)] = 1
+    colors[(blue > red + 100) & (blue > green + 55)] = 2
+    colors[(red > blue + 100) & (green > blue + 60) & (red > green + 30)] = 3
+    matches = []
+    for total in range(remaining, 31):
+        # 避开扇区交界与白色指针，校验每个扇区中央以及所有分隔线。
+        width = 360 / total
+        starts = np.arange(total) * width
+        samples = colors[np.rint(starts[:, None] + width * np.array([.25, .4, .5, .6, .75])).astype(int) % 360]
+        sectors = np.array([np.bincount(row, minlength=4).argmax() for row in samples])
+        if np.any((samples == sectors[:, None]).sum(axis=1) < 3):
+            continue
+        if not all(sectors[:remaining]) or any(sectors[remaining:]):
+            continue
+        sequence = sectors[:remaining][::-1].tolist()
+        if sequence[0] == {"Vo": 1, "Da": 2, "Vi": 3}[attribute]:
+            # 对照完整色环，忽略白色指针遮住的一小段；末回合也必须能区分相邻网格。
+            angles_deg = np.arange(360)
+            sector_at = np.floor(angles_deg / width).astype(int).clip(0, total - 1)
+            predicted = sectors[sector_at].copy()
+            distance = np.minimum(angles_deg % width, width - angles_deg % width)
+            predicted[distance < 4] = 0
+            mismatch = int(np.count_nonzero(predicted != colors))
+            matches.append((mismatch, total, sequence))
+    matches.sort()
+    if not matches or matches[0][0] > 30 or (len(matches) > 1 and matches[1][0] - matches[0][0] < 2):
+        return None
+    _, total, sequence = matches[0]
+    return {"turn": total - remaining + 1, "limit": total, "remaining_types": sequence}
+
+
+def extra_turn_badge(array, ocr):
+    """从回合环右下方的白底蓝字读 +N，区分徽标消失和读数失败。"""
+    roi = [98, 119, 62, 39]
+    patch = array[121:153, 101:148].astype(int)
+    blue, green, red = patch.transpose(2, 0, 1)
+    ink = (blue > 195) & (green > red + 45) & (blue > green + 28)
+    white = patch.min(axis=2) > 235
+    if ink.sum() < 8 and white.sum() < 200:
+        return 0
+    if ink.sum() < 25 or white.sum() < 500:
+        return None
+    for token in ocr(array, roi):
+        text = unicodedata.normalize("NFKC", token["text"]).strip()
+        if token["confidence"] >= .75 and re.fullmatch(r"\+[1-9]\d?", text):
+            return int(text[1:])
+    return None
+
+
 def normalized_image(image):
     image = bgr_image(image)
     height, width = image.shape[:2]
@@ -97,6 +155,17 @@ def number_views(views):
     reason = "conflicting_number_views" if values else "missing_or_ambiguous_number"
     reading = unknown_field(reason, views[0]["roi"], [item for view in views for item in view["raw_ocr"]])
     return {**reading, "value_views": views}
+
+
+def enlarged_number(array, roi, read_ocr, *, maximum):
+    """小号描边数字识别不稳定时放大原裁片，保持置信度门槛和原图坐标。"""
+    x, y, width, height = roi
+    tile = resize_image(array[y:y + height, x:x + width], width * 3, height * 3)
+    tokens = []
+    for token in read_ocr(tile, [0, 0, width * 3, height * 3]):
+        bx, by, bw, bh = token["box"]
+        tokens.append({**token, "box": [x + round(bx / 3), y + round(by / 3), round(bw / 3), round(bh / 3)]})
+    return number_field(tokens, roi, maximum=maximum)
 
 
 def overlap_ratio(left, right):
@@ -443,15 +512,26 @@ class BattleStateReader:
         if entry["key"] == "none" and upcoming is None:
             # 单独的灰色通常姿态图标可能与变暗的普通 Buff 相似。
             # 先核验非凡流派独立的姿态预告，再确认该布局。
-            result["stance"] = {**unknown_field("neutral_icon_without_anomaly_context"), "icon_evidence": result["stance"]["icon_evidence"]}
-            result["hud_present"] = False
-            return result
+            preview_roi = [100, 145, 140, 50]
+            countdown = self._reading(array, [0, 0, 0, 0], {"roi_offset": preview_roi, "format": "turns_after"}, errors)
+            neutral_charge = self._numeric_views(array, box, entry["charge_reading"], errors)
+            if countdown["value"] is None and neutral_charge["value"] is None:
+                result["stance"] = {**unknown_field("neutral_icon_without_anomaly_context"), "icon_evidence": result["stance"]["icon_evidence"]}
+                result["hud_present"] = False
+                return result
+            if countdown["value"] is not None:
+                result["transition_after_turns"] = countdown
         held_views = [held_card_fields(self._ocr(array, roi, errors), roi) for roi in ([503, 1140, 124, 35], [514, 1146, 112, 29])]
         result["held_cards_count"] = number_views([view[0] for view in held_views])
         result["held_cards_capacity"] = number_views([view[1] for view in held_views])
         if entry.get("reading"):
             stage = self._numeric_views(array, box, entry["reading"], errors)
             result["stance_stage"] = stage if stage["value"] in (1, 2) else {**stage, "value": None, "status": "unknown"}
+        elif entry["key"] == "none":
+            result["stance_stage"] = {"value": 0, "status": "observed", "source": "neutral_icon_and_anomaly_context"}
+        elif entry["key"] == "fullPower":
+            # 全力没有段阶数字，模型统一使用第一阶段。
+            result["stance_stage"] = {"value": 1, "status": "observed", "source": "full_power_icon"}
         result["full_power_charge"] = self._numeric_views(array, box, entry["charge_reading"], errors)
         if upcoming:
             result["transition_after_turns"] = self._numeric_views(array, upcoming["box"], upcoming["definition"]["reading"], errors)
@@ -480,13 +560,19 @@ class BattleStateReader:
             fields["turns_remaining"] = number_views(
                 [number_field(self._ocr(array, roi, errors), roi, maximum=99) for roi in ([14, 64, 88, 64], [32, 69, 60, 46])]
             )
+            if fields["turns_remaining"]["value"] is None and fields["turns_remaining"].get("reason") != "conflicting_number_views":
+                fields["turns_remaining"] = enlarged_number(
+                    array, [32, 69, 60, 46], lambda image, roi: self._ocr(image, roi, errors), maximum=99)
             for key, roi, maximum in [
                 ("stamina", [563, 207, 86, 40], 999),
             ]:
                 fields[key] = number_field(self._ocr(array, roi, errors), roi, maximum=maximum)
             fields["genki"] = number_views(
-                [number_field(self._ocr(array, roi, errors), roi, maximum=99999) for roi in ([643, 170, 72, 43], [648, 172, 67, 40])]
+                [number_field(self._ocr(array, roi, errors), roi, maximum=99999) for roi in ([606, 170, 109, 43], [591, 169, 126, 45])]
             )
+            if fields["genki"]["value"] is None and fields["genki"].get("reason") != "conflicting_number_views":
+                fields["genki"] = enlarged_number(
+                    array, [591, 169, 126, 45], lambda image, roi: self._ocr(image, roi, errors), maximum=99999)
             roi = [106, 44, 115, 81]
             raw = self._ocr(array, roi, errors)
             fields["attribute_multiplier_percent"] = number_field(raw, roi, maximum=99999, percent=True)
@@ -505,7 +591,7 @@ class BattleStateReader:
                 fields["attribute"] = {"value": value, "status": "observed", "roi": roi, "raw_ocr": raw, "confidence": confidence}
             present = sum(fields[key]["value"] is not None for key in ("turns_remaining", "stamina", "genki", "attribute_multiplier_percent")) >= 3
         if not present and layout_hint is None:
-            # 初/NIA 的普通课程共用课程 HUD；考试与试镜仍走原有排名布局。
+            # 初的课程采用独立 HUD；NIA 没有课程。
             header = self._ocr(array, [15, 25, 170, 43], errors)
             lesson = any(item["confidence"] >= 0.8 and re.search(r"残りターン数|剩余回合|剩餘回合", item["text"]) for item in header)
         if lesson:
@@ -539,12 +625,28 @@ class BattleStateReader:
         if not present:
             state["fields"] = {key: unknown_field("battle_hud_not_confirmed", field["roi"], field["raw_ocr"]) for key, field in fields.items()}
             return state
-        score_roi = player_score_roi(rgb) if self.layout == "exam" else None
-        if score_roi:
-            state["fields"]["score"] = number_field(self._ocr(array, score_roi, errors), score_roi, maximum=999999999)
-            state["score_locator"] = "unique_wide_white_player_rank_frame"
+        if self.layout == "exam":
+            state["turn_ring"] = exam_turn_ring(rgb, fields["turns_remaining"]["value"], fields["attribute"]["value"])
+        if self.layout == "exam":
+            score_roi = player_score_roi(rgb)
+            if score_roi:
+                state["fields"]["score"] = number_field(self._ocr(array, score_roi, errors), score_roi, maximum=999999999)
+                if state["fields"]["score"]["value"] is None:
+                    state["fields"]["score"] = enlarged_number(
+                        array, score_roi, lambda image, roi: self._ocr(image, roi, errors), maximum=999999999)
+                state["score_locator"] = "unique_wide_white_player_rank_frame"
+            else:
+                state["fields"]["score"] = unknown_field("unsupported_or_ambiguous_score_layout")
         else:
-            state["fields"]["score"] = unknown_field("unsupported_or_ambiguous_score_layout")
+            # 课程仅使用中央目标进度，右上角总属性和追い込み奖励不参与出牌状态。
+            state["fields"]["score"] = unknown_field("lesson_score_requires_goal_target")
+            state["score_locator"] = "lesson_goal_progress"
+            labels = self._ocr(array, [265, 88, 175, 38], errors)
+            phase = next((name for name in ("CLEAR", "PERFECT") if any(name in t["text"] and t["confidence"] >= .8 for t in labels)), None)
+            if phase:
+                remaining = enlarged_number(array, [295, 120, 135, 62], lambda image, roi: self._ocr(image, roi, errors), maximum=99999)
+                if remaining["value"] is not None:
+                    state["lesson_goal"] = {"phase": phase, "remaining": remaining["value"], "evidence": remaining}
         state["buffs"], state["unknown_buffs"] = self._buffs(array, rgb, errors)
         state["anomaly"] = self._anomaly(array, errors, state["buffs"])
         state["stance"] = state["anomaly"]["stance"]["value"]

@@ -16,7 +16,7 @@ from importlib.metadata import version
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from produce.icons import BattleDrinkReader
+from produce.icons import BattleDrinkReader, support_upgrade_marker
 from produce.state import (
     STANCE_NAMES,
     STATE_FIELDS,
@@ -26,6 +26,7 @@ from produce.state import (
     scale_box,
     lesson_turns,
     number_field,
+    enlarged_number,
     normalized_image,
 )
 from utils.image_io import read_image
@@ -448,6 +449,7 @@ class OfflineVision:
     def read_drinks(self, result, array, source_size):
         """未能观察时返回未知，瓶位读取失败不影响同帧的手牌与状态。"""
         result["drinks"] = None
+        result.pop("empty_drink_slots", None)
         result.pop("drinks_error", None)
         if self.drink_reader is None:
             return
@@ -465,6 +467,8 @@ class OfflineVision:
         roi = turns["roi"]
         tokens = self._read_title(array, roi)
         current = lesson_turns(tokens, roi) if state["layout"] == "lesson" else number_field(tokens, roi, maximum=99)
+        if state["layout"] == "exam" and current["value"] is None:
+            current = enlarged_number(array, [32, 69, 60, 46], self._read_title, maximum=99)
         if current["value"] != turns["value"]:
             return False
         if target is None:
@@ -546,6 +550,7 @@ class OfflineVision:
                 {
                     **candidate,
                     "title_roi": chosen["roi"],
+                    "support_upgrade": support_upgrade_marker(array, (x, y, width, height)),
                     "ocr_results": chosen["ocr_results"],
                     "identity": identity,
                     "overlap_pixels": right - visible_right if overlap else 0,
@@ -647,7 +652,7 @@ def analyze_stream(directory, resource, database, aliases=None, *, context=None,
             return result
 
         if on_battle_observer:
-            on_battle_observer(observe, vision.verify_battle_target)
+            on_battle_observer(observe, vision.verify_battle_target, vision._read_title)
         if reward_reader.icons:
             reward_reader.icons.recognize = vision.recognize
         vision.state_reader = BattleStateReader(state_templates, vision._read_title, vision.match_buff_templates, resource / "image")

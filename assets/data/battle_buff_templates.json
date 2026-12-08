@@ -1376,13 +1376,13 @@
       "key": "none",
       "name": "通常",
       "template": "produce/buffs/stance_neutral.png",
-      "threshold": 0.985,
+      "threshold": 0.93,
       "method": 10001,
       "roi": [
         0,
-        232,
+        210,
         84,
-        68
+        90
       ],
       "green_mask": true,
       "source": {
