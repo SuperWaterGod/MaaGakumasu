@@ -1,5 +1,6 @@
 """安装和校验可选 CPU 推理组件，独立解释器持有推理会话。"""
 
+import re
 import sys
 import json
 import math
@@ -10,13 +11,21 @@ import threading
 import subprocess
 from pathlib import Path
 
-POLICY_REV = "1fc50378753bd35fb239bebb77cb315c019915ff"
-MASTER_REV = "928da0de728506cac1e90deeffd4e0f9aa56fa27"
-RELEASE = f"{POLICY_REV}-{MASTER_REV}-ort1.32.0-v1"
+VERSION = json.loads(Path(__file__).with_name("onnx_version.json").read_bytes())
+POLICY_REV = VERSION["policy_revision"]
+POLICY_MODEL = VERSION["model_file"]
+MASTER_REV = VERSION["master_revision"]
+RUNTIME_VERSION = VERSION["onnxruntime_version"]
+RELEASE_BASE = f"{POLICY_REV}-{MASTER_REV}-ort{RUNTIME_VERSION}"
+RELEASE = f"{RELEASE_BASE}-v{VERSION['bundle_version']}"
+COMPATIBLE_RUNTIME = {f"{RELEASE_BASE}-v{version}" for version in VERSION["compatible_bundle_versions"]}
 MODEL = Path("resource/base/model/gkms_uinet.onnx")
 POLICY_DATA = Path("data/gkmsuinet-policy")
-MANIFEST_SHA256 = "b574410f7af3d3380b92ce28732aa09f81f8e19ccea1a6b8c69a3054101dc1bf"
 INSTALL_HINT = "请前往「一键培育 → 培育资源管理」，勾选「安装／更新 ONNX 推理（CPU）」并运行。"
+LIVE_POLICY_UNAVAILABLE = (
+    "GKMSUINet 实机出牌暂不可用：自有状态执行器已移除，等待 GakumasCLI 接入。"
+    "请将「出牌策略」改为「游戏推荐」或「流派策略」后重试"
+)
 FLAGS = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 _worker = None
 
@@ -26,17 +35,19 @@ def policy_assets(root):
     from .resources import file_hash
 
     manifest = root / POLICY_DATA / "files.json"
-    if not manifest.is_file() or file_hash(manifest) != MANIFEST_SHA256:
+    if not manifest.is_file() or file_hash(manifest) != VERSION["manifest_sha256"]:
         raise ValueError("GKMSUINet 资源清单缺失或版本不符")
     for name, expected in json.loads(manifest.read_bytes()).items():
-        path = root / MODEL if name == "model/gkms_uinet.onnx" else root / POLICY_DATA / name
+        path = root / MODEL if name == POLICY_MODEL else root / POLICY_DATA / name
         if not path.is_file() or file_hash(path) != expected:
             raise ValueError(f"GKMSUINet 资源缺失或损坏：{path}")
         yield name, path
 
 
-def report_failure(context, exc, log):
-    message = f"培育失败：{exc}。{INSTALL_HINT}"
+def report_failure(context, exc, log, *, install_hint=True):
+    message = f"培育失败：{exc}。"
+    if install_hint:
+        message += INSTALL_HINT
     log(message)
     context.run_action("ProduceResourceWarning", pipeline_override={"ProduceResourceWarning": {"focus": {
         "Node.ActionNode.Succeeded": {"content": message, "display": ["modal"]},
@@ -60,7 +71,10 @@ def active_bundle(root, *, require_current=False):
     if require_current and manifest["release"] != RELEASE:
         raise ValueError("有新版 ONNX 组件")
     for name, expected in manifest["files"].items():
-        path = bundle / name
+        relative = Path(name)
+        if relative.is_absolute() or relative.drive or ".." in relative.parts:
+            raise ValueError(f"ONNX 组件清单路径无效：{name}")
+        path = bundle / relative
         if not path.is_file() or file_hash(path) != expected:
             raise ValueError(f"ONNX 组件缺失或损坏：{name}")
     return bundle
@@ -111,9 +125,57 @@ def start_worker(bundle):
 
 
 def prepare(root, *, require_current=False):
-    global _worker
+    global _worker, _criteria, _master_directory
     close_worker()
-    _worker = start_worker(active_bundle(root, require_current=require_current))
+    bundle = active_bundle(root, require_current=require_current)
+    adapter = bundle
+    required = ("exam_criteria.json", "card_growth_triggers.json", "exam_rules.json")
+    installed = json.loads((bundle / "manifest.json").read_bytes())
+    if installed.get("release") not in COMPATIBLE_RUNTIME:
+        raise ValueError("ONNX 模型版本与客户端不兼容，请更新推理组件")
+    if not all(name in installed["files"] and (adapter / name).is_file() for name in required):
+        # 旧版已安装同一版模型和 master 时，沿用推理库并验证新版客户端随包生成的识别数据。
+        release = installed.get("release")
+        if release not in COMPATIBLE_RUNTIME - {RELEASE}:
+            raise ValueError("当前 ONNX 组件缺少试镜观测数据，请更新")
+        source = root.parent.parent
+        shipped = dict(policy_assets(source))
+        if not all(name in shipped for name in required):
+            raise ValueError("当前 ONNX 组件缺少试镜观测数据，请更新")
+        adapter = source / POLICY_DATA
+    criteria = json.loads((adapter / "exam_criteria.json").read_bytes())
+    _worker = start_worker(bundle)
+    _master_directory = adapter / "master"
+    _criteria = criteria
+
+
+_criteria = {}
+_master_directory = None
+
+
+def master_directory():
+    if _master_directory is None:
+        raise RuntimeError("ONNX master 未就绪")
+    return _master_directory
+
+
+NATIVE_EXAMS = {("初", "REGULAR"): "001", ("初", "PRO"): "002", ("初", "MASTER"): "003",
+                ("NIA", "PRO"): "004", ("NIA", "MASTER"): "005"}
+
+
+def exam_gimmick_prefix(idol, scenario, difficulty, index, number):
+    native = NATIVE_EXAMS.get((scenario, difficulty))
+    effect = (idol.get("examEffectType") or "").removeprefix("ProduceExamEffectType_")
+    if not native or index not in (1, 2, 3) or not number or not effect:
+        return None
+    name = re.sub(r"(?<!^)(?=[A-Z])", "_", effect).lower()
+    return f"enchant-p_exam_gimmick-produce_{native}-{index}-{number}-{name}_"
+
+
+def exam_criteria(idol, scenario, difficulty, index, number):
+    native_id = NATIVE_EXAMS.get((scenario, difficulty))
+    stage = {1: "Mid1", 2: "Mid2", 3: "Final"}.get(index)
+    return _criteria.get(f"{idol.get('produceStepAuditionDifficultyId')}/produce-{native_id}/ProduceStepType_Audition{stage}/{number}")
 
 
 def decide(obs):
@@ -162,9 +224,25 @@ def install(root, check_stop, log):
             target = bundle / name
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(path, target)
-        log("安装 CPU 推理库及依赖")
-        run_install_step([sys.executable, "-m", "pip", "install", "--disable-pip-version-check", "--only-binary=:all:",
-                          "--target", str(packages), "onnxruntime==1.32.0"], check_stop)
+        previous_files = []
+        try:
+            previous = active_bundle(root)
+            manifest = json.loads((previous / "manifest.json").read_bytes())
+            if manifest["release"] in COMPATIBLE_RUNTIME:
+                previous_files = [Path(name) for name in manifest["files"] if name.startswith("packages/")]
+        except (OSError, ValueError, KeyError, TypeError):
+            pass
+        if previous_files:
+            log("复用已校验的 CPU 推理库及依赖")
+            for relative in previous_files:
+                check_stop()
+                dest = bundle / relative
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(previous / relative, dest)
+        else:
+            log("安装 CPU 推理库及依赖")
+            run_install_step([sys.executable, "-m", "pip", "install", "--disable-pip-version-check", "--only-binary=:all:",
+                              "--target", str(packages), f"onnxruntime=={RUNTIME_VERSION}"], check_stop)
         process = start_worker(bundle)
         process.stdin.close()
         process.wait()
@@ -179,19 +257,77 @@ def install(root, check_stop, log):
     log("ONNX 推理（CPU）安装完成，离线推理自检通过")
 
 
+def model_idol_archetypes(bundle):
+    """同一计划及考试效果须在上游已有偶像中唯一对应，才补入新偶像卡。"""
+    arch = json.loads((bundle / "gkms_uinet/data/arch.json").read_bytes())
+    catalog = bundle.parent.parent / "idols_cards.json"
+    if not catalog.is_file():
+        return arch
+    idols = json.loads(catalog.read_bytes())
+    rows = [row for rarity in ("SSR", "SR", "R") for row in idols.get(rarity, ())]
+    groups = {}
+    for row in rows:
+        key = row.get("planType"), row.get("examEffectType")
+        existing = arch.get(row.get("idolCardId"))
+        if all(key) and existing:
+            groups.setdefault(key, set()).add(existing)
+    for row in rows:
+        matches = groups.get((row.get("planType"), row.get("examEffectType")))
+        if row.get("idolCardId") and matches and len(matches) == 1:
+            arch.setdefault(row["idolCardId"], next(iter(matches)))
+    return arch
+
+
+def validate_prediction(obs, result):
+    """动作和概率逐项对应本次候选，拒绝异常输出进入点击流程。"""
+    probabilities = result.get("probs")
+    if (result.get("action") not in obs["legal"] or not isinstance(probabilities, list)
+            or len(probabilities) != len(obs["legal"]) or not probabilities
+            or any(type(p) not in (int, float) or not math.isfinite(p) or p < 0 for p in probabilities)
+            or not math.isclose(sum(probabilities), 1, abs_tol=1e-5)):
+        raise ValueError("ONNX 返回无效动作或概率分布")
+    quantiles = result.get("score_quantiles")
+    if (not isinstance(quantiles, dict) or set(quantiles) != {"10%", "25%", "50%", "75%", "90%"}
+            or any(type(v) not in (int, float) or not math.isfinite(v) or v < 0 for v in quantiles.values())):
+        raise ValueError("ONNX 返回无效得分分位数")
+
+
+def check_golden(policy, bundle):
+    """安装和启动均使用上游固定样例核对模型、编码器及 master 的组合。"""
+    cases = [case for case in json.loads((bundle / "examples/golden.json").read_bytes()) if case["model"] == POLICY_MODEL]
+    if len(cases) != 4:
+        raise ValueError("ONNX 自检样例不完整")
+    for case in cases:
+        obs = json.loads((bundle / case["obs"]).read_bytes())
+        result = policy.decide(obs)
+        validate_prediction(obs, result)
+        if (result["action"] != case["action"] or len(case["probs"]) != len(result["probs"])
+                or any(abs(p - q) > 1e-3 for p, q in zip(result["probs"], case["probs"]))
+                or any(abs(result["score_quantiles"][k] - v) > .01 * max(v, 1) for k, v in case["score_quantiles"].items())):
+            raise ValueError(f"ONNX 固定样例校验失败：{case['obs']}")
+
+
 def worker_main(bundle):
     sys.path[:0] = [str(bundle), str(bundle / "packages")]
     from gkms_uinet import Policy
 
-    policy = Policy(bundle / "model/gkms_uinet.onnx", bundle / "master", threads=2)
+    capabilities = json.loads((bundle / "gkms_uinet/data/capabilities.json").read_bytes())
+    if capabilities["protocol"] != "uiobs.v2" or capabilities["master"]["commit"] != MASTER_REV:
+        raise ValueError("ONNX 能力清单与客户端不一致")
+    supported = capabilities["models"][POLICY_MODEL]["exam.produce"]
+    policy = Policy(bundle / POLICY_MODEL, bundle / "master", threads=2)
+    policy.f._arch = model_idol_archetypes(bundle)
+    check_golden(policy, bundle)
 
     def predict(obs):
+        if obs["exam"]["produce"] not in supported:
+            raise ValueError(f"ONNX 模型不支持剧本：{obs['exam']['produce']}")
+        if policy.f.arch(obs["exam"]["idol"]) not in policy.f.v.ix["arch"]:
+            raise ValueError(f"模型没有实际偶像卡的流派映射：{obs['exam']['idol']}")
         result = policy.decide(obs)
-        if result["action"] not in obs["legal"] or not all(map(math.isfinite, result["probs"])):
-            raise ValueError("ONNX 返回无效动作或概率")
+        validate_prediction(obs, result)
         return result
 
-    predict(json.loads((bundle / "examples/obs.v2.json").read_bytes()))
     print("{}", flush=True)
     for line in sys.stdin:
         print(json.dumps(predict(json.loads(line))), flush=True)

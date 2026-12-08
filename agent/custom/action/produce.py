@@ -135,10 +135,7 @@ class ProduceResourcesReady(CustomAction):
         if produce_fast_mode(context):
             return not context.tasker.stopping
         if produce_onnx_enabled(context):
-            try:
-                onnx_runtime.prepare(data_directory(ROOT) / "gkmsuinet")
-            except Exception as exc:
-                return onnx_runtime.report_failure(context, exc, logger.error)
+            return onnx_runtime.report_failure(context, onnx_runtime.LIVE_POLICY_UNAVAILABLE, logger.error, install_hint=False)
         produce_resources_status.cache_clear()
         load_gallery.cache_clear()
         status, database_error = produce_resources_status(ROOT)
