@@ -205,6 +205,10 @@ def fetch_cards_data(old_data):
             "Vi": previous.get("Vi", card["produceVisual"]),
             "体力": previous.get("体力", card["produceStamina"]),
             "奖励加成": previous.get("奖励加成", card["produceVisualGrowthRatePermil"] / 10),
+            "idolCardId": card_id,
+            "planType": card["planType"],
+            "examEffectType": card["examEffectType"],
+            "produceStepAuditionDifficultyId": card["produceStepAuditionDifficultyId"],
             "登场日期": previous.get("登场日期") or (release.strftime("%Y/%m/%d") if release else ""),
         }
 

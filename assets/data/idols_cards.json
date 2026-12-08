@@ -13,7 +13,11 @@
       "Vi": 110,
       "体力": 37,
       "奖励加成": 13.0,
-      "登场日期": "2026/10/28"
+      "登场日期": "2026/10/28",
+      "idolCardId": "i_card-atbm-3-015",
+      "planType": "ProducePlanType_Plan3",
+      "examEffectType": "ProduceExamEffectType_ExamConcentration",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-i_card-atbm-3-015"
     },
     {
       "卡片名称": "雨夜燕(クライアイ)",
@@ -27,7 +31,11 @@
       "Vi": 110,
       "体力": 37,
       "奖励加成": 13.0,
-      "登场日期": "2026/07/31"
+      "登场日期": "2026/07/31",
+      "idolCardId": "i_card-atbm-3-018",
+      "planType": "ProducePlanType_Plan3",
+      "examEffectType": "ProduceExamEffectType_ExamFullPower",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-i_card-atbm-3-018"
     },
     {
       "卡片名称": "雨夜燕(Campus mode!!)",
@@ -41,7 +49,11 @@
       "Vi": 110,
       "体力": 37,
       "奖励加成": 13.0,
-      "登场日期": "2025/12/26"
+      "登场日期": "2025/12/26",
+      "idolCardId": "i_card-atbm-3-012",
+      "planType": "ProducePlanType_Plan1",
+      "examEffectType": "ProduceExamEffectType_ExamParameterBuff",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-i_card-atbm-3-012"
     },
     {
       "卡片名称": "雨夜燕(理論武装して)",
@@ -55,7 +67,11 @@
       "Vi": 110,
       "体力": 37,
       "奖励加成": 13.0,
-      "登场日期": "2025/11/16"
+      "登场日期": "2025/11/16",
+      "idolCardId": "i_card-atbm-3-000",
+      "planType": "ProducePlanType_Plan2",
+      "examEffectType": "ProduceExamEffectType_ExamCardPlayAggressive",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-i_card-atbm-3-000"
     },
     {
       "卡片名称": "藤田ことね(GO MY WAY!!)",
@@ -69,7 +85,11 @@
       "Vi": 120,
       "体力": 39,
       "奖励加成": 25.5,
-      "登场日期": "2026/06/26"
+      "登场日期": "2026/06/26",
+      "idolCardId": "i_card-fktn-3-019",
+      "planType": "ProducePlanType_Plan3",
+      "examEffectType": "ProduceExamEffectType_ExamFullPower",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-i_card-fktn-3-019"
     },
     {
       "卡片名称": "藤田ことね(がむしゃらに行こう！)",
@@ -83,7 +103,11 @@
       "Vi": 120,
       "体力": 39,
       "奖励加成": 25.5,
-      "登场日期": "2025/09/29"
+      "登场日期": "2025/09/29",
+      "idolCardId": "i_card-fktn-3-016",
+      "planType": "ProducePlanType_Plan1",
+      "examEffectType": "ProduceExamEffectType_ExamParameterBuff",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-i_card-fktn-3-016"
     },
     {
       "卡片名称": "藤田ことね(自己肯定感爆上げ↑↑しゅきしゅきソング)",
@@ -97,7 +121,11 @@
       "Vi": 120,
       "体力": 39,
       "奖励加成": 25.5,
-      "登场日期": "2025/08/12"
+      "登场日期": "2025/08/12",
+      "idolCardId": "i_card-fktn-3-013",
+      "planType": "ProducePlanType_Plan1",
+      "examEffectType": "ProduceExamEffectType_ExamLessonBuff",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-i_card-fktn-3-013"
     },
     {
       "卡片名称": "藤田ことね(雨上がりのアイリス)",
@@ -111,7 +139,11 @@
       "Vi": 120,
       "体力": 39,
       "奖励加成": 25.5,
-      "登场日期": "2025/05/01"
+      "登场日期": "2025/05/01",
+      "idolCardId": "i_card-fktn-3-011",
+      "planType": "ProducePlanType_Plan3",
+      "examEffectType": "ProduceExamEffectType_ExamConcentration",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-i_card-fktn-3-011"
     },
     {
       "卡片名称": "藤田ことね(Campus mode!!)",
@@ -125,7 +157,11 @@
       "Vi": 120,
       "体力": 39,
       "奖励加成": 25.5,
-      "登场日期": "2024/12/26"
+      "登场日期": "2024/12/26",
+      "idolCardId": "i_card-fktn-3-007",
+      "planType": "ProducePlanType_Plan2",
+      "examEffectType": "ProduceExamEffectType_ExamReview",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-i_card-fktn-3-007"
     },
     {
       "卡片名称": "藤田ことね(White Night! White Wish!)",
@@ -139,7 +175,11 @@
       "Vi": 120,
       "体力": 43,
       "奖励加成": 25.5,
-      "登场日期": "2024/11/28"
+      "登场日期": "2024/11/28",
+      "idolCardId": "i_card-fktn-3-006",
+      "planType": "ProducePlanType_Plan2",
+      "examEffectType": "ProduceExamEffectType_ExamCardPlayAggressive",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-i_card-fktn-3-006"
     },
     {
       "卡片名称": "藤田ことね(冠菊)",
@@ -153,7 +193,11 @@
       "Vi": 120,
       "体力": 39,
       "奖励加成": 25.5,
-      "登场日期": "2024/08/11"
+      "登场日期": "2024/08/11",
+      "idolCardId": "i_card-fktn-3-002",
+      "planType": "ProducePlanType_Plan2",
+      "examEffectType": "ProduceExamEffectType_ExamCardPlayAggressive",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-i_card-fktn-3-002"
     },
     {
       "卡片名称": "藤田ことね(Yellow Big Bang！)",
@@ -167,7 +211,11 @@
       "Vi": 120,
       "体力": 39,
       "奖励加成": 22.5,
-      "登场日期": "2024/06/10"
+      "登场日期": "2024/06/10",
+      "idolCardId": "i_card-fktn-3-001",
+      "planType": "ProducePlanType_Plan1",
+      "examEffectType": "ProduceExamEffectType_ExamParameterBuff",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-i_card-fktn-3-001"
     },
     {
       "卡片名称": "藤田ことね(世界一可愛い私)",
@@ -181,7 +229,11 @@
       "Vi": 120,
       "体力": 39,
       "奖励加成": 25.5,
-      "登场日期": "2024/05/16"
+      "登场日期": "2024/05/16",
+      "idolCardId": "i_card-fktn-3-000",
+      "planType": "ProducePlanType_Plan2",
+      "examEffectType": "ProduceExamEffectType_ExamReview",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-fktn"
     },
     {
       "卡片名称": "葛城リーリヤ(Agitato)",
@@ -195,7 +247,11 @@
       "Vi": 115,
       "体力": 39,
       "奖励加成": 21.0,
-      "登场日期": "2026/09/30"
+      "登场日期": "2026/09/30",
+      "idolCardId": "i_card-kllj-3-022",
+      "planType": "ProducePlanType_Plan1",
+      "examEffectType": "ProduceExamEffectType_ExamParameterBuff",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-i_card-kllj-3-022"
     },
     {
       "卡片名称": "葛城リーリヤ(ガラクタロード)",
@@ -209,7 +265,11 @@
       "Vi": 115,
       "体力": 39,
       "奖励加成": 21.0,
-      "登场日期": "2026/06/05"
+      "登场日期": "2026/06/05",
+      "idolCardId": "i_card-kllj-3-018",
+      "planType": "ProducePlanType_Plan2",
+      "examEffectType": "ProduceExamEffectType_ExamCardPlayAggressive",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-i_card-kllj-3-018"
     },
     {
       "卡片名称": "葛城リーリヤ(ときめきエモーション)",
@@ -223,7 +283,11 @@
       "Vi": 115,
       "体力": 39,
       "奖励加成": 21.0,
-      "登场日期": "2026/04/01"
+      "登场日期": "2026/04/01",
+      "idolCardId": "i_card-kllj-3-017",
+      "planType": "ProducePlanType_Plan1",
+      "examEffectType": "ProduceExamEffectType_ExamParameterBuff",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-i_card-kllj-3-017"
     },
     {
       "卡片名称": "葛城リーリヤ(Atmosphere)",
@@ -237,7 +301,11 @@
       "Vi": 115,
       "体力": 39,
       "奖励加成": 21.0,
-      "登场日期": "2025/12/08"
+      "登场日期": "2025/12/08",
+      "idolCardId": "i_card-kllj-3-015",
+      "planType": "ProducePlanType_Plan3",
+      "examEffectType": "ProduceExamEffectType_ExamFullPower",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-i_card-kllj-3-015"
     },
     {
       "卡片名称": "葛城リーリヤ(Howling over the World)",
@@ -251,7 +319,11 @@
       "Vi": 115,
       "体力": 39,
       "奖励加成": 21.0,
-      "登场日期": "2025/06/09"
+      "登场日期": "2025/06/09",
+      "idolCardId": "i_card-kllj-3-012",
+      "planType": "ProducePlanType_Plan2",
+      "examEffectType": "ProduceExamEffectType_ExamReview",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-i_card-kllj-3-012"
     },
     {
       "卡片名称": "葛城リーリヤ(桜フォトグラフ)",
@@ -265,7 +337,11 @@
       "Vi": 115,
       "体力": 39,
       "奖励加成": 21.0,
-      "登场日期": "2025/04/01"
+      "登场日期": "2025/04/01",
+      "idolCardId": "i_card-kllj-3-010",
+      "planType": "ProducePlanType_Plan3",
+      "examEffectType": "ProduceExamEffectType_ExamFullPower",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-i_card-kllj-3-010"
     },
     {
       "卡片名称": "葛城リーリヤ(極光)",
@@ -279,7 +355,11 @@
       "Vi": 115,
       "体力": 39,
       "奖励加成": 21.0,
-      "登场日期": "2025/03/21"
+      "登场日期": "2025/03/21",
+      "idolCardId": "i_card-kllj-3-008",
+      "planType": "ProducePlanType_Plan3",
+      "examEffectType": "ProduceExamEffectType_ExamConcentration",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-i_card-kllj-3-008"
     },
     {
       "卡片名称": "葛城リーリヤ(Campus mode!!)",
@@ -293,7 +373,11 @@
       "Vi": 115,
       "体力": 39,
       "奖励加成": 21.0,
-      "登场日期": "2025/01/16"
+      "登场日期": "2025/01/16",
+      "idolCardId": "i_card-kllj-3-006",
+      "planType": "ProducePlanType_Plan1",
+      "examEffectType": "ProduceExamEffectType_ExamLessonBuff",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-i_card-kllj-3-006"
     },
     {
       "卡片名称": "葛城リーリヤ(White Night! White Wish!)",
@@ -307,7 +391,11 @@
       "Vi": 120,
       "体力": 36,
       "奖励加成": 21.0,
-      "登场日期": "2024/12/09"
+      "登场日期": "2024/12/09",
+      "idolCardId": "i_card-kllj-3-005",
+      "planType": "ProducePlanType_Plan2",
+      "examEffectType": "ProduceExamEffectType_ExamCardPlayAggressive",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-i_card-kllj-3-005"
     },
     {
       "卡片名称": "葛城リーリヤ(冠菊)",
@@ -321,7 +409,11 @@
       "Vi": 115,
       "体力": 39,
       "奖励加成": 21.0,
-      "登场日期": "2024/08/01"
+      "登场日期": "2024/08/01",
+      "idolCardId": "i_card-kllj-3-001",
+      "planType": "ProducePlanType_Plan1",
+      "examEffectType": "ProduceExamEffectType_ExamParameterBuff",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-i_card-kllj-3-001"
     },
     {
       "卡片名称": "葛城リーリヤ(白線)",
@@ -335,7 +427,11 @@
       "Vi": 115,
       "体力": 39,
       "奖励加成": 21.0,
-      "登场日期": "2024/05/16"
+      "登场日期": "2024/05/16",
+      "idolCardId": "i_card-kllj-3-000",
+      "planType": "ProducePlanType_Plan2",
+      "examEffectType": "ProduceExamEffectType_ExamReview",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-kllj"
     },
     {
       "卡片名称": "花海咲季(Agitato)",
@@ -349,7 +445,11 @@
       "Vi": 135,
       "体力": 41,
       "奖励加成": 22.5,
-      "登场日期": "2026/10/09"
+      "登场日期": "2026/10/09",
+      "idolCardId": "i_card-hski-3-022",
+      "planType": "ProducePlanType_Plan2",
+      "examEffectType": "ProduceExamEffectType_ExamCardPlayAggressive",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-i_card-hski-3-022"
     },
     {
       "卡片名称": "花海咲季(ガラクタロード)",
@@ -363,7 +463,11 @@
       "Vi": 105,
       "体力": 40,
       "奖励加成": 22.5,
-      "登场日期": "2026/07/21"
+      "登场日期": "2026/07/21",
+      "idolCardId": "i_card-hski-3-018",
+      "planType": "ProducePlanType_Plan3",
+      "examEffectType": "ProduceExamEffectType_ExamConcentration",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-i_card-hski-3-018"
     },
     {
       "卡片名称": "花海咲季(GO MY WAY!!)",
@@ -377,7 +481,11 @@
       "Vi": 105,
       "体力": 38,
       "奖励加成": 22.5,
-      "登场日期": "2026/06/26"
+      "登场日期": "2026/06/26",
+      "idolCardId": "i_card-hski-3-019",
+      "planType": "ProducePlanType_Plan1",
+      "examEffectType": "ProduceExamEffectType_ExamParameterBuff",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-i_card-hski-3-019"
     },
     {
       "卡片名称": "花海咲季(Wildest Flower)",
@@ -391,7 +499,11 @@
       "Vi": 105,
       "体力": 38,
       "奖励加成": 22.5,
-      "登场日期": "2026/03/19"
+      "登场日期": "2026/03/19",
+      "idolCardId": "i_card-hski-3-017",
+      "planType": "ProducePlanType_Plan2",
+      "examEffectType": "ProduceExamEffectType_ExamReview",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-i_card-hski-3-017"
     },
     {
       "卡片名称": "花海咲季(がむしゃらに行こう！)",
@@ -405,7 +517,11 @@
       "Vi": 105,
       "体力": 38,
       "奖励加成": 22.5,
-      "登场日期": "2025/09/29"
+      "登场日期": "2025/09/29",
+      "idolCardId": "i_card-hski-3-015",
+      "planType": "ProducePlanType_Plan3",
+      "examEffectType": "ProduceExamEffectType_ExamConcentration",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-i_card-hski-3-015"
     },
     {
       "卡片名称": "花海咲季(雨上がりのアイリス)",
@@ -419,7 +535,11 @@
       "Vi": 105,
       "体力": 38,
       "奖励加成": 22.5,
-      "登场日期": "2025/05/01"
+      "登场日期": "2025/05/01",
+      "idolCardId": "i_card-hski-3-012",
+      "planType": "ProducePlanType_Plan2",
+      "examEffectType": "ProduceExamEffectType_ExamCardPlayAggressive",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-i_card-hski-3-012"
     },
     {
       "卡片名称": "花海咲季(桜フォトグラフ)",
@@ -433,7 +553,11 @@
       "Vi": 105,
       "体力": 38,
       "奖励加成": 22.5,
-      "登场日期": "2025/04/11"
+      "登场日期": "2025/04/11",
+      "idolCardId": "i_card-hski-3-011",
+      "planType": "ProducePlanType_Plan3",
+      "examEffectType": "ProduceExamEffectType_ExamFullPower",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-i_card-hski-3-011"
     },
     {
       "卡片名称": "花海咲季(Campus mode!!)",
@@ -447,7 +571,11 @@
       "Vi": 105,
       "体力": 38,
       "奖励加成": 22.5,
-      "登场日期": "2024/12/26"
+      "登场日期": "2024/12/26",
+      "idolCardId": "i_card-hski-3-008",
+      "planType": "ProducePlanType_Plan1",
+      "examEffectType": "ProduceExamEffectType_ExamParameterBuff",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-i_card-hski-3-008"
     },
     {
       "卡片名称": "花海咲季(古今東西ちょちょいのちょい)",
@@ -461,7 +589,11 @@
       "Vi": 105,
       "体力": 38,
       "奖励加成": 22.5,
-      "登场日期": "2024/10/28"
+      "登场日期": "2024/10/28",
+      "idolCardId": "i_card-hski-3-006",
+      "planType": "ProducePlanType_Plan1",
+      "examEffectType": "ProduceExamEffectType_ExamLessonBuff",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-i_card-hski-3-006"
     },
     {
       "卡片名称": "花海咲季(冠菊)",
@@ -475,7 +607,11 @@
       "Vi": 105,
       "体力": 38,
       "奖励加成": 22.5,
-      "登场日期": "2024/08/01"
+      "登场日期": "2024/08/01",
+      "idolCardId": "i_card-hski-3-002",
+      "planType": "ProducePlanType_Plan2",
+      "examEffectType": "ProduceExamEffectType_ExamReview",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-i_card-hski-3-002"
     },
     {
       "卡片名称": "花海咲季(Boom Boom Pow)",
@@ -489,7 +625,11 @@
       "Vi": 105,
       "体力": 38,
       "奖励加成": 22.5,
-      "登场日期": "2024/06/19"
+      "登场日期": "2024/06/19",
+      "idolCardId": "i_card-hski-3-001",
+      "planType": "ProducePlanType_Plan2",
+      "examEffectType": "ProduceExamEffectType_ExamReview",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-i_card-hski-3-001"
     },
     {
       "卡片名称": "花海咲季(Fighting My Way)",
@@ -503,7 +643,11 @@
       "Vi": 105,
       "体力": 38,
       "奖励加成": 22.5,
-      "登场日期": "2024/05/16"
+      "登场日期": "2024/05/16",
+      "idolCardId": "i_card-hski-3-000",
+      "planType": "ProducePlanType_Plan1",
+      "examEffectType": "ProduceExamEffectType_ExamParameterBuff",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-hski"
     },
     {
       "卡片名称": "花海佑芽(Agitato)",
@@ -517,7 +661,11 @@
       "Vi": 100,
       "体力": 38,
       "奖励加成": 15.0,
-      "登场日期": "2026/09/30"
+      "登场日期": "2026/09/30",
+      "idolCardId": "i_card-hume-3-022",
+      "planType": "ProducePlanType_Plan3",
+      "examEffectType": "ProduceExamEffectType_ExamFullPower",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-i_card-hume-3-022"
     },
     {
       "卡片名称": "花海佑芽(GO MY WAY!!)",
@@ -531,7 +679,11 @@
       "Vi": 100,
       "体力": 38,
       "奖励加成": 15.0,
-      "登场日期": "2026/07/08"
+      "登场日期": "2026/07/08",
+      "idolCardId": "i_card-hume-3-018",
+      "planType": "ProducePlanType_Plan2",
+      "examEffectType": "ProduceExamEffectType_ExamReview",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-i_card-hume-3-018"
     },
     {
       "卡片名称": "花海佑芽(真っ白いページと水彩の主人公)",
@@ -545,7 +697,11 @@
       "Vi": 100,
       "体力": 36,
       "奖励加成": 15.0,
-      "登场日期": "2026/04/10"
+      "登场日期": "2026/04/10",
+      "idolCardId": "i_card-hume-3-017",
+      "planType": "ProducePlanType_Plan2",
+      "examEffectType": "ProduceExamEffectType_ExamCardPlayAggressive",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-i_card-hume-3-017"
     },
     {
       "卡片名称": "花海佑芽(ENDLESS DANCE)",
@@ -559,7 +715,11 @@
       "Vi": 100,
       "体力": 36,
       "奖励加成": 15.0,
-      "登场日期": "2026/02/27"
+      "登场日期": "2026/02/27",
+      "idolCardId": "i_card-hume-3-016",
+      "planType": "ProducePlanType_Plan1",
+      "examEffectType": "ProduceExamEffectType_ExamLessonBuff",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-i_card-hume-3-016"
     },
     {
       "卡片名称": "花海佑芽(グースーピー)",
@@ -573,7 +733,11 @@
       "Vi": 100,
       "体力": 36,
       "奖励加成": 15.0,
-      "登场日期": "2025/11/28"
+      "登场日期": "2025/11/28",
+      "idolCardId": "i_card-hume-3-009",
+      "planType": "ProducePlanType_Plan3",
+      "examEffectType": "ProduceExamEffectType_ExamConcentration",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-i_card-hume-3-009"
     },
     {
       "卡片名称": "花海佑芽(Star-mine)",
@@ -587,7 +751,11 @@
       "Vi": 100,
       "体力": 36,
       "奖励加成": 15.0,
-      "登场日期": "2025/07/31"
+      "登场日期": "2025/07/31",
+      "idolCardId": "i_card-hume-3-012",
+      "planType": "ProducePlanType_Plan2",
+      "examEffectType": "ProduceExamEffectType_ExamReview",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-i_card-hume-3-012"
     },
     {
       "卡片名称": "花海佑芽(Campus mode!!)",
@@ -601,7 +769,11 @@
       "Vi": 100,
       "体力": 36,
       "奖励加成": 15.0,
-      "登场日期": "2025/01/09"
+      "登场日期": "2025/01/09",
+      "idolCardId": "i_card-hume-3-006",
+      "planType": "ProducePlanType_Plan3",
+      "examEffectType": "ProduceExamEffectType_ExamFullPower",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-i_card-hume-3-006"
     },
     {
       "卡片名称": "花海佑芽(White Night! White Wish!)",
@@ -615,7 +787,11 @@
       "Vi": 100,
       "体力": 36,
       "奖励加成": 15.0,
-      "登场日期": "2024/11/28"
+      "登场日期": "2024/11/28",
+      "idolCardId": "i_card-hume-3-005",
+      "planType": "ProducePlanType_Plan1",
+      "examEffectType": "ProduceExamEffectType_ExamParameterBuff",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-i_card-hume-3-005"
     },
     {
       "卡片名称": "花海佑芽(The Rolling Riceball)",
@@ -629,7 +805,11 @@
       "Vi": 100,
       "体力": 36,
       "奖励加成": 15.0,
-      "登场日期": "2024/06/01"
+      "登场日期": "2024/06/01",
+      "idolCardId": "i_card-hume-3-000",
+      "planType": "ProducePlanType_Plan2",
+      "examEffectType": "ProduceExamEffectType_ExamCardPlayAggressive",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-i_card-hume-3-000"
     },
     {
       "卡片名称": "紫雲清夏(標)",
@@ -643,7 +823,11 @@
       "Vi": 95,
       "体力": 38,
       "奖励加成": 27.0,
-      "登场日期": "2026/09/04"
+      "登场日期": "2026/09/04",
+      "idolCardId": "i_card-ssmk-3-018",
+      "planType": "ProducePlanType_Plan1",
+      "examEffectType": "ProduceExamEffectType_ExamLessonBuff",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-i_card-ssmk-3-018"
     },
     {
       "卡片名称": "紫雲清夏(ときめきエモーション)",
@@ -657,7 +841,11 @@
       "Vi": 90,
       "体力": 38,
       "奖励加成": 26.0,
-      "登场日期": "2026/04/01"
+      "登场日期": "2026/04/01",
+      "idolCardId": "i_card-ssmk-3-017",
+      "planType": "ProducePlanType_Plan3",
+      "examEffectType": "ProduceExamEffectType_ExamConcentration",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-i_card-ssmk-3-017"
     },
     {
       "卡片名称": "紫雲清夏(ミラクルナナウ(ﾟ∀ﾟ)！)",
@@ -671,7 +859,11 @@
       "Vi": 90,
       "体力": 38,
       "奖励加成": 26.0,
-      "登场日期": "2025/08/29"
+      "登场日期": "2025/08/29",
+      "idolCardId": "i_card-ssmk-3-014",
+      "planType": "ProducePlanType_Plan2",
+      "examEffectType": "ProduceExamEffectType_ExamReview",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-i_card-ssmk-3-014"
     },
     {
       "卡片名称": "紫雲清夏(Love & Joy)",
@@ -685,7 +877,11 @@
       "Vi": 90,
       "体力": 38,
       "奖励加成": 26.0,
-      "登场日期": "2025/06/19"
+      "登场日期": "2025/06/19",
+      "idolCardId": "i_card-ssmk-3-012",
+      "planType": "ProducePlanType_Plan1",
+      "examEffectType": "ProduceExamEffectType_ExamLessonBuff",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-i_card-ssmk-3-012"
     },
     {
       "卡片名称": "紫雲清夏(桜フォトグラフ)",
@@ -699,7 +895,11 @@
       "Vi": 90,
       "体力": 38,
       "奖励加成": 26.0,
-      "登场日期": "2025/04/01"
+      "登场日期": "2025/04/01",
+      "idolCardId": "i_card-ssmk-3-010",
+      "planType": "ProducePlanType_Plan1",
+      "examEffectType": "ProduceExamEffectType_ExamParameterBuff",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-i_card-ssmk-3-010"
     },
     {
       "卡片名称": "紫雲清夏(Campus mode!!)",
@@ -713,7 +913,11 @@
       "Vi": 90,
       "体力": 38,
       "奖励加成": 26.0,
-      "登场日期": "2025/01/16"
+      "登场日期": "2025/01/16",
+      "idolCardId": "i_card-ssmk-3-007",
+      "planType": "ProducePlanType_Plan2",
+      "examEffectType": "ProduceExamEffectType_ExamReview",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-i_card-ssmk-3-007"
     },
     {
       "卡片名称": "紫雲清夏(カクシタワタシ)",
@@ -727,7 +931,11 @@
       "Vi": 90,
       "体力": 38,
       "奖励加成": 26.0,
-      "登场日期": "2024/12/18"
+      "登场日期": "2024/12/18",
+      "idolCardId": "i_card-ssmk-3-002",
+      "planType": "ProducePlanType_Plan3",
+      "examEffectType": "ProduceExamEffectType_ExamFullPower",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-i_card-ssmk-3-002"
     },
     {
       "卡片名称": "紫雲清夏(キミとセミブルー)",
@@ -741,7 +949,11 @@
       "Vi": 90,
       "体力": 38,
       "奖励加成": 26.0,
-      "登场日期": "2024/07/01"
+      "登场日期": "2024/07/01",
+      "idolCardId": "i_card-ssmk-3-001",
+      "planType": "ProducePlanType_Plan2",
+      "examEffectType": "ProduceExamEffectType_ExamCardPlayAggressive",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-i_card-ssmk-3-001"
     },
     {
       "卡片名称": "紫雲清夏(Tame-Lie-One-Step)",
@@ -755,7 +967,11 @@
       "Vi": 90,
       "体力": 38,
       "奖励加成": 26.0,
-      "登场日期": "2024/05/16"
+      "登场日期": "2024/05/16",
+      "idolCardId": "i_card-ssmk-3-000",
+      "planType": "ProducePlanType_Plan1",
+      "examEffectType": "ProduceExamEffectType_ExamLessonBuff",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-ssmk"
     },
     {
       "卡片名称": "篠澤広(め)",
@@ -769,7 +985,11 @@
       "Vi": 95,
       "体力": 36,
       "奖励加成": 13.0,
-      "登场日期": "2026/09/20"
+      "登场日期": "2026/09/20",
+      "idolCardId": "i_card-shro-3-022",
+      "planType": "ProducePlanType_Plan3",
+      "examEffectType": "ProduceExamEffectType_ExamFullPower",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-i_card-shro-3-022"
     },
     {
       "卡片名称": "篠澤広(ガラクタロード)",
@@ -783,7 +1003,11 @@
       "Vi": 80,
       "体力": 36,
       "奖励加成": 10.0,
-      "登场日期": "2026/05/26"
+      "登场日期": "2026/05/26",
+      "idolCardId": "i_card-shro-3-018",
+      "planType": "ProducePlanType_Plan1",
+      "examEffectType": "ProduceExamEffectType_ExamLessonBuff",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-i_card-shro-3-018"
     },
     {
       "卡片名称": "篠澤広(みちなるひろがる)",
@@ -797,7 +1021,11 @@
       "Vi": 80,
       "体力": 36,
       "奖励加成": 10.0,
-      "登场日期": "2026/01/27"
+      "登场日期": "2026/01/27",
+      "idolCardId": "i_card-shro-3-016",
+      "planType": "ProducePlanType_Plan2",
+      "examEffectType": "ProduceExamEffectType_ExamReview",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-i_card-shro-3-016"
     },
     {
       "卡片名称": "篠澤広(ミラクルナナウ(ﾟ∀ﾟ)！)",
@@ -811,7 +1039,11 @@
       "Vi": 80,
       "体力": 36,
       "奖励加成": 10.0,
-      "登场日期": "2025/09/08"
+      "登场日期": "2025/09/08",
+      "idolCardId": "i_card-shro-3-014",
+      "planType": "ProducePlanType_Plan3",
+      "examEffectType": "ProduceExamEffectType_ExamFullPower",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-i_card-shro-3-014"
     },
     {
       "卡片名称": "篠澤広(サンフェーデッド)",
@@ -825,7 +1057,11 @@
       "Vi": 80,
       "体力": 36,
       "奖励加成": 10.0,
-      "登场日期": "2025/07/17"
+      "登场日期": "2025/07/17",
+      "idolCardId": "i_card-shro-3-012",
+      "planType": "ProducePlanType_Plan3",
+      "examEffectType": "ProduceExamEffectType_ExamConcentration",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-i_card-shro-3-012"
     },
     {
       "卡片名称": "篠澤広(ハッピーミルフィーユ)",
@@ -839,7 +1075,11 @@
       "Vi": 80,
       "体力": 36,
       "奖励加成": 10.0,
-      "登场日期": "2025/02/01"
+      "登场日期": "2025/02/01",
+      "idolCardId": "i_card-shro-3-008",
+      "planType": "ProducePlanType_Plan3",
+      "examEffectType": "ProduceExamEffectType_ExamFullPower",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-i_card-shro-3-008"
     },
     {
       "卡片名称": "篠澤広(Campus mode!!)",
@@ -853,7 +1093,11 @@
       "Vi": 80,
       "体力": 36,
       "奖励加成": 10.0,
-      "登场日期": "2025/01/09"
+      "登场日期": "2025/01/09",
+      "idolCardId": "i_card-shro-3-007",
+      "planType": "ProducePlanType_Plan2",
+      "examEffectType": "ProduceExamEffectType_ExamCardPlayAggressive",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-i_card-shro-3-007"
     },
     {
       "卡片名称": "篠澤広(仮装狂騒曲)",
@@ -867,7 +1111,11 @@
       "Vi": 80,
       "体力": 36,
       "奖励加成": 10.0,
-      "登场日期": "2024/10/08"
+      "登场日期": "2024/10/08",
+      "idolCardId": "i_card-shro-3-002",
+      "planType": "ProducePlanType_Plan1",
+      "examEffectType": "ProduceExamEffectType_ExamParameterBuff",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-i_card-shro-3-002"
     },
     {
       "卡片名称": "篠澤広(コントラスト)",
@@ -881,7 +1129,11 @@
       "Vi": 80,
       "体力": 36,
       "奖励加成": 10.0,
-      "登场日期": "2024/07/22"
+      "登场日期": "2024/07/22",
+      "idolCardId": "i_card-shro-3-001",
+      "planType": "ProducePlanType_Plan1",
+      "examEffectType": "ProduceExamEffectType_ExamLessonBuff",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-i_card-shro-3-001"
     },
     {
       "卡片名称": "篠澤広(光景)",
@@ -895,7 +1147,11 @@
       "Vi": 80,
       "体力": 36,
       "奖励加成": 10.0,
-      "登场日期": "2024/05/16"
+      "登场日期": "2024/05/16",
+      "idolCardId": "i_card-shro-3-000",
+      "planType": "ProducePlanType_Plan2",
+      "examEffectType": "ProduceExamEffectType_ExamCardPlayAggressive",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-shro"
     },
     {
       "卡片名称": "秦谷美鈴(ガラクタロード)",
@@ -909,7 +1165,11 @@
       "Vi": 140,
       "体力": 38,
       "奖励加成": 22.0,
-      "登场日期": "2026/11/06"
+      "登场日期": "2026/11/06",
+      "idolCardId": "i_card-hmsz-3-018",
+      "planType": "ProducePlanType_Plan2",
+      "examEffectType": "ProduceExamEffectType_ExamReview",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-i_card-hmsz-3-018"
     },
     {
       "卡片名称": "秦谷美鈴(「ねえ、言っちゃうよ。」)",
@@ -923,7 +1183,11 @@
       "Vi": 140,
       "体力": 38,
       "奖励加成": 22.0,
-      "登场日期": "2026/08/26"
+      "登场日期": "2026/08/26",
+      "idolCardId": "i_card-hmsz-3-020",
+      "planType": "ProducePlanType_Plan1",
+      "examEffectType": "ProduceExamEffectType_ExamLessonBuff",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-i_card-hmsz-3-020"
     },
     {
       "卡片名称": "秦谷美鈴(VEIL)",
@@ -937,7 +1201,11 @@
       "Vi": 125,
       "体力": 36,
       "奖励加成": 20.0,
-      "登场日期": "2026/04/29"
+      "登场日期": "2026/04/29",
+      "idolCardId": "i_card-hmsz-3-016",
+      "planType": "ProducePlanType_Plan3",
+      "examEffectType": "ProduceExamEffectType_ExamConcentration",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-i_card-hmsz-3-016"
     },
     {
       "卡片名称": "秦谷美鈴(ENDLESS DANCE)",
@@ -951,7 +1219,11 @@
       "Vi": 135,
       "体力": 30,
       "奖励加成": 20.0,
-      "登场日期": "2026/02/27"
+      "登场日期": "2026/02/27",
+      "idolCardId": "i_card-hmsz-3-015",
+      "planType": "ProducePlanType_Plan2",
+      "examEffectType": "ProduceExamEffectType_ExamReview",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-i_card-hmsz-3-015"
     },
     {
       "卡片名称": "秦谷美鈴(Superlative)",
@@ -965,7 +1237,11 @@
       "Vi": 135,
       "体力": 30,
       "奖励加成": 20.0,
-      "登场日期": "2026/01/05"
+      "登场日期": "2026/01/05",
+      "idolCardId": "i_card-hmsz-3-014",
+      "planType": "ProducePlanType_Plan2",
+      "examEffectType": "ProduceExamEffectType_ExamReview",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-i_card-hmsz-3-014"
     },
     {
       "卡片名称": "秦谷美鈴(Star-mine)",
@@ -979,7 +1255,11 @@
       "Vi": 135,
       "体力": 30,
       "奖励加成": 20.0,
-      "登场日期": "2025/07/31"
+      "登场日期": "2025/07/31",
+      "idolCardId": "i_card-hmsz-3-010",
+      "planType": "ProducePlanType_Plan1",
+      "examEffectType": "ProduceExamEffectType_ExamParameterBuff",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-i_card-hmsz-3-010"
     },
     {
       "卡片名称": "秦谷美鈴(Campus mode!!)",
@@ -993,7 +1273,11 @@
       "Vi": 135,
       "体力": 36,
       "奖励加成": 20.0,
-      "登场日期": "2025/06/30"
+      "登场日期": "2025/06/30",
+      "idolCardId": "i_card-hmsz-3-005",
+      "planType": "ProducePlanType_Plan2",
+      "examEffectType": "ProduceExamEffectType_ExamCardPlayAggressive",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-i_card-hmsz-3-005"
     },
     {
       "卡片名称": "秦谷美鈴(ツキノカメ)",
@@ -1007,7 +1291,11 @@
       "Vi": 125,
       "体力": 36,
       "奖励加成": 20.0,
-      "登场日期": "2025/05/16"
+      "登场日期": "2025/05/16",
+      "idolCardId": "i_card-hmsz-3-000",
+      "planType": "ProducePlanType_Plan3",
+      "examEffectType": "ProduceExamEffectType_ExamFullPower",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-i_card-hmsz-3-000"
     },
     {
       "卡片名称": "氷渡香名江(メタモルフォーゼ)",
@@ -1021,7 +1309,11 @@
       "Vi": 105,
       "体力": 36,
       "奖励加成": 25.0,
-      "登场日期": "2026/11/16"
+      "登场日期": "2026/11/16",
+      "idolCardId": "i_card-hkne-3-000",
+      "planType": "ProducePlanType_Plan1",
+      "examEffectType": "ProduceExamEffectType_ExamLessonBuff",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-i_card-hkne-3-000"
     },
     {
       "卡片名称": "有村麻央(標)",
@@ -1035,7 +1327,11 @@
       "Vi": 115,
       "体力": 39,
       "奖励加成": 29.0,
-      "登场日期": "2026/09/04"
+      "登场日期": "2026/09/04",
+      "idolCardId": "i_card-amao-3-018",
+      "planType": "ProducePlanType_Plan1",
+      "examEffectType": "ProduceExamEffectType_ExamParameterBuff",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-i_card-amao-3-018"
     },
     {
       "卡片名称": "有村麻央(SUGAR FLAVOR)",
@@ -1049,7 +1345,11 @@
       "Vi": 100,
       "体力": 39,
       "奖励加成": 28.0,
-      "登场日期": "2026/06/15"
+      "登场日期": "2026/06/15",
+      "idolCardId": "i_card-amao-3-017",
+      "planType": "ProducePlanType_Plan1",
+      "examEffectType": "ProduceExamEffectType_ExamParameterBuff",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-i_card-amao-3-017"
     },
     {
       "卡片名称": "有村麻央(見て)",
@@ -1063,7 +1363,11 @@
       "Vi": 100,
       "体力": 39,
       "奖励加成": 28.0,
-      "登场日期": "2025/10/31"
+      "登场日期": "2025/10/31",
+      "idolCardId": "i_card-amao-3-015",
+      "planType": "ProducePlanType_Plan1",
+      "examEffectType": "ProduceExamEffectType_ExamLessonBuff",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-i_card-amao-3-015"
     },
     {
       "卡片名称": "有村麻央(ミラクルナナウ(ﾟ∀ﾟ)！)",
@@ -1077,7 +1381,11 @@
       "Vi": 100,
       "体力": 39,
       "奖励加成": 28.0,
-      "登场日期": "2025/08/29"
+      "登场日期": "2025/08/29",
+      "idolCardId": "i_card-amao-3-013",
+      "planType": "ProducePlanType_Plan2",
+      "examEffectType": "ProduceExamEffectType_ExamCardPlayAggressive",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-i_card-amao-3-013"
     },
     {
       "卡片名称": "有村麻央(雪解けに)",
@@ -1091,7 +1399,11 @@
       "Vi": 100,
       "体力": 39,
       "奖励加成": 28.0,
-      "登场日期": "2025/03/10"
+      "登场日期": "2025/03/10",
+      "idolCardId": "i_card-amao-3-009",
+      "planType": "ProducePlanType_Plan3",
+      "examEffectType": "ProduceExamEffectType_ExamFullPower",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-i_card-amao-3-009"
     },
     {
       "卡片名称": "有村麻央(Campus mode!!)",
@@ -1105,7 +1417,11 @@
       "Vi": 100,
       "体力": 39,
       "奖励加成": 28.0,
-      "登场日期": "2025/01/02"
+      "登场日期": "2025/01/02",
+      "idolCardId": "i_card-amao-3-007",
+      "planType": "ProducePlanType_Plan3",
+      "examEffectType": "ProduceExamEffectType_ExamConcentration",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-i_card-amao-3-007"
     },
     {
       "卡片名称": "有村麻央(Feel Jewel Dream)",
@@ -1119,7 +1435,11 @@
       "Vi": 100,
       "体力": 39,
       "奖励加成": 28.0,
-      "登场日期": "2024/09/20"
+      "登场日期": "2024/09/20",
+      "idolCardId": "i_card-amao-3-002",
+      "planType": "ProducePlanType_Plan2",
+      "examEffectType": "ProduceExamEffectType_ExamReview",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-i_card-amao-3-002"
     },
     {
       "卡片名称": "有村麻央(キミとセミブルー)",
@@ -1133,7 +1453,11 @@
       "Vi": 100,
       "体力": 39,
       "奖励加成": 28.0,
-      "登场日期": "2024/07/01"
+      "登场日期": "2024/07/01",
+      "idolCardId": "i_card-amao-3-001",
+      "planType": "ProducePlanType_Plan1",
+      "examEffectType": "ProduceExamEffectType_ExamLessonBuff",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-i_card-amao-3-001"
     },
     {
       "卡片名称": "有村麻央(Fluorite)",
@@ -1147,7 +1471,11 @@
       "Vi": 100,
       "体力": 39,
       "奖励加成": 28.0,
-      "登场日期": "2024/05/16"
+      "登场日期": "2024/05/16",
+      "idolCardId": "i_card-amao-3-000",
+      "planType": "ProducePlanType_Plan1",
+      "examEffectType": "ProduceExamEffectType_ExamParameterBuff",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-amao"
     },
     {
       "卡片名称": "月村手毬(「ねえ、言っちゃうよ。」)",
@@ -1161,7 +1489,11 @@
       "Vi": 80,
       "体力": 40,
       "奖励加成": 11.5,
-      "登场日期": "2026/08/17"
+      "登场日期": "2026/08/17",
+      "idolCardId": "i_card-ttmr-3-021",
+      "planType": "ProducePlanType_Plan3",
+      "examEffectType": "ProduceExamEffectType_ExamConcentration",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-i_card-ttmr-3-021"
     },
     {
       "卡片名称": "月村手毬(ガラクタロード)",
@@ -1175,7 +1507,11 @@
       "Vi": 80,
       "体力": 40,
       "奖励加成": 8.5,
-      "登场日期": "2026/05/16"
+      "登场日期": "2026/05/16",
+      "idolCardId": "i_card-ttmr-3-018",
+      "planType": "ProducePlanType_Plan2",
+      "examEffectType": "ProduceExamEffectType_ExamCardPlayAggressive",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-i_card-ttmr-3-018"
     },
     {
       "卡片名称": "月村手毬(一体いつから)",
@@ -1189,7 +1525,11 @@
       "Vi": 80,
       "体力": 40,
       "奖励加成": 8.5,
-      "登场日期": "2026/01/16"
+      "登场日期": "2026/01/16",
+      "idolCardId": "i_card-ttmr-3-016",
+      "planType": "ProducePlanType_Plan3",
+      "examEffectType": "ProduceExamEffectType_ExamFullPower",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-i_card-ttmr-3-016"
     },
     {
       "卡片名称": "月村手毬(がむしゃらに行こう！)",
@@ -1203,7 +1543,11 @@
       "Vi": 80,
       "体力": 40,
       "奖励加成": 8.5,
-      "登场日期": "2025/10/10"
+      "登场日期": "2025/10/10",
+      "idolCardId": "i_card-ttmr-3-015",
+      "planType": "ProducePlanType_Plan2",
+      "examEffectType": "ProduceExamEffectType_ExamReview",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-i_card-ttmr-3-015"
     },
     {
       "卡片名称": "月村手毬(雨上がりのアイリス)",
@@ -1217,7 +1561,11 @@
       "Vi": 80,
       "体力": 40,
       "奖励加成": 8.5,
-      "登场日期": "2025/05/01"
+      "登场日期": "2025/05/01",
+      "idolCardId": "i_card-ttmr-3-011",
+      "planType": "ProducePlanType_Plan1",
+      "examEffectType": "ProduceExamEffectType_ExamParameterBuff",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-i_card-ttmr-3-011"
     },
     {
       "卡片名称": "月村手毬(雪解けに)",
@@ -1231,7 +1579,11 @@
       "Vi": 80,
       "体力": 40,
       "奖励加成": 8.5,
-      "登场日期": "2025/02/28"
+      "登场日期": "2025/02/28",
+      "idolCardId": "i_card-ttmr-3-009",
+      "planType": "ProducePlanType_Plan3",
+      "examEffectType": "ProduceExamEffectType_ExamConcentration",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-i_card-ttmr-3-009"
     },
     {
       "卡片名称": "月村手毬(Campus mode!!)",
@@ -1245,7 +1597,11 @@
       "Vi": 80,
       "体力": 40,
       "奖励加成": 8.5,
-      "登场日期": "2024/12/26"
+      "登场日期": "2024/12/26",
+      "idolCardId": "i_card-ttmr-3-007",
+      "planType": "ProducePlanType_Plan1",
+      "examEffectType": "ProduceExamEffectType_ExamLessonBuff",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-i_card-ttmr-3-007"
     },
     {
       "卡片名称": "月村手毬(仮装狂騒曲)",
@@ -1259,7 +1615,11 @@
       "Vi": 80,
       "体力": 40,
       "奖励加成": 8.5,
-      "登场日期": "2024/09/30"
+      "登场日期": "2024/09/30",
+      "idolCardId": "i_card-ttmr-3-002",
+      "planType": "ProducePlanType_Plan2",
+      "examEffectType": "ProduceExamEffectType_ExamCardPlayAggressive",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-i_card-ttmr-3-002"
     },
     {
       "卡片名称": "月村手毬(アイヴイ)",
@@ -1273,7 +1633,11 @@
       "Vi": 80,
       "体力": 40,
       "奖励加成": 8.5,
-      "登场日期": "2024/05/22"
+      "登场日期": "2024/05/22",
+      "idolCardId": "i_card-ttmr-3-001",
+      "planType": "ProducePlanType_Plan2",
+      "examEffectType": "ProduceExamEffectType_ExamReview",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-i_card-ttmr-3-001"
     },
     {
       "卡片名称": "月村手毬(Luna say maybe)",
@@ -1287,7 +1651,11 @@
       "Vi": 80,
       "体力": 40,
       "奖励加成": 8.5,
-      "登场日期": "2024/05/16"
+      "登场日期": "2024/05/16",
+      "idolCardId": "i_card-ttmr-3-000",
+      "planType": "ProducePlanType_Plan1",
+      "examEffectType": "ProduceExamEffectType_ExamLessonBuff",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-ttmr"
     },
     {
       "卡片名称": "姫崎莉波(SUGAR FLAVOR)",
@@ -1301,7 +1669,11 @@
       "Vi": 110,
       "体力": 38,
       "奖励加成": 28.5,
-      "登场日期": "2026/06/15"
+      "登场日期": "2026/06/15",
+      "idolCardId": "i_card-hrnm-3-018",
+      "planType": "ProducePlanType_Plan3",
+      "examEffectType": "ProduceExamEffectType_ExamConcentration",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-i_card-hrnm-3-018"
     },
     {
       "卡片名称": "姫崎莉波(ガラクタロード)",
@@ -1315,7 +1687,11 @@
       "Vi": 110,
       "体力": 38,
       "奖励加成": 28.5,
-      "登场日期": "2026/05/16"
+      "登场日期": "2026/05/16",
+      "idolCardId": "i_card-hrnm-3-017",
+      "planType": "ProducePlanType_Plan1",
+      "examEffectType": "ProduceExamEffectType_ExamParameterBuff",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-i_card-hrnm-3-017"
     },
     {
       "卡片名称": "姫崎莉波(36℃ U･B･U)",
@@ -1329,7 +1705,11 @@
       "Vi": 110,
       "体力": 38,
       "奖励加成": 28.5,
-      "登场日期": "2025/09/17"
+      "登场日期": "2025/09/17",
+      "idolCardId": "i_card-hrnm-3-013",
+      "planType": "ProducePlanType_Plan2",
+      "examEffectType": "ProduceExamEffectType_ExamReview",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-i_card-hrnm-3-013"
     },
     {
       "卡片名称": "姫崎莉波(Howling over the World)",
@@ -1343,7 +1723,11 @@
       "Vi": 110,
       "体力": 38,
       "奖励加成": 28.5,
-      "登场日期": "2025/05/29"
+      "登场日期": "2025/05/29",
+      "idolCardId": "i_card-hrnm-3-012",
+      "planType": "ProducePlanType_Plan1",
+      "examEffectType": "ProduceExamEffectType_ExamLessonBuff",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-i_card-hrnm-3-012"
     },
     {
       "卡片名称": "姫崎莉波(ハッピーミルフィーユ)",
@@ -1357,7 +1741,11 @@
       "Vi": 110,
       "体力": 38,
       "奖励加成": 28.5,
-      "登场日期": "2025/02/01"
+      "登场日期": "2025/02/01",
+      "idolCardId": "i_card-hrnm-3-008",
+      "planType": "ProducePlanType_Plan3",
+      "examEffectType": "ProduceExamEffectType_ExamConcentration",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-i_card-hrnm-3-008"
     },
     {
       "卡片名称": "姫崎莉波(Campus mode!!)",
@@ -1371,7 +1759,11 @@
       "Vi": 110,
       "体力": 38,
       "奖励加成": 28.5,
-      "登场日期": "2025/01/02"
+      "登场日期": "2025/01/02",
+      "idolCardId": "i_card-hrnm-3-007",
+      "planType": "ProducePlanType_Plan3",
+      "examEffectType": "ProduceExamEffectType_ExamFullPower",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-i_card-hrnm-3-007"
     },
     {
       "卡片名称": "姫崎莉波(L.U.V)",
@@ -1385,7 +1777,11 @@
       "Vi": 105,
       "体力": 41,
       "奖励加成": 28.5,
-      "登场日期": "2024/10/18"
+      "登场日期": "2024/10/18",
+      "idolCardId": "i_card-hrnm-3-002",
+      "planType": "ProducePlanType_Plan2",
+      "examEffectType": "ProduceExamEffectType_ExamReview",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-i_card-hrnm-3-002"
     },
     {
       "卡片名称": "姫崎莉波(ようこそ初星温泉)",
@@ -1399,7 +1795,11 @@
       "Vi": 110,
       "体力": 38,
       "奖励加成": 28.5,
-      "登场日期": "2024/09/01"
+      "登场日期": "2024/09/01",
+      "idolCardId": "i_card-hrnm-3-004",
+      "planType": "ProducePlanType_Plan2",
+      "examEffectType": "ProduceExamEffectType_ExamCardPlayAggressive",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-i_card-hrnm-3-004"
     },
     {
       "卡片名称": "姫崎莉波(キミとセミブルー)",
@@ -1413,7 +1813,11 @@
       "Vi": 110,
       "体力": 38,
       "奖励加成": 28.5,
-      "登场日期": "2024/07/12"
+      "登场日期": "2024/07/12",
+      "idolCardId": "i_card-hrnm-3-001",
+      "planType": "ProducePlanType_Plan1",
+      "examEffectType": "ProduceExamEffectType_ExamParameterBuff",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-i_card-hrnm-3-001"
     },
     {
       "卡片名称": "姫崎莉波(clumsy trick)",
@@ -1427,7 +1831,11 @@
       "Vi": 110,
       "体力": 38,
       "奖励加成": 28.5,
-      "登场日期": "2024/05/16"
+      "登场日期": "2024/05/16",
+      "idolCardId": "i_card-hrnm-3-000",
+      "planType": "ProducePlanType_Plan1",
+      "examEffectType": "ProduceExamEffectType_ExamLessonBuff",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-hrnm"
     },
     {
       "卡片名称": "十王星南(Roar)",
@@ -1441,7 +1849,11 @@
       "Vi": 140,
       "体力": 39,
       "奖励加成": 26.5,
-      "登场日期": "2026/10/20"
+      "登场日期": "2026/10/20",
+      "idolCardId": "i_card-jsna-3-021",
+      "planType": "ProducePlanType_Plan1",
+      "examEffectType": "ProduceExamEffectType_ExamLessonBuff",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-i_card-jsna-3-021"
     },
     {
       "卡片名称": "十王星南(ガラクタロード)",
@@ -1455,7 +1867,11 @@
       "Vi": 140,
       "体力": 39,
       "奖励加成": 24.5,
-      "登场日期": "2026/09/10"
+      "登场日期": "2026/09/10",
+      "idolCardId": "i_card-jsna-3-017",
+      "planType": "ProducePlanType_Plan2",
+      "examEffectType": "ProduceExamEffectType_ExamReview",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-i_card-jsna-3-017"
     },
     {
       "卡片名称": "十王星南(「ねえ、言っちゃうよ。」)",
@@ -1469,7 +1885,11 @@
       "Vi": 140,
       "体力": 39,
       "奖励加成": 24.5,
-      "登场日期": "2026/08/17"
+      "登场日期": "2026/08/17",
+      "idolCardId": "i_card-jsna-3-020",
+      "planType": "ProducePlanType_Plan1",
+      "examEffectType": "ProduceExamEffectType_ExamLessonBuff",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-i_card-jsna-3-020"
     },
     {
       "卡片名称": "十王星南(ENDLESS DANCE)",
@@ -1483,7 +1903,11 @@
       "Vi": 140,
       "体力": 37,
       "奖励加成": 24.5,
-      "登场日期": "2026/03/09"
+      "登场日期": "2026/03/09",
+      "idolCardId": "i_card-jsna-3-016",
+      "planType": "ProducePlanType_Plan3",
+      "examEffectType": "ProduceExamEffectType_ExamConcentration",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-i_card-jsna-3-016"
     },
     {
       "卡片名称": "十王星南(赤裸々)",
@@ -1497,7 +1921,11 @@
       "Vi": 140,
       "体力": 37,
       "奖励加成": 24.5,
-      "登场日期": "2026/02/09"
+      "登场日期": "2026/02/09",
+      "idolCardId": "i_card-jsna-3-015",
+      "planType": "ProducePlanType_Plan2",
+      "examEffectType": "ProduceExamEffectType_ExamCardPlayAggressive",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-i_card-jsna-3-015"
     },
     {
       "卡片名称": "十王星南(Star-mine)",
@@ -1511,7 +1939,11 @@
       "Vi": 140,
       "体力": 37,
       "奖励加成": 24.5,
-      "登场日期": "2025/07/31"
+      "登场日期": "2025/07/31",
+      "idolCardId": "i_card-jsna-3-011",
+      "planType": "ProducePlanType_Plan3",
+      "examEffectType": "ProduceExamEffectType_ExamFullPower",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-i_card-jsna-3-011"
     },
     {
       "卡片名称": "十王星南(Our Chant)",
@@ -1525,7 +1957,11 @@
       "Vi": 140,
       "体力": 37,
       "奖励加成": 24.5,
-      "登场日期": "2025/04/22"
+      "登场日期": "2025/04/22",
+      "idolCardId": "i_card-jsna-3-006",
+      "planType": "ProducePlanType_Plan2",
+      "examEffectType": "ProduceExamEffectType_ExamReview",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-i_card-jsna-3-006"
     },
     {
       "卡片名称": "十王星南(ハッピーミルフィーユ)",
@@ -1539,7 +1975,11 @@
       "Vi": 140,
       "体力": 37,
       "奖励加成": 24.5,
-      "登场日期": "2025/02/14"
+      "登场日期": "2025/02/14",
+      "idolCardId": "i_card-jsna-3-003",
+      "planType": "ProducePlanType_Plan2",
+      "examEffectType": "ProduceExamEffectType_ExamCardPlayAggressive",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-i_card-jsna-3-003"
     },
     {
       "卡片名称": "十王星南(Campus mode!!)",
@@ -1553,7 +1993,11 @@
       "Vi": 140,
       "体力": 37,
       "奖励加成": 24.5,
-      "登场日期": "2025/01/02"
+      "登场日期": "2025/01/02",
+      "idolCardId": "i_card-jsna-3-002",
+      "planType": "ProducePlanType_Plan1",
+      "examEffectType": "ProduceExamEffectType_ExamParameterBuff",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-i_card-jsna-3-002"
     },
     {
       "卡片名称": "十王星南(小さな野望)",
@@ -1567,7 +2011,11 @@
       "Vi": 140,
       "体力": 37,
       "奖励加成": 24.5,
-      "登场日期": "2024/11/16"
+      "登场日期": "2024/11/16",
+      "idolCardId": "i_card-jsna-3-000",
+      "planType": "ProducePlanType_Plan3",
+      "examEffectType": "ProduceExamEffectType_ExamConcentration",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-i_card-jsna-3-000"
     },
     {
       "卡片名称": "倉本千奈(ガラクタロード)",
@@ -1581,7 +2029,11 @@
       "Vi": 135,
       "体力": 37,
       "奖励加成": 24.5,
-      "登场日期": "2026/11/06"
+      "登场日期": "2026/11/06",
+      "idolCardId": "i_card-kcna-3-019",
+      "planType": "ProducePlanType_Plan3",
+      "examEffectType": "ProduceExamEffectType_ExamFullPower",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-i_card-kcna-3-019"
     },
     {
       "卡片名称": "倉本千奈(標)",
@@ -1595,7 +2047,11 @@
       "Vi": 135,
       "体力": 37,
       "奖励加成": 24.5,
-      "登场日期": "2026/09/04"
+      "登场日期": "2026/09/04",
+      "idolCardId": "i_card-kcna-3-018",
+      "planType": "ProducePlanType_Plan2",
+      "examEffectType": "ProduceExamEffectType_ExamCardPlayAggressive",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-i_card-kcna-3-018"
     },
     {
       "卡片名称": "倉本千奈(みちなるひろがる)",
@@ -1609,7 +2065,11 @@
       "Vi": 125,
       "体力": 37,
       "奖励加成": 23.5,
-      "登场日期": "2026/01/27"
+      "登场日期": "2026/01/27",
+      "idolCardId": "i_card-kcna-3-016",
+      "planType": "ProducePlanType_Plan1",
+      "examEffectType": "ProduceExamEffectType_ExamLessonBuff",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-i_card-kcna-3-016"
     },
     {
       "卡片名称": "倉本千奈(空と約束)",
@@ -1623,7 +2083,11 @@
       "Vi": 125,
       "体力": 37,
       "奖励加成": 23.5,
-      "登场日期": "2025/10/21"
+      "登场日期": "2025/10/21",
+      "idolCardId": "i_card-kcna-3-014",
+      "planType": "ProducePlanType_Plan1",
+      "examEffectType": "ProduceExamEffectType_ExamParameterBuff",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-i_card-kcna-3-014"
     },
     {
       "卡片名称": "倉本千奈(Howling over the World)",
@@ -1637,7 +2101,11 @@
       "Vi": 125,
       "体力": 37,
       "奖励加成": 23.5,
-      "登场日期": "2025/05/29"
+      "登场日期": "2025/05/29",
+      "idolCardId": "i_card-kcna-3-012",
+      "planType": "ProducePlanType_Plan3",
+      "examEffectType": "ProduceExamEffectType_ExamConcentration",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-i_card-kcna-3-012"
     },
     {
       "卡片名称": "倉本千奈(雪解けに)",
@@ -1651,7 +2119,11 @@
       "Vi": 125,
       "体力": 37,
       "奖励加成": 23.5,
-      "登场日期": "2025/02/28"
+      "登场日期": "2025/02/28",
+      "idolCardId": "i_card-kcna-3-009",
+      "planType": "ProducePlanType_Plan2",
+      "examEffectType": "ProduceExamEffectType_ExamReview",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-i_card-kcna-3-009"
     },
     {
       "卡片名称": "倉本千奈(Campus mode!!)",
@@ -1665,7 +2137,11 @@
       "Vi": 125,
       "体力": 37,
       "奖励加成": 23.5,
-      "登场日期": "2025/01/09"
+      "登场日期": "2025/01/09",
+      "idolCardId": "i_card-kcna-3-007",
+      "planType": "ProducePlanType_Plan2",
+      "examEffectType": "ProduceExamEffectType_ExamCardPlayAggressive",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-i_card-kcna-3-007"
     },
     {
       "卡片名称": "倉本千奈(仮装狂騒曲)",
@@ -1679,7 +2155,11 @@
       "Vi": 125,
       "体力": 37,
       "奖励加成": 23.5,
-      "登场日期": "2024/09/30"
+      "登场日期": "2024/09/30",
+      "idolCardId": "i_card-kcna-3-002",
+      "planType": "ProducePlanType_Plan1",
+      "examEffectType": "ProduceExamEffectType_ExamLessonBuff",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-i_card-kcna-3-002"
     },
     {
       "卡片名称": "倉本千奈(ようこそ初星温泉)",
@@ -1693,7 +2173,11 @@
       "Vi": 125,
       "体力": 37,
       "奖励加成": 23.5,
-      "登场日期": "2024/09/11"
+      "登场日期": "2024/09/11",
+      "idolCardId": "i_card-kcna-3-005",
+      "planType": "ProducePlanType_Plan1",
+      "examEffectType": "ProduceExamEffectType_ExamLessonBuff",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-i_card-kcna-3-005"
     },
     {
       "卡片名称": "倉本千奈(日々、発見的ステップ！)",
@@ -1707,7 +2191,11 @@
       "Vi": 125,
       "体力": 37,
       "奖励加成": 23.5,
-      "登场日期": "2024/08/22"
+      "登场日期": "2024/08/22",
+      "idolCardId": "i_card-kcna-3-001",
+      "planType": "ProducePlanType_Plan1",
+      "examEffectType": "ProduceExamEffectType_ExamParameterBuff",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-i_card-kcna-3-001"
     },
     {
       "卡片名称": "倉本千奈(Wonder Scale)",
@@ -1721,7 +2209,11 @@
       "Vi": 125,
       "体力": 37,
       "奖励加成": 23.5,
-      "登场日期": "2024/05/16"
+      "登场日期": "2024/05/16",
+      "idolCardId": "i_card-kcna-3-000",
+      "planType": "ProducePlanType_Plan2",
+      "examEffectType": "ProduceExamEffectType_ExamCardPlayAggressive",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-kcna"
     }
   ],
   "SR": [
@@ -1737,7 +2229,11 @@
       "Vi": 105,
       "体力": 37,
       "奖励加成": 12.0,
-      "登场日期": "2025/11/16"
+      "登场日期": "2025/11/16",
+      "idolCardId": "i_card-atbm-2-000",
+      "planType": "ProducePlanType_Plan2",
+      "examEffectType": "ProduceExamEffectType_ExamReview",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-i_card-atbm-2-000"
     },
     {
       "卡片名称": "藤田ことね(カワイイ♡はじめました)",
@@ -1751,7 +2247,11 @@
       "Vi": 115,
       "体力": 39,
       "奖励加成": 24.5,
-      "登场日期": "2024/05/16"
+      "登场日期": "2024/05/16",
+      "idolCardId": "i_card-fktn-2-000",
+      "planType": "ProducePlanType_Plan2",
+      "examEffectType": "ProduceExamEffectType_ExamReview",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-fktn"
     },
     {
       "卡片名称": "葛城リーリヤ(一つ踏み出した先に)",
@@ -1765,7 +2265,11 @@
       "Vi": 110,
       "体力": 39,
       "奖励加成": 19.0,
-      "登场日期": "2024/05/16"
+      "登场日期": "2024/05/16",
+      "idolCardId": "i_card-kllj-2-000",
+      "planType": "ProducePlanType_Plan2",
+      "examEffectType": "ProduceExamEffectType_ExamReview",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-kllj"
     },
     {
       "卡片名称": "花海咲季(わたしが一番！)",
@@ -1779,7 +2283,11 @@
       "Vi": 100,
       "体力": 38,
       "奖励加成": 19.5,
-      "登场日期": "2024/05/16"
+      "登场日期": "2024/05/16",
+      "idolCardId": "i_card-hski-2-000",
+      "planType": "ProducePlanType_Plan1",
+      "examEffectType": "ProduceExamEffectType_ExamParameterBuff",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-hski"
     },
     {
       "卡片名称": "花海佑芽(アイドル、はじめっ！)",
@@ -1793,7 +2301,11 @@
       "Vi": 95,
       "体力": 36,
       "奖励加成": 14.0,
-      "登场日期": "2024/06/01"
+      "登场日期": "2024/06/01",
+      "idolCardId": "i_card-hume-2-000",
+      "planType": "ProducePlanType_Plan2",
+      "examEffectType": "ProduceExamEffectType_ExamCardPlayAggressive",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-i_card-hume-2-000"
     },
     {
       "卡片名称": "紫雲清夏(夢へのリスタート)",
@@ -1807,7 +2319,11 @@
       "Vi": 85,
       "体力": 38,
       "奖励加成": 24.0,
-      "登场日期": "2024/05/16"
+      "登场日期": "2024/05/16",
+      "idolCardId": "i_card-ssmk-2-000",
+      "planType": "ProducePlanType_Plan1",
+      "examEffectType": "ProduceExamEffectType_ExamLessonBuff",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-ssmk"
     },
     {
       "卡片名称": "篠澤広(一番向いてないこと)",
@@ -1821,7 +2337,11 @@
       "Vi": 75,
       "体力": 36,
       "奖励加成": 9.0,
-      "登场日期": "2024/05/16"
+      "登场日期": "2024/05/16",
+      "idolCardId": "i_card-shro-2-000",
+      "planType": "ProducePlanType_Plan2",
+      "examEffectType": "ProduceExamEffectType_ExamCardPlayAggressive",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-shro"
     },
     {
       "卡片名称": "秦谷美鈴(ゆっくり、一歩ずつ)",
@@ -1835,7 +2355,11 @@
       "Vi": 120,
       "体力": 36,
       "奖励加成": 19.0,
-      "登场日期": "2025/05/16"
+      "登场日期": "2025/05/16",
+      "idolCardId": "i_card-hmsz-2-000",
+      "planType": "ProducePlanType_Plan3",
+      "examEffectType": "ProduceExamEffectType_ExamConcentration",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-i_card-hmsz-2-000"
     },
     {
       "卡片名称": "氷渡香名江(憧れを抱いて一歩ずつ)",
@@ -1849,7 +2373,11 @@
       "Vi": 100,
       "体力": 36,
       "奖励加成": 25.0,
-      "登场日期": "2026/11/16"
+      "登场日期": "2026/11/16",
+      "idolCardId": "i_card-hkne-2-000",
+      "planType": "ProducePlanType_Plan1",
+      "examEffectType": "ProduceExamEffectType_ExamParameterBuff",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-i_card-hkne-2-000"
     },
     {
       "卡片名称": "有村麻央(はじまりはカッコよく)",
@@ -1863,7 +2391,11 @@
       "Vi": 95,
       "体力": 39,
       "奖励加成": 26.0,
-      "登场日期": "2024/05/16"
+      "登场日期": "2024/05/16",
+      "idolCardId": "i_card-amao-2-000",
+      "planType": "ProducePlanType_Plan1",
+      "examEffectType": "ProduceExamEffectType_ExamParameterBuff",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-amao"
     },
     {
       "卡片名称": "月村手毬(一匹狼)",
@@ -1877,7 +2409,11 @@
       "Vi": 75,
       "体力": 40,
       "奖励加成": 7.5,
-      "登场日期": "2024/05/16"
+      "登场日期": "2024/05/16",
+      "idolCardId": "i_card-ttmr-2-000",
+      "planType": "ProducePlanType_Plan1",
+      "examEffectType": "ProduceExamEffectType_ExamLessonBuff",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-ttmr"
     },
     {
       "卡片名称": "姫崎莉波(『私らしさ』のはじまり)",
@@ -1891,7 +2427,11 @@
       "Vi": 105,
       "体力": 38,
       "奖励加成": 26.5,
-      "登场日期": "2024/05/16"
+      "登场日期": "2024/05/16",
+      "idolCardId": "i_card-hrnm-2-000",
+      "planType": "ProducePlanType_Plan1",
+      "examEffectType": "ProduceExamEffectType_ExamLessonBuff",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-hrnm"
     },
     {
       "卡片名称": "十王星南(一番星)",
@@ -1905,7 +2445,11 @@
       "Vi": 130,
       "体力": 37,
       "奖励加成": 23.5,
-      "登场日期": "2024/11/16"
+      "登场日期": "2024/11/16",
+      "idolCardId": "i_card-jsna-2-000",
+      "planType": "ProducePlanType_Plan3",
+      "examEffectType": "ProduceExamEffectType_ExamFullPower",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-i_card-jsna-2-000"
     },
     {
       "卡片名称": "倉本千奈(胸を張って一歩ずつ)",
@@ -1919,7 +2463,11 @@
       "Vi": 120,
       "体力": 37,
       "奖励加成": 20.5,
-      "登场日期": "2024/05/16"
+      "登场日期": "2024/05/16",
+      "idolCardId": "i_card-kcna-2-000",
+      "planType": "ProducePlanType_Plan2",
+      "examEffectType": "ProduceExamEffectType_ExamCardPlayAggressive",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-kcna"
     }
   ],
   "R": [
@@ -1935,7 +2483,11 @@
       "Vi": 100,
       "体力": 37,
       "奖励加成": 11.0,
-      "登场日期": "2025/11/16"
+      "登场日期": "2025/11/16",
+      "idolCardId": "i_card-atbm-1-000",
+      "planType": "ProducePlanType_Plan3",
+      "examEffectType": "ProduceExamEffectType_ExamConcentration",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-i_card-atbm-1-000"
     },
     {
       "卡片名称": "藤田ことね(初声)",
@@ -1949,7 +2501,11 @@
       "Vi": 110,
       "体力": 39,
       "奖励加成": 24.5,
-      "登场日期": "2024/08/10"
+      "登场日期": "2024/08/10",
+      "idolCardId": "i_card-fktn-1-001",
+      "planType": "ProducePlanType_Plan1",
+      "examEffectType": "ProduceExamEffectType_ExamParameterBuff",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-i_card-fktn-1-001"
     },
     {
       "卡片名称": "藤田ことね(学園生活)",
@@ -1963,7 +2519,11 @@
       "Vi": 110,
       "体力": 39,
       "奖励加成": 22.5,
-      "登场日期": "2024/05/16"
+      "登场日期": "2024/05/16",
+      "idolCardId": "i_card-fktn-1-000",
+      "planType": "ProducePlanType_Plan2",
+      "examEffectType": "ProduceExamEffectType_ExamReview",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-fktn"
     },
     {
       "卡片名称": "葛城リーリヤ(初心)",
@@ -1977,7 +2537,11 @@
       "Vi": 105,
       "体力": 39,
       "奖励加成": 19.0,
-      "登场日期": "2024/09/01"
+      "登场日期": "2024/09/01",
+      "idolCardId": "i_card-kllj-1-001",
+      "planType": "ProducePlanType_Plan1",
+      "examEffectType": "ProduceExamEffectType_ExamParameterBuff",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-i_card-kllj-1-001"
     },
     {
       "卡片名称": "葛城リーリヤ(学園生活)",
@@ -1991,7 +2555,11 @@
       "Vi": 105,
       "体力": 39,
       "奖励加成": 17.0,
-      "登场日期": "2024/05/16"
+      "登场日期": "2024/05/16",
+      "idolCardId": "i_card-kllj-1-000",
+      "planType": "ProducePlanType_Plan2",
+      "examEffectType": "ProduceExamEffectType_ExamReview",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-kllj"
     },
     {
       "卡片名称": "花海咲季(初声)",
@@ -2005,7 +2573,11 @@
       "Vi": 95,
       "体力": 38,
       "奖励加成": 20.5,
-      "登场日期": "2024/08/10"
+      "登场日期": "2024/08/10",
+      "idolCardId": "i_card-hski-1-001",
+      "planType": "ProducePlanType_Plan2",
+      "examEffectType": "ProduceExamEffectType_ExamReview",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-i_card-hski-1-001"
     },
     {
       "卡片名称": "花海咲季(学園生活)",
@@ -2019,7 +2591,11 @@
       "Vi": 95,
       "体力": 38,
       "奖励加成": 18.5,
-      "登场日期": "2024/05/16"
+      "登场日期": "2024/05/16",
+      "idolCardId": "i_card-hski-1-000",
+      "planType": "ProducePlanType_Plan1",
+      "examEffectType": "ProduceExamEffectType_ExamParameterBuff",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-hski"
     },
     {
       "卡片名称": "花海佑芽(初陣)",
@@ -2033,7 +2609,11 @@
       "Vi": 90,
       "体力": 36,
       "奖励加成": 13.0,
-      "登场日期": "2025/07/04"
+      "登场日期": "2025/07/04",
+      "idolCardId": "i_card-hume-1-001",
+      "planType": "ProducePlanType_Plan1",
+      "examEffectType": "ProduceExamEffectType_ExamParameterBuff",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-i_card-hume-1-001"
     },
     {
       "卡片名称": "花海佑芽(学園生活)",
@@ -2047,7 +2627,11 @@
       "Vi": 90,
       "体力": 36,
       "奖励加成": 13.0,
-      "登场日期": "2024/06/01"
+      "登场日期": "2024/06/01",
+      "idolCardId": "i_card-hume-1-000",
+      "planType": "ProducePlanType_Plan2",
+      "examEffectType": "ProduceExamEffectType_ExamCardPlayAggressive",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-i_card-hume-1-000"
     },
     {
       "卡片名称": "紫雲清夏(初恋)",
@@ -2061,7 +2645,11 @@
       "Vi": 80,
       "体力": 38,
       "奖励加成": 24.0,
-      "登场日期": "2024/10/14"
+      "登场日期": "2024/10/14",
+      "idolCardId": "i_card-ssmk-1-001",
+      "planType": "ProducePlanType_Plan2",
+      "examEffectType": "ProduceExamEffectType_ExamCardPlayAggressive",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-i_card-ssmk-1-001"
     },
     {
       "卡片名称": "紫雲清夏(学園生活)",
@@ -2075,7 +2663,11 @@
       "Vi": 80,
       "体力": 38,
       "奖励加成": 22.0,
-      "登场日期": "2024/05/16"
+      "登场日期": "2024/05/16",
+      "idolCardId": "i_card-ssmk-1-000",
+      "planType": "ProducePlanType_Plan1",
+      "examEffectType": "ProduceExamEffectType_ExamLessonBuff",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-ssmk"
     },
     {
       "卡片名称": "篠澤広(初恋)",
@@ -2089,7 +2681,11 @@
       "Vi": 70,
       "体力": 36,
       "奖励加成": 8.0,
-      "登场日期": "2024/10/14"
+      "登场日期": "2024/10/14",
+      "idolCardId": "i_card-shro-1-001",
+      "planType": "ProducePlanType_Plan1",
+      "examEffectType": "ProduceExamEffectType_ExamLessonBuff",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-i_card-shro-1-001"
     },
     {
       "卡片名称": "篠澤広(学園生活)",
@@ -2103,7 +2699,11 @@
       "Vi": 70,
       "体力": 36,
       "奖励加成": 8.0,
-      "登场日期": "2024/05/16"
+      "登场日期": "2024/05/16",
+      "idolCardId": "i_card-shro-1-000",
+      "planType": "ProducePlanType_Plan2",
+      "examEffectType": "ProduceExamEffectType_ExamCardPlayAggressive",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-shro"
     },
     {
       "卡片名称": "秦谷美鈴(初陣)",
@@ -2117,7 +2717,11 @@
       "Vi": 125,
       "体力": 36,
       "奖励加成": 18.0,
-      "登场日期": "2025/07/04"
+      "登场日期": "2025/07/04",
+      "idolCardId": "i_card-hmsz-1-001",
+      "planType": "ProducePlanType_Plan2",
+      "examEffectType": "ProduceExamEffectType_ExamCardPlayAggressive",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-i_card-hmsz-1-001"
     },
     {
       "卡片名称": "秦谷美鈴(学園生活)",
@@ -2131,7 +2735,11 @@
       "Vi": 125,
       "体力": 36,
       "奖励加成": 18.0,
-      "登场日期": "2025/05/16"
+      "登场日期": "2025/05/16",
+      "idolCardId": "i_card-hmsz-1-000",
+      "planType": "ProducePlanType_Plan3",
+      "examEffectType": "ProduceExamEffectType_ExamFullPower",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-i_card-hmsz-1-000"
     },
     {
       "卡片名称": "氷渡香名江(学園生活)",
@@ -2145,7 +2753,11 @@
       "Vi": 95,
       "体力": 36,
       "奖励加成": 24.0,
-      "登场日期": "2026/11/16"
+      "登场日期": "2026/11/16",
+      "idolCardId": "i_card-hkne-1-000",
+      "planType": "ProducePlanType_Plan1",
+      "examEffectType": "ProduceExamEffectType_ExamLessonBuff",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-i_card-hkne-1-000"
     },
     {
       "卡片名称": "有村麻央(初恋)",
@@ -2159,7 +2771,11 @@
       "Vi": 90,
       "体力": 39,
       "奖励加成": 28.0,
-      "登场日期": "2024/10/14"
+      "登场日期": "2024/10/14",
+      "idolCardId": "i_card-amao-1-001",
+      "planType": "ProducePlanType_Plan2",
+      "examEffectType": "ProduceExamEffectType_ExamReview",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-i_card-amao-1-001"
     },
     {
       "卡片名称": "有村麻央(学園生活)",
@@ -2173,7 +2789,11 @@
       "Vi": 90,
       "体力": 39,
       "奖励加成": 24.0,
-      "登场日期": "2024/05/16"
+      "登场日期": "2024/05/16",
+      "idolCardId": "i_card-amao-1-000",
+      "planType": "ProducePlanType_Plan1",
+      "examEffectType": "ProduceExamEffectType_ExamParameterBuff",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-amao"
     },
     {
       "卡片名称": "月村手毬(初声)",
@@ -2187,7 +2807,11 @@
       "Vi": 70,
       "体力": 40,
       "奖励加成": 6.5,
-      "登场日期": "2024/08/10"
+      "登场日期": "2024/08/10",
+      "idolCardId": "i_card-ttmr-1-001",
+      "planType": "ProducePlanType_Plan2",
+      "examEffectType": "ProduceExamEffectType_ExamReview",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-i_card-ttmr-1-001"
     },
     {
       "卡片名称": "月村手毬(学園生活)",
@@ -2201,7 +2825,11 @@
       "Vi": 70,
       "体力": 40,
       "奖励加成": 6.5,
-      "登场日期": "2024/05/16"
+      "登场日期": "2024/05/16",
+      "idolCardId": "i_card-ttmr-1-000",
+      "planType": "ProducePlanType_Plan1",
+      "examEffectType": "ProduceExamEffectType_ExamLessonBuff",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-ttmr"
     },
     {
       "卡片名称": "姫崎莉波(初心)",
@@ -2215,7 +2843,11 @@
       "Vi": 100,
       "体力": 38,
       "奖励加成": 28.5,
-      "登场日期": "2024/09/01"
+      "登场日期": "2024/09/01",
+      "idolCardId": "i_card-hrnm-1-001",
+      "planType": "ProducePlanType_Plan2",
+      "examEffectType": "ProduceExamEffectType_ExamCardPlayAggressive",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-i_card-hrnm-1-001"
     },
     {
       "卡片名称": "姫崎莉波(学園生活)",
@@ -2229,7 +2861,11 @@
       "Vi": 100,
       "体力": 38,
       "奖励加成": 24.5,
-      "登场日期": "2024/05/16"
+      "登场日期": "2024/05/16",
+      "idolCardId": "i_card-hrnm-1-000",
+      "planType": "ProducePlanType_Plan1",
+      "examEffectType": "ProduceExamEffectType_ExamLessonBuff",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-hrnm"
     },
     {
       "卡片名称": "十王星南(初陣)",
@@ -2243,7 +2879,11 @@
       "Vi": 120,
       "体力": 37,
       "奖励加成": 22.5,
-      "登场日期": "2025/07/04"
+      "登场日期": "2025/07/04",
+      "idolCardId": "i_card-jsna-1-001",
+      "planType": "ProducePlanType_Plan2",
+      "examEffectType": "ProduceExamEffectType_ExamCardPlayAggressive",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-i_card-jsna-1-001"
     },
     {
       "卡片名称": "十王星南(学園生活)",
@@ -2257,7 +2897,11 @@
       "Vi": 120,
       "体力": 37,
       "奖励加成": 22.5,
-      "登场日期": "2024/11/16"
+      "登场日期": "2024/11/16",
+      "idolCardId": "i_card-jsna-1-000",
+      "planType": "ProducePlanType_Plan3",
+      "examEffectType": "ProduceExamEffectType_ExamConcentration",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-i_card-jsna-1-000"
     },
     {
       "卡片名称": "倉本千奈(初心)",
@@ -2271,7 +2915,11 @@
       "Vi": 115,
       "体力": 37,
       "奖励加成": 20.5,
-      "登场日期": "2024/09/01"
+      "登场日期": "2024/09/01",
+      "idolCardId": "i_card-kcna-1-001",
+      "planType": "ProducePlanType_Plan1",
+      "examEffectType": "ProduceExamEffectType_ExamParameterBuff",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-i_card-kcna-1-001"
     },
     {
       "卡片名称": "倉本千奈(学園生活)",
@@ -2285,7 +2933,11 @@
       "Vi": 115,
       "体力": 37,
       "奖励加成": 18.5,
-      "登场日期": "2024/05/16"
+      "登场日期": "2024/05/16",
+      "idolCardId": "i_card-kcna-1-000",
+      "planType": "ProducePlanType_Plan2",
+      "examEffectType": "ProduceExamEffectType_ExamCardPlayAggressive",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-kcna"
     }
   ]
 }
