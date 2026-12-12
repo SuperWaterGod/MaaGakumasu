@@ -64,6 +64,10 @@
       "SocietyDonationCommit",
       "SocietyCommitAlready",
       "[JumpBack]CloseButton"
+    ],
+    "on_error": [
+      "SocietyRequest",
+      "BackHome"
     ]
   },
   "SocietyDonationCommit": {
