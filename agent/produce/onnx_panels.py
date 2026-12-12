@@ -36,12 +36,28 @@ ZONES = {
     "保留": "hold", "手札": "hand", "手牌": "hand", "山札": "deck", "牌堆": "deck",
     "捨札": "grave", "捨て札": "grave", "弃牌": "grave", "棄牌": "grave", "除外": "lost", "移除": "lost",
 }
+CURRENT_TURN = re.compile(r"(?:現在|当前|當前)\s*(\d+)\s*(?:ターン目|回合)")
+PILE_TITLE = re.compile(r"所持スキルカード|持有技能卡")
+HAND_INFO = {"手札情報", "手牌信息", "手牌資訊"}
+PLAYED_TITLES = ("使用したスキルカード", "已使用的技能卡", "已使用的技能卡牌")
+HAND_TITLES = ("手札のスキルカード", "手牌中的技能卡", "手牌中的技能卡牌")
+SCORE_LABELS = {"獲得スコア", "获得分数", "獲得分數"}
+EMPTY_LOG = re.compile(r"まだ[ロ口]グはありません")
+
+
+def score_heading(tokens, minimum=.75):
+    return next((t for t in tokens if t["text"].strip() in SCORE_LABELS and t.get("confidence", 0) >= minimum), None)
+
+
+def empty_log(tokens):
+    return any(t.get("confidence", 0) >= .8 and EMPTY_LOG.fullmatch(t["text"].strip()) for t in tokens)
 
 
 def log_turn(text):
     """回合标题前可能有折叠箭头或星形；不将正文中的回合数当作标题。"""
-    match = re.fullmatch(r"[+*十↓↑↕◆◇✦✧★☆・\s]*(\d+)ターン目", unicodedata.normalize("NFKC", text).strip())
-    return int(match[1]) if match else None
+    title = unicodedata.normalize("NFKC", text).strip()
+    match = re.fullmatch(r"[+*十↓↑↕◆◇✦✧★☆・\s]*(?:(\d+)ターン目|第\s*(\d+)\s*回合)", title)
+    return int(match[1] or match[2]) if match else None
 
 
 def turn_details(tokens):
@@ -51,7 +67,7 @@ def turn_details(tokens):
             continue
         x, y, w, _ = token["box"]
         text = unicodedata.normalize("NFKC", token["text"]).replace(" ", "")
-        if 123 < y < 165 and (turn := re.fullmatch(r"(?:現在|当前|當前)(\d+)(?:ターン目|回合)", text)):
+        if 123 < y < 165 and (turn := CURRENT_TURN.fullmatch(text)):
             values["turn"] = int(turn[1])
         if 158 < y < 210:
             for index, title in enumerate((r"1次オーディション|中間試験|一次试镜|中期考试", r"2次オーディション|二次试镜",
@@ -192,16 +208,19 @@ class ExamPanels:
         self.screen_size = None
         self.lesson = False
         for row in rows.values():
-            if row.get("game_keys") and any(key["table"] == "ProduceItem" for key in row["game_keys"]):
-                for name in (row.get("name"), translated_name(row), *row.get("aliases", ())):
-                    if name:
-                        self.items.setdefault(normalize_name(name), set()).add(f"p_item_{row['id']:04d}")
-            keys = [key for key in row.get("game_keys", ()) if key["table"] == "ProduceCard"]
-            if len(keys) == 1:
-                key = keys[0]
-                for name in [row.get("name"), translated_name(row), *row.get("aliases", ())]:
-                    if name:
-                        self.cards.setdefault(normalize_name(name), set()).add((key["id"], key["upgradeCount"]))
+            keys = row.get("game_keys") or ()
+            is_item = any(key["table"] == "ProduceItem" for key in keys)
+            cards = [key for key in keys if key["table"] == "ProduceCard"]
+            if not is_item and len(cards) != 1:
+                continue
+            for name in (row.get("name"), translated_name(row), *row.get("aliases", ())):
+                if not name:
+                    continue
+                normalized = normalize_name(name)
+                if is_item:
+                    self.items.setdefault(normalized, set()).add(f"p_item_{row['id']:04d}")
+                if len(cards) == 1:
+                    self.cards.setdefault(normalized, set()).add((cards[0]["id"], cards[0]["upgradeCount"]))
         if directory is not None:
             for name, keys in master_card_names(directory).items():
                 self.cards.setdefault(name, keys)
@@ -234,8 +253,7 @@ class ExamPanels:
             for attempt in range(4):
                 tokens = self.ocr(frame, [125, 75, 240, 80])
                 turns = {int(m[1]) for t in tokens if t["confidence"] >= .75
-                         and (m := re.fullmatch(r"(?:現在|当前|當前)\s*(\d+)\s*(?:ターン目|回合)",
-                                               unicodedata.normalize("NFKC", t["text"]).replace(" ", "")))}
+                         and (m := CURRENT_TURN.fullmatch(unicodedata.normalize("NFKC", t["text"]).replace(" ", "")))}
                 if len(turns) == 1:
                     self.tap(60, 90)
                     return {"turn": next(iter(turns))}
@@ -640,8 +658,8 @@ class ExamPanels:
     def played_count(self, frame, turn):
         tokens = self.ocr(frame, [35, 270, 650, 850])
         headings = {effect_text(t["text"]): t["box"] for t in tokens if t["confidence"] >= .75}
-        upper = headings.get("使用したスキルカード")
-        lower = headings.get("手札のスキルカード")
+        upper = next((headings[k] for k in PLAYED_TITLES if k in headings), None)
+        lower = next((headings[k] for k in HAND_TITLES if k in headings), None)
         if (not upper or not lower
                 or not any(log_turn(t["text"]) == turn and upper[1] - 80 < t["box"][1] < upper[1] for t in tokens)):
             return None
@@ -681,21 +699,21 @@ class ExamPanels:
                 names.append(action[1])
         return names
 
-    def open_battle_log(self, *, score_only=False):
+    def open_battle_log(self):
         frame = self.tap(463, 1200)
         header_roi = [26, 105, 142, 56]
-        tokens = self.ocr(frame, header_roi if score_only else [25, 105, 666, 1030])
+        tokens = self.ocr(frame, [25, 105, 666, 1030])
         if self.lesson:
             for _ in range(8):
                 white_edges = np.mean(np.min(frame[180:1080, [24, 695]], axis=2) > 240) > .9
-                empty = any(t["confidence"] >= .8 and re.fullmatch(r"まだ[ロ口]グはありません", t["text"].strip()) is not None for t in tokens)
+                empty = empty_log(tokens)
                 if white_edges and empty:
                     # 首次可操作时日志明确为空，证实本场尚无用牌或得分记录。
                     self._history = []
                     self.player_score = 0
                     return frame, tokens
                 body = any(t["confidence"] >= .75 and (
-                    re.search(r"\d+ターン目", t["text"]) or t["text"].startswith(("Pドリンク「", "スキルカード「"))
+                    re.search(r"\d+ターン目|第\s*\d+\s*回合", t["text"]) or t["text"].startswith(("Pドリンク「", "スキルカード「"))
                     or re.search(r"(?:パラメータ|元気|体力|熱意)\s*\d+\s*→", t["text"])) for t in tokens)
                 if white_edges and body:
                     return frame, tokens
@@ -704,10 +722,7 @@ class ExamPanels:
                 frame = self.shot()
                 tokens = self.ocr(frame, [25, 105, 666, 1030])
             return None, None
-        score_label = next((t for t in tokens if t["text"] == "獲得スコア" and t["confidence"] >= .75), None)
-        if score_label is None and not score_only:
-            score_label = next((t for t in self.ocr(frame, header_roi)
-                                if t["text"] == "獲得スコア" and t["confidence"] >= .75), None)
+        score_label = score_heading(tokens) or score_heading(self.ocr(frame, header_roi))
         if score_label is None:
             return None, None
         x, y, _, h = score_label["box"]
@@ -715,12 +730,6 @@ class ExamPanels:
             roi = [x - 4, y + h - 4, 190, 41]
             self.player_score = number_field(self.ocr(frame, roi), roi, maximum=999999999)["value"]
         return frame, tokens
-
-    def read_score(self):
-        frame, _ = self.open_battle_log(score_only=True)
-        if frame is not None and not self.tasker.stopping:
-            self.tap(360, 1160)
-        return self.player_score
 
     def read_played(self, turn):
         self.played_failure = "未确认战斗日志"
@@ -730,7 +739,7 @@ class ExamPanels:
         log_roi = [25, 105, 666, 1030]
         heading_top = 120 if self.lesson else 254
         try:
-            if self._history == [] or any(t["confidence"] >= .8 and re.fullmatch(r"まだ[ロ口]グはありません", t["text"].strip()) is not None for t in tokens):
+            if self._history == [] or empty_log(tokens):
                 self._history = []
                 self.played_failure = None
                 self.play_log = []
@@ -741,13 +750,13 @@ class ExamPanels:
             for _ in range(30):
                 headings = [(number, t["box"]) for t in tokens if (number := log_turn(t["text"])) is not None]
                 headers = [box for number, box in headings if number == turn]
-                buttons = [t["box"] for t in tokens if t["text"] == "手札情報"]
+                buttons = [t["box"] for t in tokens if t["text"] in HAND_INFO]
                 button = next((box for box in buttons if heading_top <= box[1] <= 1120 and any(abs(h[1] - box[1]) < 26 for h in headers)), None)
                 if not button:
                     for _, y, _, h in headers:
                         if heading_top <= y <= 1094:
                             narrow = self.ocr(frame, [553, y - 5, 128, h + 13])
-                            button = next((t["box"] for t in narrow if t["text"] == "手札情報" and t["confidence"] >= .75), None)
+                            button = next((t["box"] for t in narrow if t["text"] in HAND_INFO and t["confidence"] >= .75), None)
                             if button:
                                 break
                 if button:
@@ -787,7 +796,7 @@ class ExamPanels:
                 frame = self.shot()
                 tokens = self.ocr(frame, log_roi)
                 headers = [t["box"] for t in tokens if log_turn(t["text"]) == turn]
-                button = next((t["box"] for t in tokens if t["text"] == "手札情報"
+                button = next((t["box"] for t in tokens if t["text"] in HAND_INFO
                                and heading_top <= t["box"][1] <= 1120
                                and any(abs(h[1] - t["box"][1]) < 26 for h in headers)), None)
                 if (button and previous_button
@@ -833,7 +842,7 @@ class ExamPanels:
         finally:
             if not self.tasker.stopping:
                 after = self.tap(360, 1160)
-                if any(t["text"] == "獲得スコア" and t["confidence"] >= .75 for t in self.ocr(after, [25, 105, 125, 58])):
+                if score_heading(self.ocr(after, [25, 105, 125, 58])):
                     self.tap(360, 1160)
 
     def play_log_rows(self, frame, tokens, start, roi, *, include_previous=False):
@@ -898,7 +907,7 @@ class ExamPanels:
         else:
             frame = self.tap(463, 1200)
             tokens = self.ocr(frame, roi)
-        if not self.lesson and not any(t["text"] == "獲得スコア" for t in tokens):
+        if not self.lesson and not score_heading(tokens, minimum=0):
             return None
         try:
             for _ in range(24):
@@ -1137,7 +1146,7 @@ class ExamPanels:
             else:
                 known[title, category] = None
                 closed = popup
-            if not any("所持スキルカード" in t["text"] for t in self.ocr(closed, [21, 15, 350, 73])):
+            if not PILE_TITLE.search("".join(t["text"] for t in self.ocr(closed, [21, 15, 350, 73]))):
                 raise RuntimeError("无法返回牌区详情")
             closed_tokens = self.ocr(closed, [20, 105, 680, 895])
             delta = anchored_shift(tokens, closed_tokens, minimum_anchors=2)
@@ -1197,6 +1206,50 @@ class ExamPanels:
                     if upper <= pos < lower and not any(old == row and abs(pos - p) <= 15 for p, old in (*entries, *additions)):
                         additions.append((pos, row))
         return additions
+
+    def resolve_pile_card(self, card, badges, directory, pages, page_tokens, top, bottom):
+        """先复用已核实的弹窗和整页文字，证据不足时才对单张卡重新识别。"""
+        grows = badges.get("g", [])
+        custom = []
+        if "c" in badges:
+            custom = observed_customizations(card, badges["c"], directory) if badges["c"] else None
+        resolved = grows is not None and custom is not None
+        if resolved and (grows or custom):
+            card.update(c=custom, g=grows)
+            return
+        expected = card_description_index(directory).get((card["id"], card["u"]))
+        if not badges and self.page_matches_card(page_tokens, top, bottom, expected):
+            card.update(c=[], g=[])
+            return
+        matched, description = self.read_card_description(pages, top, bottom, expected)
+        if resolved and matched:
+            card.update(c=custom, g=grows)
+        else:
+            card["unresolved_description"] = description
+            if custom is None:
+                card["unresolved_customization"] = True
+
+    @staticmethod
+    def page_matches_card(page_tokens, top, bottom, expected):
+        """仅复用同页完整卡面内的高置信正文，跨界、截断或数值不符时交回裁片复核。"""
+        if not expected:
+            return False
+        for origin, tokens in page_tokens:
+            if not origin + 105 <= top < bottom <= origin + 940:
+                continue
+            body = []
+            for token in tokens:
+                x, y, w, h = token["box"]
+                y += origin
+                if x + w <= 185 or y + h <= top or y >= bottom:
+                    continue
+                if x < 185 or x + w > 694 or y < top or y + h > bottom or token.get("confidence", 0) < .9:
+                    return False
+                body.append(token)
+            raw = "".join(text for _, text in panel_lines(body))
+            return (re.findall(r"\d+", unicodedata.normalize("NFKC", raw)) == re.findall(r"\d+", expected)
+                    and card_description(raw) == expected)
+        return False
 
     def read_card_description(self, pages, top, bottom, expected):
         slices = []
@@ -1344,7 +1397,7 @@ class ExamPanels:
         def words(roi):
             return "".join(t["text"] for t in self.ocr(frame, roi))
         for _ in range(8):
-            if re.search(r"所持スキルカード|持有技能卡|持有技能卡牌", words([16, 16, 400, 82])):
+            if PILE_TITLE.search(words([16, 16, 400, 82])):
                 break
             if not wait_running(self.tasker, .2):
                 raise InterruptedError("等待牌区详情时停止")
@@ -1362,6 +1415,7 @@ class ExamPanels:
             entries = [(0, ("zone", zone, 0)) for zone in self.pile_empty_evidence]
             origin = 0
             pages = []
+            page_tokens = []
             observed_grows = {}
             reread = False
             for _ in range(48):
@@ -1371,6 +1425,7 @@ class ExamPanels:
                         entries.append((origin + y, entry))
                 if directory is not None:
                     pages.append((origin, frame[105:940, 175:694].copy()))
+                    page_tokens.append((origin, tokens))
                     following, offset = self.observe_pile_growth(frame, tokens, origin, entries, observed_grows, directory)
                     if offset is None:
                         # 关闭子弹窗的过渡帧可能还没恢复列表，重截图后复核同一页。
@@ -1420,20 +1475,11 @@ class ExamPanels:
                         top = title + 34
                         if bottom <= top:
                             continue
-                        expected = card_description_index(directory).get((card["id"], card["u"]))
-                        matched, description = self.read_card_description(pages, top, bottom, expected)
-                        badges = {kind: value for (pos, kind), value in observed_grows.items() if abs(pos - title) <= 12}
+                        badges = {}
                         for (pos, kind), value in observed_grows.items():
-                            if abs(pos - title) <= 12 and value is not None:
+                            if abs(pos - title) <= 12 and (kind not in badges or value is not None):
                                 badges[kind] = value
-                        grows = badges.get("g", [])
-                        custom = observed_customizations(card, badges["c"], directory) if badges.get("c") else None if "c" in badges else []
-                        if grows is not None and custom is not None and (matched or grows or custom):
-                            card.update(c=custom, g=grows)
-                        else:
-                            card["unresolved_description"] = description
-                            if "c" in badges and custom is None:
-                                card["unresolved_customization"] = True
+                        self.resolve_pile_card(card, badges, directory, pages, page_tokens, top, bottom)
                     return piles
                 if self.tasker.stopping:
                     raise InterruptedError("读取牌区时停止")

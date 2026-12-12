@@ -9,29 +9,27 @@ from collections import Counter
 
 from .catalog import normalize_name
 
+# 只在固定词边界消除图标干扰，避免替换卡名、数值、次数和运算符。
+_EFFECT_LABEL = r"(?:集中|やる気|好調|好印象|元気|全力値|スキルカード|パラメータ)"
+_EFFECT_ICON = re.compile(r"(?:(?<=[、・での])[A-Z命鸣鳴今★✦◆◇✧×]{1,2}|[★✦◆◇✧])(?=" + _EFFECT_LABEL + r")")
+
 
 def effect_text(value):
     value = unicodedata.normalize("NFKC", re.sub("<[^>]+>", "", value))
-    value = re.sub(r"\s+", "", value).replace("スコァ値", "スコア値").replace("スコア", "パラメータ")
+    value = re.sub(r"\s+", "", value)
+    value = re.sub(r"スコ(?:ア|ァ(?=値))", "パラメータ", value)
     value = value.replace("ベ", "べ").replace("值", "値").replace("增加", "増加")
     value = re.sub(r"[タ夕][ー一-]ン", "ターン", value)
     value = re.sub(r"パラメ[ー一-][タ夕]", "パラメータ", value)
-    value = value.replace("おすすめ効果", "")
-    # 效果说明把图标夹在助词和固定标签之间，OCR 可能将同一个图标认成不同的拉丁字母。
-    value = re.sub(r"(?<=の)[A-Z](?=パラメータ値)", "", value)
-    # 彩色图标被识别成字母时，仅在助词/标点与已知标签之间清理，数值保持原样。
-    labels = r"(?:集中|やる気|好調|好印象|元気|全力値|スキルカード|パラメータ)"
-    value = re.sub(r"(?<=[、・での])[A-Z命鸣鳴今★✦◆◇✧×]{1,2}(?=" + labels + ")", "", value)
-    value = re.sub(r"[★✦◆◇✧](?=" + labels + ")", "", value)
+    value = _EFFECT_ICON.sub("", value.replace("おすすめ効果", ""))
     return value.replace("試験・ステージ中1回", "レッスン中1回")
 
 
 def enchant_description(text):
-    """修正实际面板的固定短语，触发条件和数值仍需唯一匹配 master。"""
+    """只校正触发短语，候选 ID 和效果量仍由 master 唯一确定。"""
     text = re.sub(r"スキルカー[で'ト](?=使用後|(?:の)?パラメータ値)", "スキルカード", text)
-    return text.replace("すべてのスキルカードパラメータ値", "すべてのスキルカードのパラメータ値").replace(
-        "使用すとに、", "使用するごとに、",
-    )
+    text = re.sub(r"(?<=すべてのスキルカード)(?=パラメータ値)", "の", text)
+    return text.replace("使用すとに、", "使用するごとに、")
 
 
 @lru_cache(maxsize=16)
@@ -132,10 +130,10 @@ def card_description(text):
     text = re.sub(r"[♡♥❤]コスト", "コスト", text.replace("重複不可", "").replace("熱意追加", "熱意"))
     text = re.sub(r"(?:試験|试験)・ステージ(開始時|中強化)", r"レッスン\1", text)
     # 彩色效果图标有时被 OCR 拼进正文，只在已核对的标签边界清理。
-    text = re.sub(r"^★(?=(?:温存|強気)[12]段階目に変更)", "", text)
     text = re.sub(r"(?:^[内4](?=全力値消費|(?:温存|強気)[12]段階目に変更)|^(?:4日|[B8X])(?=温存)|[+★十](?=(?:温存|強気)(?:[12]段階目)?に変更|元気\+))", "", text)
     text = re.sub(r"(?<=、)[A-Z](?=スキルカード)|(?<=移動)[今★一A-Z]{1,2}(?=スキルカード)", "", text)
-    return text.replace("場合、回スキルカード", "場合、スキルカード").replace("★C元気+", "元気+").replace("试験", "試験")
+    text = re.sub(r"★[A-Z](?=元気\+)", "", text)
+    return text.replace("場合、回スキルカード", "場合、スキルカード").replace("试験", "試験")
 
 
 def matches_card_description(observed, expected):
@@ -462,9 +460,10 @@ def timed_effect(lines, directory):
         turns = int(timer[2])
         if turns < 1:
             return None
-        # 固定抽牌短语的 OCR 错字不涉及数值，仍要求整句唯一匹配 master。
-        body = timer[3].replace("フキルカード", "スキルカード").replace("カードを引しく", "カードを引く")
-        body = effect_definition(body.replace("試験・ステージ中強化", "レッスン中強化"))
+        body = effect_definition(timer[3].replace("試験・ステージ中強化", "レッスン中強化"))
+        # 仅允许完整的单抽短语容错，带数量、否定或附加条件的说明必须按原文查库。
+        if re.fullmatch(r"[スフ]キルカードを引し?く", body):
+            body = "スキルカードを引く"
         ids = {row["id"] for row in effect_index(directory).get(body, ())}
         # 103 号效果按剩余回合登记子效果；已走过的回合不能误当原始预约时长。
         scheduled = {row["chainProduceExamEffectId"] for row in master_rows(directory, "ProduceExamEffect")
