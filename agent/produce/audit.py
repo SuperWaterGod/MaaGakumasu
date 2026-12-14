@@ -364,12 +364,15 @@ def enrich_report(report, records, directory, capture_root):
         obs = observation(entry)
         if kind == "decision_before" and event.get("operation") == "use_drink_task":
             detail["drink_slot"] = event.get("drink_slot", 1)
+        if kind == "decision_before" and ("drink_slot" in detail or event.get("policy_choice")):
             detail["drinks"] = obs.get("drinks")
         detail["state_changes"] = ((entry.get("derived") or {}).get("link") or {}).get("state_changes")
         if kind in ("decision_before", "decision_after", "battle_entry"):
             detail["battle_state"] = obs.get("battle_state")
             detail["cards"] = [{"name": identity.get("display_name") or identity.get("database_name"), "box": card.get("box")}
                                for card in obs.get("cards", []) for identity in [card.get("identity", {})]]
+            if kind == "decision_before" and event.get("policy_choice"):
+                detail["cards"].sort(key=lambda card: (card["box"] or [0])[0])
         if kind == "produce_event_choice":
             detail["policy_inputs_with_fallbacks"] = event.get("policy_inputs_with_fallbacks")
             detail["teacher_suggestion"] = event.get("teacher_suggestion")
