@@ -84,19 +84,22 @@ def turn_details(tokens):
     return None
 
 
-def page_shift(before, after, *, top=110, bottom=990, expected=None):
+def page_shift(before, after, *, top=110, bottom=990, expected=None, grid=False):
     """在图标和卡名区域比较重叠内容；重复卡导致偏移不唯一时拒绝拼接。"""
+    # 缩略图末页可能只剩一行重叠，奇数像素位移也要逐像素对齐。
+    step = 1 if grid else 2
+
     def strip(frame):
-        return frame[top:bottom:2, 46:570:8, 1].astype(np.int16)
+        return frame[top:bottom:step, 46:570:4*step, 1].astype(np.int16)
     first, second = strip(before), strip(after)
     scores = []
-    for dy in range(0, min(351, len(first) - 40)):
+    for dy in range(0, min(481 if grid else 351, len(first) - 80 // step)):
         a, b = first[dy:], second[:len(first) - dy]
         mask = (abs(np.diff(a, axis=1)) > 35) | (abs(np.diff(b, axis=1)) > 35)
         if mask.sum() < 70:
             continue
         diff = abs(a[:, 1:] - b[:, 1:])[mask]
-        scores.append((float(np.minimum(diff, 100).mean()), dy * 2))
+        scores.append((float(np.minimum(diff, 100).mean()), dy * step))
     if not scores:
         return None
     if expected is not None:
@@ -200,6 +203,7 @@ class ExamPanels:
         self.ocr = ocr
         self.cards = {}
         self.items = {}
+        self.item_resolver = None
         self.play_log = None
         self._history = None
         self.played_failure = None
@@ -217,7 +221,7 @@ class ExamPanels:
                 if not name:
                     continue
                 normalized = normalize_name(name)
-                if is_item:
+                if is_item and row.get("id") is not None:
                     self.items.setdefault(normalized, set()).add(f"p_item_{row['id']:04d}")
                 if len(cards) == 1:
                     self.cards.setdefault(normalized, set()).add((cards[0]["id"], cards[0]["upgradeCount"]))
@@ -267,6 +271,13 @@ class ExamPanels:
         frame = self.tap(60, 90)
         tokens = self.ocr(frame, [35, 115, 650, 170])
         result = turn_details(tokens)
+        if not result or not result["audition_index"]:
+            # 属性图标偶尔和百分比粘连，改变同帧裁剪边界重做分行，不重复操作回合面板。
+            retry = self.ocr(frame, [20, 120, 680, 171])
+            alternative = turn_details(retry)
+            if alternative and (not result or alternative["audition_index"]):
+                result = alternative
+            tokens = tokens + retry
         if result or any(re.search(r"ターン目|当前|當前|現在", t["text"]) for t in tokens):
             self.tap(360, 1160)
         return result
@@ -503,8 +514,10 @@ class ExamPanels:
             tile = np.ascontiguousarray(sheet[start:end])
             roi = [95, 0, 520, min(80, len(tile))]
             titles = self.ocr(tile, roi)
-            matches = set()
-            for token in titles:
+            # 同名活动道具须按正文消歧。解析器发现冲突时抛错，不再按名称猜测。
+            resolved = self.item_resolver(titles, tile) if self.item_resolver else None
+            matches = {resolved} if resolved else set()
+            for token in (() if resolved else titles):
                 if token.get("confidence", 0) >= .75:
                     matches.update(self.items.get(normalize_name(token["text"]), ()))
                     if not matches:
@@ -1170,7 +1183,8 @@ class ExamPanels:
             if token["confidence"] < .7 or y < 109 or y + h > 995:
                 continue
             text = unicodedata.normalize("NFKC", token["text"]).replace(" ", "")
-            heading = re.fullmatch(r"[✦◆◇✧★+*]?(\D+)\((\d+)(?:/\d+)?\)", text)
+            # 分区图标可能被识别为不同符号。只允许一个非文字前缀，仍严格核对完整区名、位置和数量。
+            heading = re.fullmatch(r"[^\w()]?(\w+)\((\d+)(?:/\d+)?\)", text)
             if heading and heading[1] in ZONES and x < 115:
                 entries.append((y, ("zone", ZONES[heading[1]], int(heading[2]))))
             if 178 <= x <= 204:
@@ -1391,7 +1405,7 @@ class ExamPanels:
         self.pile_failure = {"reason": "未确认牌区列表顶部"}
         return None
 
-    def read_piles(self, directory=None):
+    def read_piles(self, directory=None, *, opening_grid=None):
         self.pile_failure = None
         frame = self.tap(557, 1200)
         def words(roi):
@@ -1405,7 +1419,20 @@ class ExamPanels:
         else:
             self.pile_failure = {"reason": "未确认持有技能卡面板"}
             return None
+        panel_open = True
         try:
+            if opening_grid is not None and not self.lesson and (self.pile_view_button(frame) or (None,))[0] == "grid":
+                piles = opening_grid.read(self, frame, page_shift)
+                if piles is not None:
+                    return piles
+                if self.tasker.stopping:
+                    raise InterruptedError("读取缩略图时停止")
+                # 回退前重新确认面板，避免在战斗主画面切换视图或点击关闭。
+                frame = self.shot()
+                panel_open = bool(PILE_TITLE.search(words([16, 16, 400, 82])))
+                if not panel_open:
+                    self.pile_failure = {"reason": "缩略图读取后未确认持有技能卡面板"}
+                    return None
             frame = self.detail_pile_view(frame)
             if frame is None:
                 return None
@@ -1505,7 +1532,7 @@ class ExamPanels:
                 origin += shift
                 frame = following
         finally:
-            if not self.tasker.stopping:
+            if panel_open and not self.tasker.stopping:
                 self.tap(360, 1160)
         self.pile_failure = {"reason": "超过最大牌区翻页次数"}
         return None
