@@ -588,6 +588,9 @@ class ProduceContextSink(ContextEventSink):
             return
         key = SESSIONS.key(context.tasker)
         session = SESSIONS.get(context)
+        if session and name == "ProduceNIAFailedRetryConfirm" and noti_type == NotificationType.Succeeded:
+            # 重试来自流水线确认，即使上场模型未读取排名也能识别新的尝试。
+            session["nia_retry_action_id"] = detail.action_id
         if session and name in PROCESS_NODES and name not in ROUTE_NODES:
             if noti_type in (NotificationType.Succeeded, NotificationType.Failed):
                 session["capture"].record("pipeline_action", node=name, action_id=detail.action_id,

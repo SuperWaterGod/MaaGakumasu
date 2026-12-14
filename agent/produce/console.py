@@ -312,7 +312,7 @@ def operation_console(number, before_event, before_result, after_event=None, aft
         title += f"[{drinks.get(slot, '饮料名未识别')}]"
         if (after_event or {}).get("framework_action_succeeded") is False:
             title += "｜使用未确认"
-    elif operation == "skip_round" and before_event.get("policy_choice"):
+    elif operation == "skip_round" and (before_event.get("policy_choice") or before_event.get("source") == "gkmsuinet"):
         title += "（模型主动结束）"
     elif operation == "skip_round":
         title += "（无手牌）" if before_event.get("reason") == "no_cards_ocr" else "（无可用牌）"

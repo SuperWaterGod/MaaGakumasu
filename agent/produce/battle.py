@@ -44,6 +44,8 @@ class ProduceCardsAuto(CustomAction):
     # 阈值常量
     CLICK_DELAY = 0.3
     TIME_OUT = 15.0
+    # 由独立实验入口显式注入。正式客户端没有原生核心，不启用模型输入。
+    model_factory = None
 
     # 卡牌Y轴位置边界（超出范围视为识别异常，不点击）
     CARD_Y_MIN = 840
@@ -58,6 +60,8 @@ class ProduceCardsAuto(CustomAction):
         self._pending_after = None
         self._battle_id = None
         self._last_wait_image = None
+        self._wait_ready = False
+        self._model_choice = None
         self._frame_observed_at_ns = None
         self._read_ahead_enabled = False
         self._profile = None
@@ -153,9 +157,12 @@ class ProduceCardsAuto(CustomAction):
             return
         self._active_decision = None
         try:
+            if rule_id == "gkmsuinet" and self._model_choice:
+                data["policy_choice"] = self._model_choice
             self._active_decision = self._record(
                 "decision_before", image, save_frame=True, operation=kind, candidates=card_candidates(results),
-                source="battle_rules" if rule_id else "existing_auto", frame_observed_at_ns=self._frame_observed_at_ns,
+                source="gkmsuinet" if rule_id == "gkmsuinet" else "battle_rules" if rule_id else "existing_auto",
+                frame_observed_at_ns=self._frame_observed_at_ns,
                 **({"rule_id": rule_id} if rule_id else {}), **data,
             )
             self._flush_decision(self._active_decision)
@@ -194,7 +201,114 @@ class ProduceCardsAuto(CustomAction):
         else:
             self._record("battle_entry")
         self._reset_window()
+        if self.model_factory and getattr(argv, "node_name", None) != "IdolRoadAuto":
+            outcome = self._model_loop(context) if self._profile else None
+            if outcome is None and getattr(self.model_factory, "pause_on_conflict", False) is True:
+                logger.warning("试镜模型－实验暂停，保留当前画面，不交回流派")
+                outcome = False
+            if outcome is not None:
+                if outcome is False and not context.tasker.stopping:
+                    # 避免外层流水线重新命中出牌节点，在动作回调内不等待自身停止。
+                    logger.warning("试镜模型－停止任务以避免重复操作")
+                    context.tasker.post_stop()
+                return outcome
+            self._reset_window()
         return self._play_loop(context)
+
+    def _model_loop(self, context):
+        """实验入口只接管一场。返回 None 时交回原流派循环，后续不再进入模型。"""
+        pilot = None
+        try:
+            trial = self.model_factory(context)
+            if trial is None:
+                return None
+            pilot, read, result_seen = trial
+            self._wait_ready = False
+            deadline = time.monotonic() + self.TIME_OUT
+            while not context.tasker.stopping:
+                if time.monotonic() >= deadline:
+                    logger.warning("试镜模型－等待稳定画面超时")
+                    return False if pilot.pending is not None else None
+                # 等待结束时已确认的画面只作一次首样，第二样仍须独立截图。
+                sampled = time.monotonic()
+                if self._wait_ready and 0 <= time.time_ns() - self._frame_observed_at_ns <= 500_000_000:
+                    image = self._last_wait_image
+                else:
+                    image = context.tasker.controller.post_screencap().wait().get()
+                    self._frame_observed_at_ns = time.time_ns()
+                    ready = context.run_recognition("ProduceRecognitionSkipRound", image) if image is not None else None
+                    if not ready or not ready.hit:
+                        image = None
+                self._wait_ready = False
+                if image is None:
+                    if not self._wait_until_playable(context):
+                        if context.tasker.stopping:
+                            return True
+                        if not result_seen(self._last_wait_image):
+                            # 动画可能同时遮住体力和出牌按钮，不能据此确认末次输入。
+                            continue
+                        pilot.finish()
+                        if session := SESSIONS.get(context):
+                            session["battle_exit_seen"] = True
+                        self._log_battle_exit(context)
+                        return True
+                    continue
+                detail = context.run_recognition("ProduceRecognitionCards", image)
+                results = detail.all_results if detail and detail.hit else ()
+                candidates = card_candidates(results)
+                observed = read(image, candidates)
+
+                def send(kind, target):
+                    current = None
+                    if self._capture:
+                        current = self._capture.read_battle(image, candidates, context=context, current=observed)
+                    self._model_choice = pilot.policy_choice
+                    try:
+                        self._send_model_action(context, image, results, current or observed, kind, target)
+                    finally:
+                        self._model_choice = None
+
+                opening = pilot.build is not None
+                outcome = pilot.feed(observed, send)
+                if outcome == "sent" or (opening and pilot.build is None):
+                    deadline = time.monotonic() + self.TIME_OUT
+                if outcome in ("rules", "blocked"):
+                    logger.warning(f"试镜模型－{pilot.reason}")
+                    return None if outcome == "rules" else False
+                delay = self.CLICK_DELAY - (time.monotonic() - sampled)
+                if outcome == "wait" and delay > 0 and not wait_running(context.tasker, delay):
+                    return True
+            return True
+        except Exception as exc:
+            logger.warning(f"试镜模型－{exc}")
+            return False if pilot and pilot.pending is not None else None
+
+    def _send_model_action(self, context, image, results, observed, kind, target):
+        """复用正式出牌及弹窗处理，模型路径不重试同一输入。"""
+        if context.tasker.stopping:
+            raise InterruptedError("任务已停止")
+        reason = "GKMSUINet"
+        if kind == "play_card":
+            uses = possible_item_uses(self._profile, observed, target)
+            self._play_a_card(context, target["box"], image, results, reason, rule_id="gkmsuinet", item_uses=uses)
+        elif kind == "use_drink_task":
+            turns = observed["battle_state"]["fields"]["turns_remaining"]["value"]
+            self._last_drink_window = turns, tuple((b["slot"], b["identity"]["catalog_id"]) for b in observed["drinks"])
+            effect = (target["identity"].get("reference_effect_dsl") or {}).get("actions")
+            role = self._profile["drink_effects"].get(effect)
+            choice = {"reason": reason, "rule_id": "gkmsuinet"}
+            if self._use_drink(context, image, results, choice, target, observed, model_role=role):
+                if role:
+                    self._used_drink_rules.add(role)
+                if role == "extra":
+                    self._extra_drink_turn = turns
+        elif kind == "end":
+            self._begin_decision("skip_round", image, results, reason=reason, rule_id="gkmsuinet")
+            context.run_task("ProduceRecognitionSkipRound")
+            self._finish_decision(self._wait_until_playable(context))
+            self._reset_window()
+        else:
+            raise ValueError("模型操作类型无效")
 
     def _use_opening_drinks(self, context):
         """开局按瓶数连续使用第一格的饮料。"""
@@ -386,7 +500,7 @@ class ProduceCardsAuto(CustomAction):
                 return False
         return ready if self._capture.verify_battle_target(current, state, target, context=context) else False
 
-    def _use_drink(self, context, image, results, choice, bottle, observation=None):
+    def _use_drink(self, context, image, results, choice, bottle, observation=None, *, model_role=None):
         """选择当前瓶位，确认弹窗后结束这次操作。"""
         self._begin_decision("use_drink_task", image, results, reason=choice["reason"], rule_id=choice["rule_id"], drink_slot=bottle["slot"])
         x, y, w, h = bottle["box"]
@@ -406,7 +520,8 @@ class ProduceCardsAuto(CustomAction):
             logger.warning(f"饮料－第{bottle['slot']}格 {name} 使用未确认")
         elif succeeded:
             logger.info(f"战斗 - 第{bottle['slot']}格使用饮料[{name}]｜{choice['reason']}")
-        selection_role = choice["rule_id"] if succeeded and choice["rule_id"] in ("hold_card", "retrieve_card") else None
+        role = model_role or choice["rule_id"]
+        selection_role = role if succeeded and role in ("hold_card", "retrieve_card") else None
         playable = (self._wait_until_playable(context, 2, drink_selection=selection_role, observation=observation)
                     if selection_role else self._wait_until_playable(context, 2))
         self._finish_decision(playable, framework_action_succeeded=succeeded)
@@ -668,6 +783,7 @@ class ProduceCardsAuto(CustomAction):
         Returns:
             bool: 处于出牌场景时，返回True；不处于出牌场景时，返回False
         """
+        self._wait_ready = False
         count_playable = 0
         count_exit = 0
         read_ahead_done = False
@@ -692,6 +808,7 @@ class ProduceCardsAuto(CustomAction):
             if reco_detail and reco_detail.hit:
                 count_playable += 1
                 if count_playable >= confirmation_count:
+                    self._wait_ready = True
                     return True
             else:
                 count_playable = 0
