@@ -25,13 +25,6 @@ def effect_text(value):
     return value.replace("試験・ステージ中1回", "レッスン中1回")
 
 
-def enchant_description(text):
-    """只校正触发短语，候选 ID 和效果量仍由 master 唯一确定。"""
-    text = re.sub(r"スキルカー[で'ト](?=使用後|(?:の)?パラメータ値)", "スキルカード", text)
-    text = re.sub(r"(?<=すべてのスキルカード)(?=パラメータ値)", "の", text)
-    return text.replace("使用すとに、", "使用するごとに、")
-
-
 @lru_cache(maxsize=16)
 def master_rows(directory, table):
     with (directory / f"{table}.jsonl").open(encoding="utf-8") as source:
@@ -50,6 +43,27 @@ def enchant_index(directory):
         if body:
             mapping.setdefault(body, set()).add(row["id"])
     return mapping
+
+
+@lru_cache(maxsize=1)
+def enchant_readings(directory):
+    """从标准正文生成单处缺字或形近字读法。保留所有冲突 ID，不改写标题、数字和运算符。"""
+    exact = enchant_index(directory)
+    readings = {}
+    boundaries = (
+        (re.compile(r"(?<=使用す)るご(?=とに、)"), ("",)),
+        (re.compile(r"(?<=すべてのスキルカード)の(?=パラメータ値)"), ("",)),
+        (re.compile(r"(?<=スキルカー)ド(?=使用後|(?:の)?パラメータ値)"), ("で", "'", "ト")),
+    )
+    for text, ids in exact.items():
+        for pattern, variants in boundaries:
+            if not (match := pattern.search(text)):
+                continue
+            for variant in variants:
+                reading = text[:match.start()] + variant + text[match.end():]
+                if reading not in exact:
+                    readings.setdefault(reading, set()).update(ids)
+    return exact | readings
 
 
 @lru_cache(maxsize=1)
@@ -74,14 +88,15 @@ def audition_enchant(body, directory, prefix):
     header = re.match(r"^応援(?:(\d+)回)?(?:(\d+)ターン)?[小+×今0-9A-Zx一二]{0,2}", body)
     if not header:
         return None
-    description = enchant_description(body[header.end():])
+    description = body[header.end():]
     if not description:
         return None
-    candidates = set()
-    for text, ids in enchant_index(directory).items():
-        # 说明末尾的数值有时滚出视口；已观察的整句及实际考试范围必须唯一吻合。
-        if description in (text, re.sub(r"\+\d+$", "", text)):
-            candidates.update(item for item in ids if item.startswith(prefix))
+    candidates = {item for item in enchant_readings(directory).get(description, ()) if item.startswith(prefix)}
+    # 尾部数值滚出视口时只查标准文本，不能再叠加缺字纠正。
+    if not candidates:
+        for text, ids in enchant_index(directory).items():
+            if description == re.sub(r"\+\d+$", "", text):
+                candidates.update(item for item in ids if item.startswith(prefix))
     if len(candidates) != 1:
         return None
     key = next(iter(candidates))
@@ -106,8 +121,7 @@ def enchant_limits(key, visible_uses, visible_turns, directory):
 
 def description_enchant(body, directory):
     """完整正文唯一匹配后，读取持续效果的剩余期限与触发计数。"""
-    body = enchant_description(body)
-    candidates = [(text, ids) for text, ids in enchant_index(directory).items() if body.endswith(text) and len(text) >= 18]
+    candidates = [(text, ids) for text, ids in enchant_readings(directory).items() if body.endswith(text) and len(text) >= 18]
     matches = []
     for text, ids in candidates:
         header = re.fullmatch(r"([^0-9]+?)(?:(\d+)回)?(?:(\d+)ターン)?[^0-9]?", body[:-len(text)])
@@ -126,20 +140,23 @@ def description_enchant(body, directory):
 
 
 def card_description(text):
-    text = re.sub(r"好調状_?の場合", "好調状態の場合", effect_text(text))
+    text = effect_text(text)
     text = re.sub(r"[♡♥❤]コスト", "コスト", text.replace("重複不可", "").replace("熱意追加", "熱意"))
     text = re.sub(r"(?:試験|试験)・ステージ(開始時|中強化)", r"レッスン\1", text)
     # 彩色效果图标有时被 OCR 拼进正文，只在已核对的标签边界清理。
     text = re.sub(r"(?:^[内4](?=全力値消費|(?:温存|強気)[12]段階目に変更)|^(?:4日|[B8X])(?=温存)|[+★十](?=(?:温存|強気)(?:[12]段階目)?に変更|元気\+))", "", text)
     text = re.sub(r"(?<=、)[A-Z](?=スキルカード)|(?<=移動)[今★一A-Z]{1,2}(?=スキルカード)", "", text)
     text = re.sub(r"★[A-Z](?=元気\+)", "", text)
-    return text.replace("場合、回スキルカード", "場合、スキルカード").replace("试験", "試験")
+    return text.replace("试験", "試験")
 
 
 def matches_card_description(observed, expected):
     if not expected:
         return False
     if isinstance(observed, (list, tuple)):
+        # 仅在标准正文确有状态条件时核对缺字。单张模糊裁片不能独立补全条件。
+        if "状態の場合" in expected and any("状態の場合" in view for view in observed):
+            observed = [re.sub(r"状_?の場合", "状態の場合", view) for view in observed]
         if any(matches_card_description(view, expected) for view in observed):
             return True
         # 原图能读清限次脚注、去图标图能读清正文时，允许合并两份独立的完整证据。
@@ -344,12 +361,16 @@ def status_header(lines, hud_values=None):
     visible = effect_text(lines[0][1])
     if len(lines) > 1 and re.fullmatch(r"[+−-]?\d+(?:%|回|ターン)?(?:・?\d+ターン)?", effect_text(lines[1][1])):
         visible += effect_text(lines[1][1])
-    body = effect_text("".join(text for _, text in lines))
+    raw = "".join(text for _, text in lines)
+    body = effect_text(raw)
+    # 带推荐标签的详情若只剩标题和数字，不能当成独立的简写状态。
+    if "おすすめ効果" in raw and body == visible and re.fullmatch(r"[^\d]+\d+", body):
+        return None
     condition = re.fullmatch(r"好調(\d+)ターン[^\d]{0,2}パラメータ上昇量を50%増加(\d+)ターン", body)
     if condition:
         turns = int(condition[1])
         return ["parameter_buff", turns, turns] if condition[1] == condition[2] else None
-    review = re.fullmatch(r"好印象(?:おすすめ効果)?(\d+)ターン[^\d]{0,2}ターン終了時、パラメータを(\d+)上昇。"
+    review = re.fullmatch(r"好印象(\d+)ターン[^\d]{0,2}ターン終了時、パラメータを(\d+)上昇。"
                           r"ターン開始時、好印象が1減少。?", body)
     if review:
         return ["review", int(review[1]), -1] if review[1] == review[2] else None
@@ -361,7 +382,7 @@ def status_header(lines, hud_values=None):
         key = {"集中": "lesson_buff", "好調": "parameter_buff", "やる気": "aggressive", "好印象": "review"}[gain[1]]
         return [key + "_gain_multiple", int(gain[2]) / 100, int(gain[3])]
     # 推荐标记不属于状态名称。用标题和说明中的两个独立数值核对やる気。
-    motivation = re.fullmatch(r"やる気(?:おすすめ効果)?(\d+)[^\d]{0,2}元気の増加量を(\d+)増加", body)
+    motivation = re.fullmatch(r"やる気(\d+)[^\d]{0,2}元気の増加量を(\d+)増加", body)
     if motivation:
         actual = (hud_values or {}).get("motivation")
         amount = int(motivation[2])
