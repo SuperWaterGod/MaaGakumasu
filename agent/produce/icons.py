@@ -124,6 +124,49 @@ class UpstreamIcons:
                                 if icon_resources is None or icon_resources.get(kind, {}).get("complete", False)}
         self._last_scan = None
 
+    def hand_art(self, image, box, visible_right):
+        """用重叠手牌仍可见的插画检索卡名。避开分数、底栏、角标和相邻卡，不猜强化等级。"""
+        if "skill_card" not in self.available_kinds:
+            return None
+        x, y, width, height = map(int, box)
+        # 推荐光晕使检测框四边同时扩张，插画本身大小未变。
+        if 265 <= height <= 285 and 202 <= width <= 225:
+            x += (width - 188) // 2
+            y += (height - 250) // 2
+            height = 250
+        scale = height / 250
+        if not (215 <= height <= 290 and x >= 0 and y >= 5 and y + height <= len(image)):
+            return None
+        # 手牌插画上下延展，图标是居中的正方形。以卡高估算比例，给检测框偏差留出边界。
+        limit = min(19, int((visible_right - x - 14) * 28 / (188 * scale)))
+        if limit < 14:
+            return None
+        gallery = load_gallery(str(self.directory), self.idol_id).get("skill_card")
+        if not gallery:
+            return None
+        entries, _, _, originals = gallery
+        views = []
+        for size in (.97, 1, 1.03):
+            h, w = round(scale * size * 214), round(scale * size * 188)
+            for dx in (-4, 0, 4, 8, 12):
+                for dy in (-5, -1, 3):
+                    left, top = max(0, x + dx), y + dy
+                    if left + w > image.shape[1]:
+                        continue
+                    views.append(gray(resize_image(image[top:top+h, left:left+w], 28, 32))[7:24, 5:limit])
+        if not views:
+            return None
+        reference = normalized(originals[:, 30:98:4, 30:30+(limit-5)*4:4].reshape(len(entries), -1))
+        query = normalized(np.stack(views).reshape(len(views), -1))
+        scores = np.einsum("ij,kj->ik", reference, query).max(axis=1)
+        best = int(scores.argmax())
+        name = entries[best]["database_name"].rstrip("+")
+        other = max((s for s, e in zip(scores, entries) if e["database_name"].rstrip("+") != name), default=0)
+        if scores[best] < MATCH_THRESHOLD or scores[best] - other < .10:
+            return None
+        return {"catalog_id": entries[best]["catalog_id"], "similarity": round(float(scores[best]), 4),
+                "margin": round(float(scores[best] - other), 4)}
+
     def lookup(self, image, box, item_kind=None, *, allow_unverified_variant=False):
         """全流派初筛，每个身份至多两图精匹配，分数和分差均通过才确认具体版本。"""
         if (not self.available_kinds or item_kind and item_kind not in self.available_kinds
@@ -375,7 +418,40 @@ class BattleDrinkReader:
         return [slots[i] for i in sorted(slots)]
 
 
-def support_upgrade_marker(image, box):
+def support_flash_view(image, box):
+    """支援动画给整张牌叠白时，恢复局部对比度。仍要求能核对头像与强化标记。"""
+    x, y, width, height = map(int, box)
+    crop = image[y:y + height, x:x + width]
+    if crop.shape[:2] != (height, width) or min(width, height) < 50 or np.mean(crop >= 220) < .93:
+        return None
+    spread = 255 - int(np.percentile(crop, 5))
+    if not 5 <= spread <= 35:
+        return None
+    restored = np.maximum(0, 255 - (255 - crop.astype(np.int16)) * (120 // spread)).astype(np.uint8)
+    if support_upgrade_marker(restored, (0, 0, width, height)):
+        return restored
+    return None
+
+
+def support_title_layers(image, box):
+    """从无遮挡标题的蓝色加号区分支援强化与原有黑色加号。"""
+    from .rewards import components
+
+    x, y, width, height = map(int, box)
+    crop = image[y + int(height * .86):y + height, x:x + width].astype(np.int16)
+    blue, green, red = crop.transpose(2, 0, 1)
+    mask = (blue > 200) & (green > 100) & (blue - red > 120) & (blue - green > 30)
+    centers = []
+    for (left, top, w, h), count in components(mask):
+        if left < width * .5 or not (6 <= w <= 14 and 6 <= h <= 14 and .7 <= w / h <= 1.4 and count >= 15):
+            continue
+        cross = mask[top:top + h, left:left + w]
+        if cross.sum(axis=0).max() >= h * .7 and cross.sum(axis=1).max() >= w * .7:
+            centers.append(top + h / 2)
+    return len(centers) if centers and max(centers) - min(centers) <= 2 else 0
+
+
+def support_upgrade_marker(image, box, *, visible_right=None, extra_plus=False):
     """核对手牌右上方的支援缩略图边框和黄色追加强化号。"""
     from .rewards import components
 
@@ -388,12 +464,21 @@ def support_upgrade_marker(image, box):
     pink = (red > 220) & (green < 110) & (blue > 85) & (red - green > 120) & (blue - green > 40)
     yellow[:int(height * .2)] = False
     # 多张支援卡叠加时，追加强化号随纵向肖像栈下移。
-    yellow[int(height * .65):] = False
+    bottom = int(height * (.80 if extra_plus else .65))
+    yellow[bottom:] = False
     yellow[:, :int(width * .78)] = False
+    # 右邻卡片的属性图标会落入重叠框。保留整张牌的几何比例，只屏蔽不可见区域。
+    if visible_right is not None:
+        yellow[:, max(0, int(visible_right) - x):] = False
+        # 卡名已明确多出一层强化，右侧加号被遮挡时核验仍可见的支援头像左边框。
+        if extra_plus and visible_right - x < width * .94:
+            edge = pink[int(height * .18):int(height * .43), int(width * .67):max(0, int(visible_right) - x)]
+            if edge.size and edge.sum() >= 20 and edge.sum(axis=0).max() >= 8:
+                return True
     for (left, top, w, h), count in components(yellow):
         if not (8 <= w <= 30 and 8 <= h <= 30 and .6 <= w / h <= 1.6 and count >= 35):
             continue
-        if left + w / 2 < width * .86 or not height * .3 <= top + h / 2 <= height * .65:
+        if left + w / 2 < width * .86 or not height * .3 <= top + h / 2 <= bottom:
             continue
         border = pink[max(0, top - int(height * .2)):top - int(height * .05),
                       max(0, left - int(width * .25)):left - int(width * .05)]

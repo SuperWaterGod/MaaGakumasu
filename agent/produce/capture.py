@@ -241,9 +241,9 @@ class DecisionCapture:
             self.context = None
             self._analyzing = False
 
-    def read_battle(self, image, candidates=None, *, context, include_item_conditions=True):
-        """同步返回当前帧的手牌、战斗状态和饮料，供决策读取。"""
-        observation = self._read_battle(self._battle_observer, context, image, candidates)
+    def read_battle(self, image, candidates=None, *, context, include_item_conditions=True, current=None):
+        """读取或复用同一帧的识别结果。记录阶段仍核对图像对象和检测候选。"""
+        observation = self._read_battle(self._battle_observer, context, image, candidates, current)
         if observation is not None and self.selection:
             if include_item_conditions:
                 from .battle_items import battle_item_conditions

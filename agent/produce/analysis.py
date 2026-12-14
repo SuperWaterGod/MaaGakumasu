@@ -16,7 +16,7 @@ from importlib.metadata import version
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from produce.icons import BattleDrinkReader, support_upgrade_marker
+from produce.icons import BattleDrinkReader, support_flash_view, support_title_layers, support_upgrade_marker
 from produce.state import (
     STANCE_NAMES,
     STATE_FIELDS,
@@ -30,7 +30,7 @@ from produce.state import (
     normalized_image,
 )
 from utils.image_io import read_image
-from produce.catalog import SkillCardCatalog, clean, normalize_name
+from produce.catalog import SkillCardCatalog, clean, normalize_name, unique_card_prefix
 from produce.console import RewardConsole, OperationConsole, SettlementConsole, state_lines, hand_summary
 from produce.rewards import RewardReader
 from produce.reporting import read_json
@@ -343,6 +343,7 @@ class OfflineVision:
         self._battle_layout = None
         self.read_ahead = BattleReadAhead(self)
         self.drink_reader = None
+        self.hand_icons = None
         self.ocr_requests = 0
         self._template_frame = None
         self._template_results = {}
@@ -480,7 +481,7 @@ class OfflineVision:
         title = target["identity"]["normalized_name"]
         return any(normalize_name(t["text"]) == title and t["confidence"] >= .70 for t in self._read_title(array, target["title_roi"]))
 
-    def analyze(self, image, catalog, candidates=None):
+    def analyze(self, image, catalog, candidates=None, *, stability_only=False):
         from maa.pipeline import JRecognitionType, JNeuralNetworkDetect
 
         array = normalized_image(image)
@@ -526,6 +527,17 @@ class OfflineVision:
                 title = max(eligible, key=lambda item: len(normalize_name(item["text"])), default=None)
                 identity = catalog.match(title["text"], title["confidence"], allow_overlap=overlap) if title else catalog.match("")
                 views.append({"roi": list(title_roi), "ocr_results": texts, "identity": identity})
+            flash = None
+            if self.hand_icons and not overlap and left == x and right == x + width and bottom == y + height:
+                flash = support_flash_view(array, (x, y, width, height))
+            if flash is not None:
+                texts = self._read_title(flash, (0, top - y, width, bottom - top))
+                for item in texts:
+                    item["box"] = [item["box"][0] + x, item["box"][1] + y, *item["box"][2:]]
+                title = max(texts, key=lambda t: len(normalize_name(t["text"])), default=None)
+                if title and title["confidence"] >= .9:
+                    identity = catalog.match(title["text"], title["confidence"])
+                    views.append({"roi": list(roi), "ocr_results": texts, "identity": identity, "source": "support_flash"})
             accepted = [view for view in views if view["identity"]["database_card_id"]]
             if accepted:
                 # 裁切可能漏掉第二个加号，保留已观察到的最强强化标记证据。
@@ -546,11 +558,27 @@ class OfflineVision:
                     )
                 else:
                     identity.update(status="unknown", card_id=None, database_card_id=None, unknown_reason="conflicting_ocr_views")
+            extra_plus = identity.get("unknown_reason") == "extra_upgrade_markers" and identity.get("name_similarity") == 1
+            support = flash is not None or support_upgrade_marker(
+                array, (x, y, width, height), visible_right=visible_right if overlap else None, extra_plus=extra_plus
+            )
+            layers = (support_title_layers(array, (x, y, width, height))
+                      if self.hand_icons and not overlap and support and identity.get("observed_plus_count") else 0)
+            art = None
+            if (self.hand_icons and overlap and identity.get("status") != "matched"
+                    and identity.get("name_similarity") != 1 and not unique_card_prefix(identity)):
+                art = self.hand_icons.hand_art(array, (x, y, width, height), visible_right)
+            # 右侧追加强化号可能被邻牌挡住。边框只作旁证，由模型结合本场原等级判断。
+            edge = (self.hand_icons and overlap and not extra_plus and identity.get("observed_plus_count")
+                    and support_upgrade_marker(array, (x, y, width, height), visible_right=visible_right, extra_plus=True))
             cards.append(
                 {
                     **candidate,
                     "title_roi": chosen["roi"],
-                    "support_upgrade": support_upgrade_marker(array, (x, y, width, height)),
+                    **({"support_edge": True} if edge else {}),
+                    **({"support_title_layers": layers} if layers else {}),
+                    "support_upgrade": support,
+                    **({"hand_art": art} if art else {}),
                     "ocr_results": chosen["ocr_results"],
                     "identity": identity,
                     "overlap_pixels": right - visible_right if overlap else 0,
@@ -558,10 +586,29 @@ class OfflineVision:
                 }
             )
         result = {"analysis_size": [720, 1280], "source_size": [image.shape[1], image.shape[0]], "cards": cards}
+        if self.hand_icons is not None:
+            # 抽牌和强化白光覆盖卡画时保留原始记录，实际执行须重新取帧。
+            for _, (x, y, width, height) in hand:
+                center = array[y + height // 6:y + height * 5 // 6, x + width // 6:x + width * 5 // 6]
+                if center.size and (center >= 230).mean() > .96:
+                    result["hand_animating"] = True
+                    break
+        if not cards and self.hand_icons is not None:
+            # 复用流水线的本地化空手提示。没有检测框本身不能证明手牌已用完。
+            source = self.context() if callable(self.context) else self.context
+            if source is None:
+                source = getattr(self, "resource", None)
+            node = source.get_node_data("ProduceRecognitionNoCards") if source else None
+            param = (node or {}).get("recognition", {}).get("param", {})
+            if param.get("roi") and param.get("expected"):
+                for token in self._read_title(array, param["roi"]):
+                    if token["confidence"] >= .9 and any(re.search(pattern, token["text"]) for pattern in param["expected"]):
+                        result["empty_hand_evidence"] = token
+                        break
         if getattr(self, "state_reader", None):
             try:
                 layout = self._battle_layout if self._battle_id is not None else None
-                state = self.state_reader.read(array, layout_hint=layout)
+                state = self.state_reader.read(array, layout_hint=layout, stability_only=stability_only)
                 result["battle_state"] = state
                 if self._battle_id is not None and layout is None and state.get("hud_present"):
                     self._battle_layout = state["layout"]
@@ -645,9 +692,9 @@ def analyze_stream(directory, resource, database, aliases=None, *, context=None,
         vision.drink_reader = BattleDrinkReader(vision.recognize, database.parent, reward_reader.catalog, icon_resources)
         decision_frame = None
 
-        def observe(image, candidates):
+        def observe(image, candidates, current=None):
             nonlocal decision_frame
-            result = vision.analyze(image, catalog, candidates)
+            result = vision.analyze(image, catalog, candidates) if current is None else current.copy()
             decision_frame = (image, candidates, result)
             return result
 

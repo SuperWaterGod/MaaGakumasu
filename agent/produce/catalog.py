@@ -20,6 +20,13 @@ def split_variant(text):
     return base, len(normalized) - len(base)
 
 
+def unique_card_prefix(identity):
+    """只接受查库已排除异名歧义的高置信前缀，不据此推断强化等级。"""
+    evidence = identity.get("prefix_evidence") or {}
+    return (identity.get("match_method") == "prefix" and bool(identity.get("database_card_id"))
+            and evidence.get("ambiguous") is False and (identity.get("ocr_confidence") or 0) >= .95)
+
+
 def translated_name(row):
     """读取数据库确认的汉化名称，补齐强化版缺失的加号。"""
     name = row.get("name_zh_cn")

@@ -549,7 +549,7 @@ class BattleStateReader:
         }
         return result
 
-    def read(self, array, *, layout_hint=None):
+    def read(self, array, *, layout_hint=None, stability_only=False):
         errors = []
         self.layout = "exam"
         rgb = array[..., ::-1]
@@ -573,6 +573,14 @@ class BattleStateReader:
             if fields["genki"]["value"] is None and fields["genki"].get("reason") != "conflicting_number_views":
                 fields["genki"] = enlarged_number(
                     array, [591, 169, 126, 45], lambda image, roi: self._ocr(image, roi, errors), maximum=99999)
+            elif not stability_only and fields["genki"].get("reason") == "conflicting_number_views":
+                views = fields["genki"]["value_views"]
+                weak, strong = sorted(views, key=lambda v: v["confidence"])
+                if weak["confidence"] < .85 and strong["confidence"] >= .95:
+                    checks = [enlarged_number(array, v["roi"], lambda image, roi: self._ocr(image, roi, errors), maximum=99999)
+                              for v in views]
+                    if all(c["value"] == strong["value"] and c["confidence"] >= .95 for c in checks):
+                        fields["genki"] = dict(strong, value_views=views, enlarged_views=checks)
             roi = [106, 44, 115, 81]
             raw = self._ocr(array, roi, errors)
             fields["attribute_multiplier_percent"] = number_field(raw, roi, maximum=99999, percent=True)
@@ -627,13 +635,27 @@ class BattleStateReader:
             return state
         if self.layout == "exam":
             state["turn_ring"] = exam_turn_ring(rgb, fields["turns_remaining"]["value"], fields["attribute"]["value"])
-        if self.layout == "exam":
+            if stability_only:
+                # 试镜双帧核验的首样不参与决策，不重复读取分数和状态图标。
+                state["stability_only"] = True
+                return state
             score_roi = player_score_roi(rgb)
             if score_roi:
-                state["fields"]["score"] = number_field(self._ocr(array, score_roi, errors), score_roi, maximum=999999999)
-                if state["fields"]["score"]["value"] is None:
-                    state["fields"]["score"] = enlarged_number(
-                        array, score_roi, lambda image, roi: self._ocr(image, roi, errors), maximum=999999999)
+                score = number_field(self._ocr(array, score_roi, errors), score_roi, maximum=999999999)
+                value = score["value"]
+                if value is None or 0 < value < 10:
+                    read = lambda image, roi: self._ocr(image, roi, errors)
+                    large = enlarged_number(array, score_roi, read, maximum=999999999)
+                    if value is None:
+                        score = large
+                    elif large["value"] is not None and str(large["value"]).startswith(str(value)) and 10 <= large["value"] < 100:
+                        # 排名框背景可能吞掉第二位。仅在放大和左侧短裁片均读到同一完整分数时补齐。
+                        x, y, width, height = score_roi
+                        short = [x, y, min(width, 80), height]
+                        check = number_field(read(array, short), short, maximum=999999999)
+                        if check["value"] == large["value"] and min(check["confidence"], large["confidence"]) >= .95:
+                            score = large
+                state["fields"]["score"] = score
                 state["score_locator"] = "unique_wide_white_player_rank_frame"
             else:
                 state["fields"]["score"] = unknown_field("unsupported_or_ambiguous_score_layout")
