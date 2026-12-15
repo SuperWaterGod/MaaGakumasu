@@ -123,8 +123,26 @@
     },
     "雨夜燕卡片-zh_CN": {
       "type": "select",
-      "default_case": "雨夜燕(荆棘之路)",
+      "default_case": "雨夜燕(Unbalance)",
       "cases": [
+        {
+          "name": "雨夜燕(Unbalance)",
+          "pipeline_override": {
+            "ProduceChooseIdol": {
+              "custom_recognition_param": {
+                "idol_name": "雨夜燕",
+                "song_name": "Unbalance"
+              }
+            },
+            "ProduceChooseNIAEventFlag": {
+              "custom_action_param": {
+                "effect": "感性·集中",
+                "first": "Da",
+                "second": "Vo"
+              }
+            }
+          }
+        },
         {
           "name": "雨夜燕(荆棘之路)",
           "pipeline_override": {
@@ -1740,8 +1758,26 @@
     },
     "有村麻央卡片-zh_CN": {
       "type": "select",
-      "default_case": "有村麻央(标)",
+      "default_case": "有村麻央(Unbalance)",
       "cases": [
+        {
+          "name": "有村麻央(Unbalance)",
+          "pipeline_override": {
+            "ProduceChooseIdol": {
+              "custom_recognition_param": {
+                "idol_name": "有村麻央",
+                "song_name": "Unbalance"
+              }
+            },
+            "ProduceChooseNIAEventFlag": {
+              "custom_action_param": {
+                "effect": "非凡·强气",
+                "first": "Vo",
+                "second": "Vi"
+              }
+            }
+          }
+        },
         {
           "name": "有村麻央(标)",
           "pipeline_override": {
@@ -1971,8 +2007,26 @@
     },
     "月村手毬卡片-zh_CN": {
       "type": "select",
-      "default_case": "月村手毬(「我要说了哦。」)",
+      "default_case": "月村手毬(标)",
       "cases": [
+        {
+          "name": "月村手毬(标)",
+          "pipeline_override": {
+            "ProduceChooseIdol": {
+              "custom_recognition_param": {
+                "idol_name": "月村手毬",
+                "song_name": "标"
+              }
+            },
+            "ProduceChooseNIAEventFlag": {
+              "custom_action_param": {
+                "effect": "感性·集中",
+                "first": "Vo",
+                "second": "Da"
+              }
+            }
+          }
+        },
         {
           "name": "月村手毬(「我要说了哦。」)",
           "pipeline_override": {
@@ -2220,8 +2274,26 @@
     },
     "姬崎莉波卡片-zh_CN": {
       "type": "select",
-      "default_case": "姬崎莉波(SUGAR FLAVOR)",
+      "default_case": "姬崎莉波(标)",
       "cases": [
+        {
+          "name": "姬崎莉波(标)",
+          "pipeline_override": {
+            "ProduceChooseIdol": {
+              "custom_recognition_param": {
+                "idol_name": "姬崎莉波",
+                "song_name": "标"
+              }
+            },
+            "ProduceChooseNIAEventFlag": {
+              "custom_action_param": {
+                "effect": "感性·集中",
+                "first": "Vi",
+                "second": "Da"
+              }
+            }
+          }
+        },
         {
           "name": "姬崎莉波(SUGAR FLAVOR)",
           "pipeline_override": {
@@ -2985,8 +3057,26 @@
     },
     "秦谷美铃卡片-zh_CN": {
       "type": "select",
-      "default_case": "秦谷美铃(荆棘之路)",
+      "default_case": "秦谷美铃(海奏ララバイ)",
       "cases": [
+        {
+          "name": "秦谷美铃(海奏ララバイ)",
+          "pipeline_override": {
+            "ProduceChooseIdol": {
+              "custom_recognition_param": {
+                "idol_name": "秦谷美铃",
+                "song_name": "海奏ララバイ"
+              }
+            },
+            "ProduceChooseNIAEventFlag": {
+              "custom_action_param": {
+                "effect": "理性·干劲",
+                "first": "Vo",
+                "second": "Vi"
+              }
+            }
+          }
+        },
         {
           "name": "秦谷美铃(荆棘之路)",
           "pipeline_override": {

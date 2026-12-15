@@ -918,8 +918,26 @@
     },
     "雨夜燕卡片": {
       "type": "select",
-      "default_case": "雨夜燕(ガラクタロード)",
+      "default_case": "雨夜燕(アンバランス)",
       "cases": [
+        {
+          "name": "雨夜燕(アンバランス)",
+          "pipeline_override": {
+            "ProduceChooseIdol": {
+              "custom_recognition_param": {
+                "idol_name": "雨夜燕",
+                "song_name": "アンバランス"
+              }
+            },
+            "ProduceChooseNIAEventFlag": {
+              "custom_action_param": {
+                "effect": "感性·集中",
+                "first": "Da",
+                "second": "Vo"
+              }
+            }
+          }
+        },
         {
           "name": "雨夜燕(ガラクタロード)",
           "pipeline_override": {
@@ -2535,8 +2553,26 @@
     },
     "秦谷美鈴卡片": {
       "type": "select",
-      "default_case": "秦谷美鈴(ガラクタロード)",
+      "default_case": "秦谷美鈴(海奏ララバイ)",
       "cases": [
+        {
+          "name": "秦谷美鈴(海奏ララバイ)",
+          "pipeline_override": {
+            "ProduceChooseIdol": {
+              "custom_recognition_param": {
+                "idol_name": "秦谷美鈴",
+                "song_name": "海奏ララバイ"
+              }
+            },
+            "ProduceChooseNIAEventFlag": {
+              "custom_action_param": {
+                "effect": "理性·干劲",
+                "first": "Vo",
+                "second": "Vi"
+              }
+            }
+          }
+        },
         {
           "name": "秦谷美鈴(ガラクタロード)",
           "pipeline_override": {
@@ -2817,8 +2853,26 @@
     },
     "有村麻央卡片": {
       "type": "select",
-      "default_case": "有村麻央(標)",
+      "default_case": "有村麻央(アンバランス)",
       "cases": [
+        {
+          "name": "有村麻央(アンバランス)",
+          "pipeline_override": {
+            "ProduceChooseIdol": {
+              "custom_recognition_param": {
+                "idol_name": "有村麻央",
+                "song_name": "アンバランス"
+              }
+            },
+            "ProduceChooseNIAEventFlag": {
+              "custom_action_param": {
+                "effect": "非凡·强气",
+                "first": "Vo",
+                "second": "Vi"
+              }
+            }
+          }
+        },
         {
           "name": "有村麻央(標)",
           "pipeline_override": {
@@ -3048,8 +3102,26 @@
     },
     "月村手毬卡片": {
       "type": "select",
-      "default_case": "月村手毬(「ねえ、言っちゃうよ。」)",
+      "default_case": "月村手毬(標)",
       "cases": [
+        {
+          "name": "月村手毬(標)",
+          "pipeline_override": {
+            "ProduceChooseIdol": {
+              "custom_recognition_param": {
+                "idol_name": "月村手毬",
+                "song_name": "標"
+              }
+            },
+            "ProduceChooseNIAEventFlag": {
+              "custom_action_param": {
+                "effect": "感性·集中",
+                "first": "Vo",
+                "second": "Da"
+              }
+            }
+          }
+        },
         {
           "name": "月村手毬(「ねえ、言っちゃうよ。」)",
           "pipeline_override": {
@@ -3297,8 +3369,26 @@
     },
     "姫崎莉波卡片": {
       "type": "select",
-      "default_case": "姫崎莉波(SUGAR FLAVOR)",
+      "default_case": "姫崎莉波(標)",
       "cases": [
+        {
+          "name": "姫崎莉波(標)",
+          "pipeline_override": {
+            "ProduceChooseIdol": {
+              "custom_recognition_param": {
+                "idol_name": "姫崎莉波",
+                "song_name": "標"
+              }
+            },
+            "ProduceChooseNIAEventFlag": {
+              "custom_action_param": {
+                "effect": "感性·集中",
+                "first": "Vi",
+                "second": "Da"
+              }
+            }
+          }
+        },
         {
           "name": "姫崎莉波(SUGAR FLAVOR)",
           "pipeline_override": {
