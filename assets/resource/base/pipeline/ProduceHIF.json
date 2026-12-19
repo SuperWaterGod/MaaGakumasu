@@ -1,0 +1,276 @@
+{
+  "ProduceHIFMemoryDecide": {
+    "recognition": {
+      "type": "And",
+      "param": {
+        "all_of": [
+          "ProduceHIFAutoTitle",
+          "ProduceDecide"
+        ]
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {
+        "target": [
+          490,
+          1148,
+          36,
+          20
+        ]
+      }
+    },
+    "post_wait_freezes": 500,
+    "next": [
+      "ProduceChooseMemoryNext"
+    ]
+  },
+  "ProduceHIFAutoTitle": {
+    "recognition": {
+      "type": "OCR",
+      "param": {
+        "roi": [
+          43,
+          766,
+          245,
+          211
+        ],
+        "expected": [
+          "おまかせ編成",
+          "自动编成"
+        ]
+      }
+    }
+  },
+  "ProduceHIFSkipRental": {
+    "recognition": {
+      "type": "OCR",
+      "param": {
+        "roi": [
+          43,
+          838,
+          252,
+          62
+        ],
+        "expected": [
+          "レンタル可能",
+          "可租借"
+        ]
+      }
+    }
+  },
+  "ProduceHIFRentalPrompt": {
+    "recognition": {
+      "type": "And",
+      "param": {
+        "all_of": [
+          "ProduceHIFSkipRental",
+          "ProduceNext"
+        ]
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {
+        "target": [
+          490,
+          1150,
+          35,
+          18
+        ]
+      }
+    },
+    "post_wait_freezes": 500,
+    "next": [
+      "ProduceUseItem",
+      "ProduceHIFIncomplete"
+    ]
+  },
+  "ProduceHIFIncompleteTitle": {
+    "recognition": {
+      "type": "OCR",
+      "param": {
+        "roi": [
+          38,
+          906,
+          290,
+          59
+        ],
+        "expected": [
+          "メモリー編成確認",
+          "回忆编成确认"
+        ]
+      }
+    }
+  },
+  "ProduceHIFComplete": {
+    "recognition": {
+      "type": "OCR",
+      "param": {
+        "roi": [
+          455,
+          1123,
+          135,
+          70
+        ],
+        "expected": [
+          "^完了$",
+          "^完成$"
+        ]
+      }
+    }
+  },
+  "ProduceHIFIncomplete": {
+    "recognition": {
+      "type": "And",
+      "param": {
+        "all_of": [
+          "ProduceHIFIncompleteTitle",
+          "ProduceHIFComplete"
+        ]
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {
+        "target": [
+          490,
+          1150,
+          35,
+          18
+        ]
+      }
+    },
+    "post_wait_freezes": 500,
+    "next": [
+      "ProduceUseItem"
+    ]
+  },
+  "ProduceHIFFinal": {
+    "recognition": {
+      "type": "OCR",
+      "param": {
+        "roi": [
+          523,
+          860,
+          95,
+          58
+        ],
+        "expected": [
+          "本戦",
+          "本战"
+        ]
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {}
+    },
+    "post_wait_freezes": 500,
+    "next": [
+      "ProduceHIFFinalIdol"
+    ],
+    "focus": {
+      "Node.PipelineNode.Failed": "请检查体力、选拔回忆和游戏弹窗。"
+    }
+  },
+  "ProduceHIFMemory": {
+    "recognition": {
+      "type": "OCR",
+      "param": {
+        "roi": [
+          475,
+          207,
+          190,
+          50
+        ],
+        "expected": [
+          "選抜試験メモリー",
+          "选拔考试回忆"
+        ]
+      }
+    }
+  },
+  "ProduceHIFFinalIdol": {
+    "recognition": {
+      "type": "And",
+      "param": {
+        "all_of": [
+          "ProduceHIFMemory",
+          "ProduceChooseMemoryNext"
+        ]
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {
+        "target": [
+          340,
+          1080,
+          40,
+          18
+        ]
+      }
+    },
+    "post_wait_freezes": 500,
+    "next": [
+      "ProduceUseItem"
+    ]
+  },
+  "ProduceHIFChangeMemory": {
+    "recognition": {
+      "type": "OCR",
+      "param": {
+        "roi": [
+          539,
+          350,
+          70,
+          40
+        ],
+        "expected": [
+          "変更",
+          "变更"
+        ]
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {
+        "target": [
+          529,
+          363,
+          37,
+          15
+        ]
+      }
+    },
+    "post_wait_freezes": 500,
+    "next": [
+      "ProduceHIFReturn"
+    ]
+  },
+  "ProduceHIFReturn": {
+    "recognition": {
+      "type": "OCR",
+      "param": {
+        "roi": [
+          15,
+          232,
+          124,
+          50
+        ],
+        "expected": [
+          "Pアイテム",
+          "P道具"
+        ]
+      }
+    },
+    "timeout": 300000,
+    "focus": {
+      "Node.Action.Succeeded": "请手动选择选拔回忆并点击「确定 / OK」，返回后继续至开始确认页。"
+    },
+    "next": [
+      "ProduceHIFFinalIdol"
+    ]
+  }
+}

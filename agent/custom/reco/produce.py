@@ -234,6 +234,8 @@ class ProduceChooseIdolAuto(CustomRecognition):
         recognized_name = ""
         recognized_song = ""
 
+        scenario = context.get_node_data("ProduceChooseScenario") or {}
+        hif_selection = scenario.get("attach", {}).get("hif_stage") == "预选拔"
         true_end_detail = context.run_recognition(
             "ProduceChooseIdolTrueEnd",
             argv.image,
@@ -241,11 +243,16 @@ class ProduceChooseIdolAuto(CustomRecognition):
                 "ProduceChooseIdolTrueEnd": {
                     "recognition": "OCR",
                     "expected": ["True", "End"],
-                    "roi": [430, 34, 266, 48],
+                    "roi": [430, 60, 266, 48] if hif_selection else [430, 34, 266, 48],
                 }
             },
         )
-        if true_end_detail and true_end_detail.hit:
+        if hif_selection:
+            # HIF 上方方括号内是卡面标题，实际歌曲显示在姓名下方的音符栏。
+            offset = 22 if true_end_detail and true_end_detail.hit else 0
+            idol_name_roi = [380, 132 + offset, 326, 56]
+            song_name_roi = [444, 194 + offset, 249, 31]
+        elif true_end_detail and true_end_detail.hit:
             logger.debug("识别到True End")
             idol_name_roi = [440, 128, 280, 64]
             song_name_roi = [380, 90, 320, 45]

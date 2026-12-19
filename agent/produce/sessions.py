@@ -100,11 +100,13 @@ def configured_bindings(context):
     difficulty = node("ProduceChooseDifficulty").get("recognition", {}).get("param", {}).get("expected")
     entry = node("ProduceEntryFlag").get("next", [])
     entry_names = [item.get("name") if isinstance(item, dict) else item for item in entry]
+    hif_stage = node("ProduceChooseScenario").get("attach", {}).get("hif_stage")
+    scenario = "NIA" if "ProduceEntryNIA" in entry_names else "初"
     return {
         "configured_idol": idol,
         "idol_selection_enabled": idol_node.get("enabled", True),
-        "difficulty": difficulty,
-        "scenario": "NIA" if "ProduceEntryNIA" in entry_names else "初",
+        "difficulty": hif_stage or difficulty,
+        "scenario": "HIF" if hif_stage else scenario,
         "language": node("ProduceLanguage").get("attach", {}).get("language"),
         "idol_level": None,
         "player_level": None,

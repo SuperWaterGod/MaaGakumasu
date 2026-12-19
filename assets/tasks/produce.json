@@ -214,6 +214,47 @@
             "启用试镜难度降低",
             "试镜手动接管"
           ]
+        },
+        {
+          "name": "HIF",
+          "label": "$HIF",
+          "option": [
+            "HIF阶段"
+          ],
+          "pipeline_override": {
+            "ProduceLoop": {
+              "next": [
+                "ProduceMainPage",
+                "ProduceStart",
+                "[JumpBack]ProduceStartPopUpButtons"
+              ]
+            },
+            "ProduceLastPage": {
+              "enabled": false
+            },
+            "ProduceChooseScenario": {
+              "recognition": {
+                "param": {
+                  "template": [
+                    "produce/produce_mainpage_hif.png"
+                  ],
+                  "threshold": 0.84
+                }
+              }
+            },
+            "ProduceLackAP": {
+              "enabled": false
+            },
+            "ProduceUseItem": {
+              "next": [],
+              "focus": {
+                "Node.Action.Succeeded": "HIF 已停在开始确认页，请核对辅助模式、编成和道具后手动开始。"
+              }
+            },
+            "ProduceLauncher": {
+              "enabled": false
+            }
+          }
         }
       ],
       "label": "$培育难度"
@@ -331,6 +372,113 @@
         }
       ],
       "label": "$「NIA」难度"
+    },
+    "HIF阶段": {
+      "type": "select",
+      "default_case": "预选拔",
+      "cases": [
+        {
+          "name": "预选拔",
+          "label": "$预选拔",
+          "pipeline_override": {
+            "ProduceChooseScenario": {
+              "attach": {
+                "hif_stage": "预选拔"
+              }
+            },
+            "ProduceChooseDifficulty": {
+              "recognition": {
+                "param": {
+                  "roi": [
+                    138,
+                    865,
+                    142,
+                    53
+                  ],
+                  "expected": [
+                    "選抜試験",
+                    "选拔考试",
+                    "预选拔"
+                  ]
+                }
+              },
+              "post_wait_freezes": 500
+            },
+            "ProduceChooseIdolNext": {
+              "recognition": {
+                "param": {
+                  "method": 10001,
+                  "threshold": 0.97
+                }
+              },
+              "post_wait_freezes": 500
+            },
+            "ProduceChooseMemory": {
+              "pre_wait_freezes": 500,
+              "max_hit": 3,
+              "next": [
+                "ProduceHIFMemoryDecide",
+                "ProduceChooseMemory"
+              ]
+            },
+            "ProduceChooseMemoryNext": {
+              "next": [
+                "ProduceUseItem",
+                "ProduceHIFRentalPrompt",
+                "ProduceHIFIncomplete"
+              ]
+            }
+          }
+        },
+        {
+          "name": "本战",
+          "label": "$本战",
+          "option": [
+            "HIF选拔回忆"
+          ],
+          "pipeline_override": {
+            "ProduceChooseScenario": {
+              "attach": {
+                "hif_stage": "本战"
+              },
+              "next": [
+                "ProduceHIFFinal"
+              ]
+            }
+          }
+        }
+      ],
+      "label": "$HIF阶段",
+      "description": "$HIF说明"
+    },
+    "HIF选拔回忆": {
+      "type": "select",
+      "default_case": "沿用当前回忆",
+      "cases": [
+        {
+          "name": "沿用当前回忆",
+          "label": "$沿用当前回忆",
+          "pipeline_override": {
+            "ProduceHIFFinal": {
+              "next": [
+                "ProduceHIFFinalIdol"
+              ]
+            }
+          }
+        },
+        {
+          "name": "手动更换回忆",
+          "label": "$手动更换回忆",
+          "pipeline_override": {
+            "ProduceHIFFinal": {
+              "next": [
+                "ProduceHIFChangeMemory"
+              ]
+            }
+          }
+        }
+      ],
+      "label": "$HIF选拔回忆"
     },
     "使用体力药": {
       "type": "switch",
