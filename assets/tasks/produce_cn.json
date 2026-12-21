@@ -2742,12 +2742,12 @@
           }
         },
         {
-          "name": "十王星南(一番星)",
+          "name": "十王星南(启明星)",
           "pipeline_override": {
             "ProduceChooseIdol": {
               "custom_recognition_param": {
                 "idol_name": "十王星南",
-                "song_name": "一番星"
+                "song_name": "启明星"
               }
             },
             "ProduceChooseNIAEventFlag": {
@@ -3057,15 +3057,15 @@
     },
     "秦谷美铃卡片-zh_CN": {
       "type": "select",
-      "default_case": "秦谷美铃(海奏ララバイ)",
+      "default_case": "秦谷美铃(海奏摇篮曲)",
       "cases": [
         {
-          "name": "秦谷美铃(海奏ララバイ)",
+          "name": "秦谷美铃(海奏摇篮曲)",
           "pipeline_override": {
             "ProduceChooseIdol": {
               "custom_recognition_param": {
                 "idol_name": "秦谷美铃",
-                "song_name": "海奏ララバイ"
+                "song_name": "海奏摇篮曲"
               }
             },
             "ProduceChooseNIAEventFlag": {
