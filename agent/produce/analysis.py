@@ -33,7 +33,7 @@ from produce.catalog import SkillCardCatalog, clean, normalize_name
 from produce.console import RewardConsole, OperationConsole, SettlementConsole, state_lines, hand_summary
 from produce.rewards import RewardReader
 from produce.reporting import read_json
-from produce.settlement import PARAMETER_ICONS, FinalExamTracker, settlement_observation
+from produce.settlement import PARAMETER_ICONS, FinalExamTracker, hif_exam_result, settlement_observation
 
 
 def labeled_value(tokens, labels, pattern):
@@ -790,6 +790,8 @@ def analyze_stream(directory, resource, database, aliases=None, *, context=None,
                         route_pending[event["event_id"]] = result
                     if event["kind"] in ("settlement_observation", "exam_result_observation"):
                         exam_tracker.observe(event, result)
+                        if bindings.get("scenario") == "HIF" and (exam := hif_exam_result(event, result)):
+                            result["hif_exam"] = exam
                         settlement_console.observe(event, result)
                     index.write(json.dumps({
                         "event_id": event["event_id"], "session_id": event.get("session_id"),

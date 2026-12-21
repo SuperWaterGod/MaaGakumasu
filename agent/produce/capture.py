@@ -24,7 +24,9 @@ def produce_fast_mode(context):
 
 
 def produce_battle_rules_enabled(context):
-    """完整模式默认使用流派策略，旧配置也沿用此默认值。"""
+    """预选拔暂用游戏推荐，统一控制资源预检、战斗配置和开局用瓶。"""
+    if (context.get_node_data("ProduceChooseScenario") or {}).get("attach", {}).get("hif_stage") == "预选拔":
+        return False
     return (context.get_node_data("Produce") or {}).get("attach", {}).get("battle_strategy") != "game"
 
 
@@ -176,6 +178,9 @@ class DecisionCapture:
             params = settings.get("action", {}).get("param", {}).get("custom_action_param", {})
             idols_path = database.with_name("idols_cards.json")
             pid = song_id(json.loads(idols_path.read_bytes()), idol.get("idol_name", ""), idol.get("song_name", "")) if idols_path.is_file() else None
+            if bindings.get("difficulty") == "预选拔" and not bindings.get("idol_selection_enabled"):
+                pid = None
+                params = {}
             self.selection = SelectionPolicy(reader.catalog, params.get("effect", ""), pid, bindings.get("scenario"))
             difficulty = bindings.get("difficulty") or []
             skip = bindings.get("node_settings", {}).get("ProduceSkipPreparation", {}).get("enabled", False)

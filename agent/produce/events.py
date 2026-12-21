@@ -528,3 +528,43 @@ class ProduceChooseNIAEventAuto(ProduceChooseEventBase):
         if event:
             return self._make_event("指导", event)
         return None
+
+
+@AgentServer.custom_action("ProduceChooseHIFEventAuto")
+class ProduceChooseHIFEventAuto(ProduceChooseEventAuto):
+    """预选拔沿用偶像偏好与资源判断，优先识别公开课，特别指导只作最后选择。"""
+
+    EVENT_ICON_OFFSET = (39, 36)
+    EVENT_CONFIG = {
+        "Vo": "produce/HIF/Vo.png",
+        "Da": "produce/HIF/Da.png",
+        "Vi": "produce/HIF/Vi.png",
+        "交谈": "produce/NIA/chat.png",
+        "活动": "produce/NIA/activity.png",
+        "外出": "produce/NIA/go_out.png",
+        "指导": "produce/NIA/guide.png",
+    }
+    RUN_TASK_MAP = {"交谈": "ProduceShoppingEntry", "指导": "ProduceGuideEntry"}
+
+    def _get_available_events(self, context, image):
+        events = super()._get_available_events(context, image)
+        if not events:
+            # 授课共用一个图标，只有同时核实三列时才能按左中右推断属性。
+            detail = context.run_recognition("ProduceRecognitionEvent", image, pipeline_override={
+                "ProduceRecognitionEvent": {"recognition": "TemplateMatch", "template": "produce/lesson.png", "roi": [0, 880, 720, 220]}
+            })
+            if detail and detail.hit:
+                boxes = sorted(list(result.box) for result in detail.filtered_results)
+                if len(boxes) == 3:
+                    events = [{name: box} for name, box in zip(("Vo", "Da", "Vi"), boxes)]
+                else:
+                    events = [{"上课": boxes[0]}]
+        return events
+
+    def _is_rest_available(self, context, image):
+        rest = context.run_recognition("ProduceChooseRest", image)
+        return bool(rest and rest.hit)
+
+    def _choose_best_event(self, suggestion, health_data, points, score, events, allow_rest=True):
+        choices = [event for event in events if "指导" not in event]
+        return super()._choose_best_event(suggestion, health_data, points, score, choices or events, allow_rest)

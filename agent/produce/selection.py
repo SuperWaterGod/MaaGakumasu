@@ -103,6 +103,47 @@ def song_id(data, idol, song):
     return ids.pop() if len(ids) == 1 else None
 
 
+# ProduceCustomizeItem 同名动物的触发条件随颜色变化。按颜色和父形态核对，不能只看动物名。
+HIF_BRANCHES = {
+    "赤": {"くま": "课程", "人形": "商店", "ロボ": "差し入れ", "もじゃ": "外出"},
+    "緑": {"インコ": "课程", "うさぎ": "商店", "くま": "差し入れ", "人形": "外出"},
+    "黄": {"ロボ": "课程", "もじゃ": "商店", "インコ": "差し入れ", "うさぎ": "外出"},
+}
+HIF_UPGRADES = {
+    "课程": {"花": "自选饮料", "リボン": "换牌", "羽": "高稀有度选牌"},
+    "商店": {"花": "饮料折扣", "リボン": "强化折扣", "メダル": "删牌折扣", "羽": "购卡折扣"},
+    "差し入れ": {"花": "换牌", "リボン": "高稀有度选牌", "メダル": "全牌组换牌", "羽": "强化选牌"},
+    "外出": {"花": "换牌", "リボン": "复制", "メダル": "强化", "羽": "删牌"},
+}
+
+
+def hif_item_options(current, upgrade):
+    """按父形态生成本次可选名称。仅用于比较面板候选，不推断未出现的选项。"""
+    if not upgrade:
+        return {"ポーチ(赤)": "回复体力", "ポーチ(緑)": "P 点", "ポーチ(黄)": "饮料"}
+    match = re.fullmatch(r"(.+)\(([赤緑黄])\)", current)
+    if not match:
+        return {}
+    shape, color = match.groups()
+    branches = HIF_BRANCHES[color]
+    if shape == "ポーチ":
+        return {f"{animal}({color})": action for animal, action in branches.items()}
+    if shape not in branches:
+        return {}
+    return {prefix + current: benefit for prefix, benefit in HIF_UPGRADES[branches[shape]].items()}
+
+
+def choose_hif_item(current, candidates):
+    """精简模式与无法确定流派或候选时的固定偏好。"""
+    if not current:
+        preferred = ("ポーチ(赤)", "痛包(红)", "痛包(紅)")
+    elif current.startswith(("ポーチ", "痛包")):
+        preferred = ("くま(", "熊(")
+    else:
+        preferred = ("羽くま(", "羽熊(")
+    return next((i for i, name in enumerate(candidates) if name.startswith(preferred)), 0)
+
+
 class SelectionPolicy:
     def __init__(self, catalog, effect, idol_id, scenario):
         self.catalog = catalog
@@ -143,6 +184,44 @@ class SelectionPolicy:
             if len(versions.get(1, ())) == 1:
                 for key in versions.get(0, ()):
                     self.upgrades[key] = next(iter(versions[1]))
+
+    def choose_hif_item(self, current, candidates, upgrade):
+        """沿用流派奖励的目标和持有记录，按缺牌、强化、补给需求排列预选拔道具。"""
+        goals = rules()["profiles"].get(self.effect)
+        if not goals:
+            return None
+        # 名称 OCR 已做 NFKC。基础形态的汉化别名来自奖励库，未知动物名不猜测。
+        aliases = {"痛包(红)": "ポーチ(赤)", "痛包(绿)": "ポーチ(緑)", "痛包(黄)": "ポーチ(黄)"}
+        options = hif_item_options(aliases.get(current, current), upgrade)
+        candidates = [aliases.get(name, name) for name in candidates]
+        choices = {options[name]: i for i, name in enumerate(candidates) if name in options and candidates.count(name) == 1}
+        if not choices:
+            return None
+
+        core = self.build.get("cards", {})
+        needs_upgrade = any(count and key in self.upgrades and core.get(self.rows[key]["name"].rstrip("+"), {}).get("upgrade")
+                            for key, count in self.deck_copies.items())
+        target = max(goals, key=lambda goal: goal["grade"])["role"]
+        if target not in LABELS:
+            return None
+        # 专门的转分牌缺失时优先增加选牌机会。通用增益流派优先补给，避免把随机饮料当作必得核心牌。
+        missing = target.endswith("_score") and not any(
+            target in self.roles[key] for key in self.owned if self.catalog.ids[key][0] == "skill_card"
+        )
+        if needs_upgrade:
+            reason = "已有待强化的流派核心牌"
+            order = ("P 点", "回复体力", "饮料", "商店", "外出", "课程", "差し入れ",
+                     "强化折扣", "强化", "强化选牌", "复制", "自选饮料", "删牌折扣", "删牌")
+        elif missing:
+            reason = f"尚未识别到{LABELS[target]}牌"
+            order = ("P 点", "饮料", "回复体力", "差し入れ", "商店", "课程", "外出",
+                     "购卡折扣", "强化选牌", "高稀有度选牌", "全牌组换牌", "换牌", "强化折扣", "强化")
+        else:
+            reason = f"围绕{LABELS[target]}补充饮料或优化现有牌组"
+            order = ("饮料", "P 点", "回复体力", "课程", "商店", "外出", "差し入れ",
+                     "自选饮料", "饮料折扣", "复制", "删牌", "删牌折扣", "强化选牌", "高稀有度选牌")
+        benefit = next((item for item in order if item in choices), next(iter(choices)))
+        return choices[benefit], f"{self.effect} · {reason}，优先{benefit}"
 
     def observe(self, ids):
         for key in set(ids).intersection(self.rows) - self.owned:

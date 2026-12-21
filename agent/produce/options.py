@@ -2,6 +2,7 @@
 
 import json
 import random
+import unicodedata
 from typing import Any, Dict, List, Optional
 
 from utils import logger
@@ -12,9 +13,11 @@ from maa.agent.agent_server import AgentServer
 
 from .icons import drink_scroll
 from .state import PRODUCE_FRAME_SIZE, scale_box, normalized_image, produce_observation, read_produce_health, read_produce_attributes
+from .capture import produce_fast_mode
 from .console import log_operation
+from .rewards import rgb_image, orange_mask
 from .sessions import SESSIONS
-from .selection import debug_choice
+from .selection import debug_choice, choose_hif_item
 
 
 @AgentServer.custom_action("ProduceChooseWorkAuto")
@@ -160,7 +163,11 @@ class ProduceChooseOptionsAuto(CustomAction):
         target_box = None
         if options and all("null" in option for option in options):
             choice = "null"
-            target_box = random.choice(options)[choice]
+            if (context.get_node_data("ProduceChooseScenario") or {}).get("attach", {}).get("hif_stage") == "预选拔":
+                # 预选拔外出的上方选项可能因点数不足而变灰。
+                target_box = max(options, key=lambda option: option[choice][1])[choice]
+            else:
+                target_box = random.choice(options)[choice]
         elif options:
             preferred = third if random.random() < self.THIRD_ATTR_PROBABILITY else self.second
             boxes = {name: box for option in options for name, box in option.items()}
@@ -544,11 +551,86 @@ class ProduceKeepDrinkAuto(CustomAction):
 
 
 
-def record_option(context, event, action, image, observations, policy_inputs, **details):
+@AgentServer.custom_action("ProduceHIFItemAuto")
+class ProduceHIFItemAuto(CustomAction):
+    """预览三个大图标，只选择候选。实际领取和执行由对应流水线按钮完成。"""
+
+    CENTERS = (144, 360, 576)
+
+    @staticmethod
+    def _name(context, image, node):
+        result = context.run_recognition(node, image)
+        if not result or not result.hit:
+            return ""
+        text = "".join(entry.text for entry in result.filtered_results)
+        return unicodedata.normalize("NFKC", text).replace(" ", "")
+
+    @staticmethod
+    def _selected(image, x, upgrade):
+        # 只看选中框的左右上角，避开相邻候选的边框及道具本身。
+        y = 771 if upgrade else 745
+        band = orange_mask(rgb_image(image[y - 12:y + 14]))
+        return band[:, x - 101:x - 72].sum() >= 100 and band[:, x + 72:x + 101].sum() >= 100
+
+    def _preview(self, context, index, upgrade):
+        tasker = context.tasker
+        x = self.CENTERS[index]
+        for attempt in range(10):
+            if attempt in (0, 5) and not click_running(tasker, x, 888 if upgrade else 864):
+                return None
+            if not wait_running(tasker, 0.25):
+                return None
+            image = tasker.controller.post_screencap().wait().get()
+            if image is None or tasker.stopping:
+                return None
+            image = normalized_image(image)
+            if self._selected(image, x, upgrade):
+                return image
+        return None
+
+    def run(self, context, argv):
+        upgrade = json.loads(argv.custom_action_param)["upgrade"]
+        node = "ProduceHIFUpgradeName" if upgrade else "ProduceHIFItemName"
+        current = ""
+        candidates = []
+        for index in range(len(self.CENTERS)):
+            image = self._preview(context, index, upgrade)
+            if image is None:
+                logger.warning("HIF 道具－未确认候选高亮，停止选择")
+                return False
+            if upgrade and not current:
+                current = self._name(context, image, "ProduceHIFCurrentName")
+            candidates.append(self._name(context, image, node))
+
+        fast = produce_fast_mode(context)
+        session = None if fast else SESSIONS.get(context)
+        policy = session["capture"].selection if session else None
+        decision = policy.choose_hif_item(current, candidates, upgrade) if policy else None
+        if decision:
+            selected, reason = decision
+        else:
+            selected = choose_hif_item(current, candidates)
+            reason = "精简模式固定偏好" if fast else "未确认流派或道具分支，使用固定偏好"
+        if selected != len(candidates) - 1:
+            image = self._preview(context, selected, upgrade)
+            if image is None:
+                return False
+        name = candidates[selected] or f"第 {selected + 1} 项（名称未识别）"
+        if not fast:
+            logger.info(f"HIF 道具－{name} · {reason}")
+        record_option(context, "HIF 道具", f"选择 {name}", image, {}, {"current": current, "upgrade": upgrade},
+                      policy="hif_profile" if decision else "hif_default", reason=reason,
+                      candidates=[{label or f"第 {i + 1} 项（名称未识别）": [x - 96, 771 if upgrade else 745, 192, 192]}
+                                  for i, (x, label) in enumerate(zip(self.CENTERS, candidates))],
+                      selected_index=selected, actual_point=[self.CENTERS[selected], 888 if upgrade else 864])
+        return True
+
+
+def record_option(context, event, action, image, observations, policy_inputs, *, policy="existing_auto", **details):
     """记录已有选项动作，不改变控制流和返回值。"""
     log_operation(event, action, observations)
     session = SESSIONS.get(context)
     if session:
         session["capture"].record("option_choice", image=image, context=context, save_frame=True, title=event, action=action,
                                   observations=observations, policy_inputs_with_fallbacks=policy_inputs,
-                                  policy="existing_auto", game_action_confirmed=None, **details)
+                                  policy=policy, game_action_confirmed=None, **details)

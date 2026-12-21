@@ -219,7 +219,7 @@ def region_reading(tokens, roi, field, read_ocr=None, parse_number=parsed_value)
 
 def final_evaluation_panel(tokens, read_ocr=None):
     headings = [item for item in eligible(tokens) if
-                re.fullmatch(r"最終プロデュース評価|最终培育评价|最終培育評價", text_value(item["text"]))
+                re.fullmatch(r"最終プロデュース評価|最终培育评价|最終培育評價|選抜試験評価|选拔考试评价|選拔考試評價", text_value(item["text"]))
                 and 80 <= item["box"][1] <= 270]
     if len(headings) != 1 or not any(re.search(r"TAP.*(?:次|下)|点击.*继续|點擊.*繼續", text_value(item["text"]), re.I)
                                      and item["box"][1] >= 1050 for item in eligible(tokens)):
@@ -347,6 +347,12 @@ def read_fields(tokens, read_ocr=None):
     if panel is not None:
         return panel
     result = {field: unknown("final_evaluation_label_missing") for field in FIELDS}
+    # 选拔回忆的三维在属性名下方，左右还有星级和体力，下一行是百分比。
+    if any(re.fullmatch(r"選抜試験|选拔考试|選拔考試", text_value(t["text"])) and inside(t, [350, 350, 170, 65]) for t in tokens):
+        for field, x in (("Vo", 245), ("Da", 377), ("Vi", 518)):
+            if any(inside(t, [x - 15, 575, 130, 40]) and re.fullmatch(LABELS[field], text_value(t["text"])) for t in tokens):
+                result[field] = region_reading(tokens, [x, 615, 83, 26], field, read_ocr)
+        return result
     if not any(PAGE_LABEL.search(text_value(token["text"])) for token in tokens):
         return result
     for field in FIELDS:
@@ -406,6 +412,24 @@ def ranking_observation(tokens):
         return None
     return {"score": {"value": int(re.sub(r"\D", "", scores[0]["text"])), "status": "observed", "evidence": [logs[0], scores[0]]},
             "place": {"value": int(ranks[0]["text"][0]), "status": "observed", "evidence": [logs[0], ranks[0]]}}
+
+
+def hif_exam_result(event, observation):
+    """旧版败退也曾触发突破节点，按本人日志按钮定位成绩，不能取榜首。"""
+    if event.get("node") not in {"ProduceHIFPassed", "ProduceHIFFailed"}:
+        return None
+    tokens = eligible(observation.get("raw_ocr") or [])
+    rounds = [int(m[1]) for t in tokens if inside(t, [15, 145, 250, 70])
+              and (m := re.fullmatch(r"第([1-3])(?:回|轮|輪)(?:結果|结果)", text_value(t["text"]).replace(" ", "")))]
+    markers = [y for y in (330, 592) for t in tokens
+               if inside(t, [585, y - 30, 100, 60]) and text_value(t["text"]) in {"ログ", "日志", "日誌"}]
+    if len(markers) != 1:
+        return None
+    y = markers[0]
+    scores = [int(m[1].replace(",", "")) for t in tokens if inside(t, [195, y, 170, 50])
+              and (m := re.fullmatch(r"(\d{1,3}(?:,\d{3})+|\d+)Pt", text_value(t["text"]).replace(" ", ""), re.I))]
+    return {"event_id": event["event_id"], "round": rounds[0] if len(rounds) == 1 else None,
+            "outcome": "passed" if y == 330 else "failed", "score": scores[0] if len(scores) == 1 else None}
 
 
 class FinalExamTracker:

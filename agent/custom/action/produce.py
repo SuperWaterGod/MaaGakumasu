@@ -6,10 +6,10 @@ from utils import logger
 from maa.context import Context
 from produce.icons import load_gallery, icon_operation_available
 from produce.battle import ProduceCardsAuto
-from produce.events import ProduceChooseEventAuto, ProduceChooseEventBase, ProduceChooseNIAEventAuto
+from produce.events import ProduceChooseEventAuto, ProduceChooseEventBase, ProduceChooseHIFEventAuto, ProduceChooseNIAEventAuto
 from produce.capture import ROOT, produce_fast_mode, produce_battle_rules_enabled
 from produce.console import reward_title
-from produce.options import ProduceKeepDrinkAuto, ProduceChooseWorkAuto, ProduceChooseMirrorAuto, ProduceChooseOptionsAuto
+from produce.options import ProduceHIFItemAuto, ProduceKeepDrinkAuto, ProduceChooseWorkAuto, ProduceChooseMirrorAuto, ProduceChooseOptionsAuto
 from produce.rewards import observe_reward_page
 from produce.sessions import SESSIONS
 from maa.custom_action import CustomAction
@@ -32,7 +32,7 @@ __all__ = [
     "ProduceChooseEventBase", "ProduceChooseEventAuto", "ProduceChooseNIAEventAuto", "ProduceCardsAuto",
     "ProduceChooseWorkAuto", "ProduceChooseOptionsAuto", "ProduceChooseMirrorAuto", "ProduceKeepDrinkAuto",
     "ProduceRewardObserve", "ProduceRewardConfirm", "ProduceSkipShowAuto",
-    "ProduceEditChoice", "ProduceSettlementClick",
+    "ProduceEditChoice", "ProduceSettlementClick", "ProduceChooseHIFEventAuto", "ProduceHIFItemAuto",
 ]
 
 
@@ -43,9 +43,10 @@ class ProduceEditChoice(CustomAction):
     def run(self, context, argv):
         if context.tasker.stopping:
             return False
-        operation = json.loads(argv.custom_action_param)["operation"]
+        params = json.loads(argv.custom_action_param)
+        operation = params["operation"]
         session = SESSIONS.get(context)
-        default = [140, 760] if operation.startswith("strengthen") else [140, 450]
+        default = params.get("first", [140, 760] if operation.startswith("strengthen") else [140, 450])
         point = default
         target = None
         if operation == "strengthen_repeat":
@@ -132,6 +133,11 @@ class ProduceResourcesReady(CustomAction):
     def run(self, context, argv):
         if produce_fast_mode(context):
             return not context.tasker.stopping
+        use_rules = produce_battle_rules_enabled(context)
+        if not use_rules and (context.get_node_data("Produce") or {}).get("attach", {}).get("battle_strategy") != "game":
+            context.run_action("ProduceResourceWarning", pipeline_override={
+                "ProduceResourceWarning": {"focus": {"Node.ActionNode.Succeeded": "HIF 预选拔暂未接入流派出牌，本次使用游戏推荐。"}}
+            })
         produce_resources_status.cache_clear()
         load_gallery.cache_clear()
         status, database_error = produce_resources_status(ROOT)
@@ -168,7 +174,7 @@ class ProduceResourcesReady(CustomAction):
                 warnings.append(fallback + "缺图的奖励会尝试读取详情页的文字。")
         if warnings:
             warnings.append("下次培育前，在「一键培育」中勾选并运行「更新数据库和素材」即可补齐。")
-        if produce_battle_rules_enabled(context):
+        if use_rules:
             try:
                 load_battle_rules(data_directory(ROOT) / BATTLE_RULES_NAME)
             except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:

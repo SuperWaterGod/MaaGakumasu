@@ -36,11 +36,13 @@ ROUTE_NODES = {
     "ProduceChooseStrengthenClick": "strengthen",
     "ProduceChooseStrengthen": "strengthen_confirm",
     "ProduceChooseStrengthenConfirm": "shop_confirm",
+    "ProduceHIFChangeSource": "delete_copy_exchange",
     "ProduceChooseDeleteFlag": "delete_copy_exchange",
     "ProduceChooseDeleteClick": "delete_copy_exchange_confirm",
 }
 # 截图只在实际选牌／确认位置保存；奖励和商店使用各自的稳定页面入口。
 ROUTE_SCREENSHOT_NODES = {
+    "ProduceHIFChangeSource",
     "ProduceChooseStrengthenClick", "ProduceChooseStrengthen", "ProduceChooseDeleteFlag", "ProduceChooseDeleteClick",
     "ProduceShoppingDeleteConfirm", "ProduceChooseStrengthenConfirm",
 }
@@ -51,19 +53,21 @@ PREPARATION_NODES = {
     "ProduceChooseSupportNext",
     "ProduceChooseMemoryNext",
 }
-SETTLEMENT_NODES = {"ProduceGeneration", "ProduceFinished"}
+SETTLEMENT_NODES = {"ProduceGeneration", "ProduceFinished", "ProduceHIFExamBonus"}
 SETTLEMENT_ENTRIES = SETTLEMENT_NODES | {"ProduceEnd"}
 SETTLEMENT_SCREENSHOT_NODES = SETTLEMENT_NODES | {
-    "ProduceNext", "ProduceEndNext", "ProduceButton", "ProduceNIAButton",
+    "ProduceNext", "ProduceEndNext", "ProduceButton", "ProduceNIAButton", "ProduceHIFButton", "ProduceHIFPassed", "ProduceHIFFailed",
 }
 SETTLEMENT_NAVIGATION = {
-    "ProduceNext", "ProduceEndNext", "ProduceButton", "ProduceNIAButton", "ProduceDecide", "DecideButton",
+    "ProduceNext", "ProduceEndNext", "ProduceButton", "ProduceNIAButton", "ProduceHIFButton", "ProduceHIFPassed", "ProduceHIFFailed",
+    "ProduceDecide", "DecideButton",
     "CloseRoundButton", "ProduceEventResultButton", "ProduceSkip", "ProduceSkipED",
     "ProduceSkipChatFlag", "ProduceYes", "ProduceFollow", "Click_1",
 }
-PROCESS_NODES = {'ProduceShoppingFlag', 'ProduceGeneration', 'ProduceRecognitionWorkOptions', 'ProduceLackAPDecide', 'ProduceChooseIdolFirstDecide', 'ProduceNIAFailedRetryLastChallenge', 'ProduceExit', 'ProduceFailedStop', 'ProduceChooseDeleteFlag', 'ProduceChooseEventRecommend', 'ProduceWorkFlag', 'ProduceChooseGetFlag', 'ProduceFailedFlag', 'ProduceFailedRetryConfirm', 'ProduceNIAFailedFlag', 'ProduceLackAPCancel', 'ProduceChooseFirst', 'ProduceChooseStrengthenClick', 'ProduceSkipED', 'ProduceKeepDrinkFlag', 'ProduceNIAFailedRetryConfirm', 'ProduceHomeFlag', 'ProduceMirrorFlag', 'ProduceGuideFlag', 'ProduceLackAP', 'ProduceEnd', 'ProduceBackHome', 'ProduceChooseRecommend'}
+PROCESS_NODES = {'ProduceHIFRetry', 'ProduceHIFStop', 'ProduceShoppingFlag', 'ProduceGeneration', 'ProduceRecognitionWorkOptions', 'ProduceLackAPDecide', 'ProduceChooseIdolFirstDecide', 'ProduceNIAFailedRetryLastChallenge', 'ProduceExit', 'ProduceFailedStop', 'ProduceChooseDeleteFlag', 'ProduceChooseEventRecommend', 'ProduceWorkFlag', 'ProduceChooseGetFlag', 'ProduceFailedFlag', 'ProduceFailedRetryConfirm', 'ProduceNIAFailedFlag', 'ProduceLackAPCancel', 'ProduceChooseFirst', 'ProduceChooseStrengthenClick', 'ProduceSkipED', 'ProduceKeepDrinkFlag', 'ProduceNIAFailedRetryConfirm', 'ProduceHomeFlag', 'ProduceMirrorFlag', 'ProduceGuideFlag', 'ProduceLackAP', 'ProduceEnd', 'ProduceBackHome', 'ProduceChooseRecommend'}
 ENTRY_NODES = {"ProduceStart", "ProduceContinue", "ProduceSkipPreparation", "ProduceEntryFlag"}
-GAMEPLAY_NODES = {"ProduceEntry", "ProduceEntryNIA"}
+GAMEPLAY_NODES = {"ProduceEntry", "ProduceEntryNIA", "ProduceEntryHIF", "ProduceHIFResume"}
+EVENT_NODES = {"ProduceChooseEventFlag", "ProduceChooseNIAEventFlag", "ProduceChooseHIFEventFlag"}
 
 
 def session_directory_name(bindings):
@@ -101,10 +105,14 @@ def configured_bindings(context):
     entry = node("ProduceEntryFlag").get("next", [])
     entry_names = [item.get("name") if isinstance(item, dict) else item for item in entry]
     hif_stage = node("ProduceChooseScenario").get("attach", {}).get("hif_stage")
+    difficulty_next = node("ProduceChooseDifficulty").get("next", [])
+    skipped = hif_stage == "预选拔" and any(
+        (edge.get("name") if isinstance(edge, dict) else edge) == "ProduceChooseIdolNext" for edge in difficulty_next
+    )
     scenario = "NIA" if "ProduceEntryNIA" in entry_names else "初"
     return {
         "configured_idol": idol,
-        "idol_selection_enabled": idol_node.get("enabled", True),
+        "idol_selection_enabled": idol_node.get("enabled", True) and not skipped,
         "difficulty": hif_stage or difficulty,
         "scenario": "HIF" if hif_stage else scenario,
         "language": node("ProduceLanguage").get("attach", {}).get("language"),
@@ -119,6 +127,7 @@ def configured_bindings(context):
                 "ProduceChooseScenario",
                 "ProduceChooseEventFlag",
                 "ProduceChooseNIAEventFlag",
+                "ProduceChooseHIFEventFlag",
                 "ProduceSkipPreparation",
                 "ProduceEntryFlag",
             )
@@ -211,6 +220,7 @@ class ProduceSessions:
             ROOT / "agent/utils/image_io.py",
             ROOT / "agent/custom/action/produce.py",
             *sorted((resource / "pipeline").glob("Produce*.json")),
+            *sorted((resource / "image/produce/HIF").glob("*.png")),
             *sorted((resource / "image/produce/settlement").glob("*.png")),
         ]
         version_hashes = {
@@ -485,15 +495,20 @@ class ProduceContextSink(ContextEventSink):
                 return
             receipt = session.get("await_reward_transition")
             edit = session.get("confirmed_card_edit")
-            if edit and detail.name in {"ProduceChooseGetFlag", "ProduceChooseStrengthenFlag", "ProduceChooseEventFlag",
-                                        "ProduceChooseNIAEventFlag", "ProduceShoppingFlag", "ProduceCardsFlag", "ProduceKeepDrinkFlag"}:
+            if edit and detail.name in EVENT_NODES | {
+                "ProduceChooseGetFlag", "ProduceChooseStrengthenFlag", "ProduceShoppingFlag", "ProduceCardsFlag", "ProduceKeepDrinkFlag"
+            }:
                 session["capture"].selection.apply_edit(*session.pop("confirmed_card_edit"))
-            if receipt and detail.name in {"ProduceKeepDrinkFlag", "ProduceChooseStrengthenFlag",
-                                           "ProduceChooseDeleteFlag", "ProduceChooseEventFlag", "ProduceChooseNIAEventFlag",
-                                           "ProduceShoppingFlag", "ProduceCardsFlag"}:
+            if receipt and detail.name in EVENT_NODES | {
+                "ProduceKeepDrinkFlag", "ProduceChooseStrengthenFlag", "ProduceChooseDeleteFlag", "ProduceHIFChangeSource",
+                "ProduceShoppingFlag", "ProduceCardsFlag"
+            }:
                 if session["capture"].selection:
                     session["capture"].selection.acquired(receipt["selected"], receipt.get("base_name"))
                 session.pop("await_reward_transition")
+            # 从考试结果页直接续跑时，没有此前的战斗退出事件开启采集窗口。
+            if session and detail.name in {"ProduceHIFPassed", "ProduceHIFFailed"}:
+                session["post_battle_window"] = True
             if session and (detail.name in (set(ROUTE_NODES) | PREPARATION_NODES | SETTLEMENT_ENTRIES)
                             or (capture_window(session) and detail.name in SETTLEMENT_NAVIGATION)):
                 reco = context.tasker.get_recognition_detail(detail.reco_id)
@@ -548,9 +563,8 @@ class ProduceContextSink(ContextEventSink):
                 "ProduceFailedRetry",
                 "ProduceNIAFailedRetry",
                 "ProduceCardsFlag",
-                "ProduceChooseEventFlag",
-                "ProduceChooseNIAEventFlag",
             }
+            | EVENT_NODES
         )
         if detail.name not in watched:
             return
@@ -593,7 +607,7 @@ class ProduceContextSink(ContextEventSink):
                 })
                 origin.update(entry_mode="fresh", preparations={}, recognitions={},
                               preparation_started_at=datetime.now(timezone.utc).isoformat())
-            if name in {"ProduceCardsFlag", "ProduceChooseEventFlag", "ProduceChooseNIAEventFlag", "ProduceChooseGetFlag"}:
+            if name in EVENT_NODES | {"ProduceCardsFlag", "ProduceChooseGetFlag"}:
                 session = SESSIONS.get(context)
                 if session:
                     session.pop("post_battle_window", None)
@@ -775,10 +789,16 @@ class ProduceContextSink(ContextEventSink):
             if decision:
                 session["pending"].append(decision)
         if noti_type == NotificationType.Succeeded:
-            if name in {"ProduceFailedStop", "ProduceNIAFailedStop"}:
+            if name == "ProduceHIFStop":
+                session["settlement_window"] = True
+                session["state"]["ending_phase_started"] = True
+                SESSIONS.persist(session)
+            elif name in {"ProduceFailedStop", "ProduceNIAFailedStop"}:
                 session["state"]["failure_stop_observed"] = True
                 SESSIONS.persist(session)
             elif name == "ProduceBackHome":
+                if session.get("settlement_window") and session["state"]["bindings"].get("scenario") == "HIF":
+                    session["state"]["settlement_observed"] = True
                 SESSIONS.close(
                     key, "failure_returned_home" if session["state"].get("failure_stop_observed") else "returned_home", terminal=True
                 )

@@ -16,7 +16,7 @@ if __name__ == "__main__" and __package__ is None:
 
 from produce.audit import enrich_report, analysis_records
 from produce.replay import render_replay
-from produce.settlement import FinalExamTracker, evaluation_check, ranking_observation
+from produce.settlement import FinalExamTracker, hif_exam_result, evaluation_check, ranking_observation
 
 
 def read_json(path):
@@ -63,6 +63,8 @@ def build_report(session_directory: Path, output_directory: Path | None = None, 
     battles = []
     settlements = []
     exam_results = []
+    hif_exams = {}
+    attempts = Counter()
     preparations = []
     observed_hand_cards = {}
     segments = []
@@ -194,6 +196,12 @@ def build_report(session_directory: Path, output_directory: Path | None = None, 
                     entry["derived"] = refreshed
                 (settlements if event["kind"] == "settlement_observation" else exam_results).append(entry)
                 observation = (entry.get("derived") or {}).get("observation") or {}
+                if session["bindings"].get("scenario") == "HIF" and len(battles) not in hif_exams:
+                    exam = observation.get("hif_exam") or hif_exam_result(event, observation)
+                    if exam:
+                        number = exam["round"]
+                        attempts[number] += 1
+                        hif_exams[len(battles)] = {**exam, "attempt": attempts[number] if number else None}
                 if nia_tracker:
                     # 使用当时保存的 OCR 重建旧报告，无需原图；已经确认的旧读数仍可沿用。
                     stored = observation.get("final_audition")
@@ -286,6 +294,7 @@ def build_report(session_directory: Path, output_directory: Path | None = None, 
         "final_exam": final_exam,
         "final_audition": final_audition,
         "exam_result_observations": exam_results,
+        "hif_exams": list(hif_exams.values()),
         "evaluation_check": formula_check,
         "settlement_fields_complete": settlement_complete,
         "unresolved_settlement_fields": [key for key, item in final_settlement.items() if item["value"] is None],

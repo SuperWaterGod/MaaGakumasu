@@ -10,7 +10,7 @@ from dataclasses import field, dataclass
 from urllib.parse import quote
 
 from .state import selected_card
-from .console import drink_names, reward_reason, final_exam_summary
+from .console import drink_names, reward_reason, hif_exam_summary, final_exam_summary
 
 LABELS = {"score": "分数", "rank": "评级", "stamina": "体力", "genki": "元气", "turns_remaining": "剩余回合",
           "attribute": "属性", "attribute_multiplier_percent": "属性倍率", "health": "体力", "points": "P 点",
@@ -24,10 +24,11 @@ SHOP_STEPS = {"ProduceShoppingBuySale": "选择折扣商品", "ProduceShoppingBu
               "ProduceShoppingDecide": "确认购物", "ProduceShoppingDrinkFull": "饮料已满", "ProduceShoppingExit": "离开商店",
               "ProduceChooseStrengthenFlag": "打开强化选牌", "ProduceChooseStrengthenClick": "选择强化对象",
               "ProduceChooseStrengthen": "点击强化", "ProduceChooseStrengthenConfirm": "确认付费强化",
+              "ProduceHIFChangeSource": "选择变换对象",
               "ProduceChooseDeleteFlag": "选择删除对象",
               "ProduceChooseDeleteClick": "点击删除", "ProduceShoppingDeleteConfirm": "确认付费删除"}
 EXAM_FAILURES = {"ProduceFailedFlag": "考试未通过", "ProduceNIAFailedFlag": "试镜未通过"}
-EXAM_RETRIES = {"ProduceFailedRetryConfirm": "重试考试", "ProduceNIAFailedRetryConfirm": "重试试镜"}
+EXAM_RETRIES = {"ProduceHIFRetry": "点击再挑战", "ProduceFailedRetryConfirm": "重试考试", "ProduceNIAFailedRetryConfirm": "重试试镜"}
 LIFECYCLE = {"produce_session_start": ("开始", "开始记录"), "produce_session_resume": ("继续", "继续培育")}
 FLOW_ICONS = {
     "开始": '<path d="M5 21V4m0 1c5-4 9 4 15 0v10c-6 4-10-4-15 0"/>',
@@ -220,6 +221,7 @@ def project_events(report):
     settlement_rows = []
     final = report["final_settlement"]
     audition = report.get("final_audition") or {}
+    hif_exams = {exam["event_id"]: exam for exam in report.get("hif_exams", [])}
     ranking_id = (audition.get("score") or {}).get("source_event_id")
     final_sources = {item["event_id"] for field in final.values() for item in field.get("observations", []) if item.get("event_id")}
     battle = battle_key = None
@@ -312,6 +314,11 @@ def project_events(report):
         in_shop = False
         if kind in LIFECYCLE:
             category, title = LIFECYCLE[kind]
+        elif exam := hif_exams.get(evidence["event_id"]):
+            category, title = "考试", hif_exam_summary(exam)
+            if (exam.get("attempt") or 0) > 1:
+                facts.append(("本轮重试", f"第 {exam['attempt'] - 1} 次"))
+            pictures = [("选拔考试结果", evidence)]
         elif kind == "exam_result_observation" and evidence["event_id"] == ranking_id:
             category, title = "考试", "最终试镜成绩"
             facts.extend([("本人得分", display(audition["score"]["value"]) + " Pt"), ("名次", display(audition["place"]["value"]))])
@@ -328,6 +335,11 @@ def project_events(report):
             if category == "属性" and title.startswith("点击 "):
                 subjects = (route_name(title.removeprefix("点击 "), course=False),)
                 title = "选择"
+            elif detail.get("title") == "HIF 道具":
+                subjects = (title.removeprefix("选择 "),)
+                title = "选择 P 道具"
+                if detail.get("reason"):
+                    facts.append(("选择理由", detail["reason"]))
             elif detail.get("title") == "试镜选择" and title.startswith("点击门槛 "):
                 subjects = (title.removeprefix("点击门槛 "),)
                 title = "选择门槛"
@@ -361,7 +373,7 @@ def project_events(report):
                 finish_shop()
             if adjustment.get("stage") != "confirm":
                 last_adjustment = None
-                if node in {"ProduceChooseStrengthenFlag", "ProduceChooseDeleteFlag"} or detail.get("icon_matches"):
+                if node in {"ProduceChooseStrengthenFlag", "ProduceChooseDeleteFlag", "ProduceHIFChangeSource"} or detail.get("icon_matches"):
                     adjustment_source = row
                 continue
             category = ADJUSTMENTS.get(adjustment.get("operation"), "卡牌调整")
@@ -571,6 +583,8 @@ def render_replay(report):
 
     exam = report.get("final_audition") or (report.get("final_exam") if scenario == "初" else None)
     exam_summary = final_exam_summary(exam) if exam else ""
+    if report.get("hif_exams"):
+        exam_summary = hif_exam_summary(report["hif_exams"][-1])
     audition_summary = f'<p class="audition">{escape(exam_summary)}</p>' if exam_summary else ""
     notes = ""
     issues = (report.get("integrity") or {}).get("issues") or []

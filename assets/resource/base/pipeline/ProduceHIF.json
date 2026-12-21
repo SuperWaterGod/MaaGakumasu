@@ -272,5 +272,762 @@
     "next": [
       "ProduceHIFFinalIdol"
     ]
+  },
+  "ProduceHIFResume": {
+    "recognition": {
+      "type": "DirectHit",
+      "param": {}
+    },
+    "next": [
+      "ProduceHIFRetryPrompt",
+      "ProduceHIFRetryConfirmResume",
+      "ProduceHIFCompleteSelection",
+      "ProduceFinished",
+      "ProduceBackHome",
+      "[JumpBack]ProducePopup",
+      "ProduceEntryFlag"
+    ]
+  },
+  "ProduceEntryHIF": {
+    "recognition": {
+      "type": "DirectHit",
+      "param": {}
+    },
+    "next": [
+      "ProduceHIFRetryPrompt",
+      "ProduceExit",
+      "ProduceHIFResult",
+      "ProduceGeneration",
+      "[JumpBack]ProduceHIFShow",
+      "[JumpBack]ProduceHIFItem",
+      "[JumpBack]ProduceHIFCustomize",
+      "[JumpBack]ProduceHIFChange",
+      "[JumpBack]ProduceChooseHIFEventFlag",
+      "[JumpBack]ProduceCardsFlag",
+      "[JumpBack]ProduceRecognitionWorkOptions",
+      "[JumpBack]ProduceChooseGetFlag",
+      "[JumpBack]ProducePopup",
+      "[JumpBack]ProduceChooseStrengthenFlag",
+      "[JumpBack]ProduceChooseDeleteFlag",
+      "[JumpBack]ProduceShoppingFlag",
+      "[JumpBack]ProduceKeepDrinkFlag",
+      "[JumpBack]ProduceGuideExit",
+      "[JumpBack]ProduceHIFButton",
+      "[JumpBack]ProduceSkip",
+      "[JumpBack]Click_1"
+    ]
+  },
+  "ProduceChooseHIFEventFlag": {
+    "recognition": {
+      "type": "TemplateMatch",
+      "param": {
+        "roi": [
+          0,
+          880,
+          720,
+          230
+        ],
+        "template": [
+          "produce/HIF/Vo.png",
+          "produce/HIF/Da.png",
+          "produce/HIF/Vi.png",
+          "produce/lesson.png",
+          "produce/NIA/activity.png",
+          "produce/NIA/chat.png",
+          "produce/NIA/go_out.png",
+          "produce/NIA/guide.png"
+        ]
+      }
+    },
+    "pre_delay": 0,
+    "pre_wait_freezes": {
+      "time": 500,
+      "target": true,
+      "threshold": 0.99,
+      "rate_limit": 100,
+      "timeout": 20000
+    },
+    "action": {
+      "type": "Custom",
+      "param": {
+        "custom_action": "ProduceChooseHIFEventAuto"
+      }
+    },
+    "post_delay": 0
+  },
+  "ProduceHIFButton": {
+    "recognition": {
+      "type": "TemplateMatch",
+      "param": {
+        "roi": [
+          0,
+          780,
+          720,
+          500
+        ],
+        "template": [
+          "next.png",
+          "produce/round_close_button.png",
+          "produce/ok.png",
+          "produce/ok_1.png",
+          "produce/decide.png",
+          "produce/close.png",
+          "produce/skip_confirm.png"
+        ],
+        "threshold": [
+          0.7,
+          0.7,
+          0.7,
+          0.7,
+          0.7,
+          0.7,
+          0.9
+        ],
+        "order_by": "Score"
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {}
+    },
+    "post_delay": 500
+  },
+  "ProduceHIFShow": {
+    "recognition": {
+      "type": "TemplateMatch",
+      "param": {
+        "template": "produce/HIF/show.png",
+        "roi": [
+          183,
+          310,
+          355,
+          90
+        ],
+        "threshold": 0.88
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {
+        "target": [
+          325,
+          898,
+          70,
+          35
+        ]
+      }
+    },
+    "post_delay": 1000
+  },
+  "ProduceHIFResult": {
+    "recognition": {
+      "type": "TemplateMatch",
+      "param": {
+        "template": "produce/HIF/result.png",
+        "roi": [
+          15,
+          93,
+          254,
+          100
+        ],
+        "threshold": 0.88
+      }
+    },
+    "next": [
+      "ProduceHIFPassed",
+      "ProduceHIFFailed"
+    ],
+    "timeout": 8000,
+    "focus": {
+      "Node.PipelineNode.Failed": "HIF 未确认本人考试结果，请手动检查选拔结果。"
+    }
+  },
+  "ProduceHIFPassed": {
+    "recognition": {
+      "type": "And",
+      "param": {
+        "all_of": [
+          "ProduceHIFPassMark",
+          "ProduceHIFPlayerAbove",
+          "ProduceNext"
+        ]
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {
+        "target": [
+          325,
+          1125,
+          70,
+          20
+        ]
+      }
+    },
+    "post_delay": 1000,
+    "next": [
+      "ProduceEntryHIF"
+    ],
+    "focus": {
+      "Node.Action.Succeeded": "HIF 选拔考试突破"
+    }
+  },
+  "ProduceHIFPlayerAbove": {
+    "recognition": {
+      "type": "OCR",
+      "param": {
+        "roi": [
+          603,
+          314,
+          60,
+          34
+        ],
+        "only_rec": true,
+        "expected": [
+          "^ログ$",
+          "^日志$",
+          "^日誌$"
+        ]
+      }
+    }
+  },
+  "ProduceHIFPlayerBelow": {
+    "recognition": {
+      "type": "OCR",
+      "param": {
+        "roi": [
+          603,
+          575,
+          60,
+          34
+        ],
+        "only_rec": true,
+        "expected": [
+          "^ログ$",
+          "^日志$",
+          "^日誌$"
+        ]
+      }
+    }
+  },
+  "ProduceHIFFailed": {
+    "recognition": {
+      "type": "And",
+      "param": {
+        "all_of": [
+          "ProduceNext",
+          "ProduceHIFPlayerBelow"
+        ]
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {
+        "target": [
+          325,
+          1125,
+          70,
+          20
+        ]
+      }
+    },
+    "post_delay": 1000,
+    "next": [
+      "ProduceHIFRetryPrompt",
+      "ProduceHIFExamBonus",
+      "ProduceBackHome"
+    ],
+    "timeout": 15000,
+    "focus": {
+      "Node.Action.Succeeded": "HIF 选拔考试败退",
+      "Node.PipelineNode.Failed": "HIF 未确认重试或结算页面，请手动检查。"
+    }
+  },
+  "ProduceHIFRetryConfirmResume": {
+    "recognition": {
+      "type": "And",
+      "param": {
+        "all_of": [
+          "ProduceDecide",
+          "ProduceHIFRetryConfirmTitle"
+        ]
+      }
+    },
+    "next": [
+      "ProduceHIFRetryWait"
+    ]
+  },
+  "ProduceHIFRetryConfirmTitle": {
+    "recognition": {
+      "type": "OCR",
+      "param": {
+        "roi": [
+          40,
+          535,
+          235,
+          65
+        ],
+        "expected": [
+          "再挑戦確認",
+          "再挑战确认",
+          "重新挑战确认"
+        ]
+      }
+    }
+  },
+  "ProduceHIFRetryPrompt": {
+    "recognition": {
+      "type": "Or",
+      "param": {
+        "any_of": [
+          {
+            "recognition": "OCR",
+            "roi": [
+              32,
+              820,
+              315,
+              88
+            ],
+            "expected": [
+              "再挑戦確認",
+              "再挑战确认",
+              "重新挑战确认"
+            ]
+          },
+          {
+            "recognition": "TemplateMatch",
+            "template": "produce/challenge.png",
+            "roi": [
+              360,
+              1090,
+              315,
+              155
+            ],
+            "threshold": 0.94
+          }
+        ]
+      }
+    },
+    "next": [
+      "ProduceHIFRetry"
+    ]
+  },
+  "ProduceHIFRetry": {
+    "recognition": {
+      "type": "TemplateMatch",
+      "param": {
+        "template": "produce/challenge.png",
+        "roi": [
+          360,
+          1090,
+          315,
+          155
+        ],
+        "threshold": 0.85
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {}
+    },
+    "post_delay": 1000,
+    "next": [
+      "ProduceHIFRetryWait"
+    ]
+  },
+  "ProduceHIFRetryWait": {
+    "recognition": {
+      "type": "DirectHit",
+      "param": {}
+    },
+    "next": [
+      "ProduceHIFRetryBattleReady",
+      "[JumpBack]ProduceDecide"
+    ],
+    "timeout": 60000,
+    "focus": {
+      "Node.PipelineNode.Failed": "HIF 再挑战后未进入战斗，请检查确认弹窗或网络状态。"
+    }
+  },
+  "ProduceHIFRetryBattleReady": {
+    "recognition": {
+      "type": "And",
+      "param": {
+        "all_of": [
+          "ProduceRecognitionHealthFlag",
+          "ProduceRecognitionCards"
+        ]
+      }
+    },
+    "next": [
+      "ProduceEntryHIF"
+    ]
+  },
+  "ProduceHIFStop": {
+    "recognition": {
+      "type": "OCR",
+      "param": {
+        "roi": [
+          145,
+          1118,
+          190,
+          82
+        ],
+        "expected": [
+          "終了",
+          "结束",
+          "結束"
+        ]
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {}
+    },
+    "post_delay": 1000,
+    "next": [
+      "ProduceHIFEnd"
+    ]
+  },
+  "ProduceHIFExamBonus": {
+    "recognition": {
+      "type": "OCR",
+      "param": {
+        "expected": [
+          "選抜試験ボーナス",
+          "选拔考试奖励"
+        ]
+      }
+    },
+    "next": [
+      "ProduceHIFEnd"
+    ]
+  },
+  "ProduceHIFPassMark": {
+    "recognition": {
+      "type": "TemplateMatch",
+      "param": {
+        "template": "produce/HIF/pass.png",
+        "roi": [
+          14,
+          280,
+          130,
+          100
+        ],
+        "threshold": 0.82
+      }
+    }
+  },
+  "ProduceHIFEnd": {
+    "recognition": {
+      "type": "DirectHit",
+      "param": {}
+    },
+    "next": [
+      "ProduceBackHome",
+      "[JumpBack]ProducePopup",
+      "[JumpBack]ProduceHIFButton",
+      "[JumpBack]ProduceSkip",
+      "[JumpBack]Click_1"
+    ]
+  },
+  "ProduceHIFItem": {
+    "recognition": {
+      "type": "TemplateMatch",
+      "param": {
+        "template": "produce/HIF/item.png",
+        "roi": [
+          200,
+          270,
+          320,
+          310
+        ],
+        "threshold": 0.88
+      }
+    },
+    "pre_wait_freezes": 300,
+    "action": {
+      "type": "Custom",
+      "param": {
+        "custom_action": "ProduceHIFItemAuto",
+        "custom_action_param": {
+          "upgrade": false
+        }
+      }
+    },
+    "next": [
+      "ProduceHIFItemConfirm"
+    ]
+  },
+  "ProduceHIFItemConfirm": {
+    "recognition": {
+      "type": "TemplateMatch",
+      "param": {
+        "template": "produce/HIF/receive.png",
+        "roi": [
+          218,
+          1025,
+          284,
+          112
+        ],
+        "threshold": 0.88
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {}
+    },
+    "post_delay": 1000
+  },
+  "ProduceHIFCustomize": {
+    "recognition": {
+      "type": "TemplateMatch",
+      "param": {
+        "template": "produce/HIF/customize.png",
+        "roi": [
+          300,
+          555,
+          120,
+          130
+        ],
+        "threshold": 0.88
+      }
+    },
+    "pre_wait_freezes": 300,
+    "action": {
+      "type": "Custom",
+      "param": {
+        "custom_action": "ProduceHIFItemAuto",
+        "custom_action_param": {
+          "upgrade": true
+        }
+      }
+    },
+    "next": [
+      "ProduceHIFCustomizeConfirm"
+    ]
+  },
+  "ProduceHIFCustomizeConfirm": {
+    "recognition": {
+      "type": "TemplateMatch",
+      "param": {
+        "template": "produce/HIF/apply.png",
+        "roi": [
+          218,
+          1025,
+          284,
+          112
+        ],
+        "threshold": 0.88
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {}
+    },
+    "post_delay": 1000
+  },
+  "ProduceHIFItemName": {
+    "recognition": {
+      "type": "OCR",
+      "param": {
+        "roi": [
+          190,
+          384,
+          340,
+          54
+        ]
+      }
+    }
+  },
+  "ProduceHIFCurrentName": {
+    "recognition": {
+      "type": "OCR",
+      "param": {
+        "roi": [
+          185,
+          175,
+          435,
+          50
+        ]
+      }
+    }
+  },
+  "ProduceHIFUpgradeName": {
+    "recognition": {
+      "type": "OCR",
+      "param": {
+        "roi": [
+          185,
+          475,
+          435,
+          50
+        ]
+      }
+    }
+  },
+  "ProduceHIFChange": {
+    "recognition": {
+      "type": "TemplateMatch",
+      "param": {
+        "template": "produce/HIF/change.png",
+        "roi": [
+          120,
+          290,
+          480,
+          242
+        ],
+        "threshold": 0.88
+      }
+    },
+    "pre_wait_freezes": 300,
+    "next": [
+      "ProduceHIFChangeRecommend",
+      "ProduceHIFChangeFirst"
+    ]
+  },
+  "ProduceHIFChangeRecommend": {
+    "recognition": {
+      "type": "TemplateMatch",
+      "param": {
+        "template": "produce/recommend.png",
+        "roi": [
+          60,
+          947,
+          600,
+          92
+        ]
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {
+        "target_offset": [
+          0,
+          -85,
+          0,
+          0
+        ]
+      }
+    },
+    "next": [
+      "ProduceHIFChangeNext"
+    ]
+  },
+  "ProduceHIFChangeFirst": {
+    "recognition": {
+      "type": "DirectHit",
+      "param": {}
+    },
+    "action": {
+      "type": "Click",
+      "param": {
+        "target": [
+          210,
+          890,
+          18,
+          18
+        ]
+      }
+    },
+    "next": [
+      "ProduceHIFChangeNext"
+    ]
+  },
+  "ProduceHIFChangeNext": {
+    "recognition": {
+      "type": "TemplateMatch",
+      "param": {
+        "template": "next.png",
+        "roi": [
+          219,
+          1026,
+          287,
+          131
+        ]
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {}
+    },
+    "post_delay": 500,
+    "next": [
+      "ProduceHIFChangeSource"
+    ]
+  },
+  "ProduceHIFChangeSource": {
+    "recognition": {
+      "type": "TemplateMatch",
+      "param": {
+        "template": "produce/exchange_icon.png",
+        "roi": [
+          0,
+          28,
+          182,
+          58
+        ]
+      }
+    },
+    "pre_wait_freezes": 500,
+    "action": {
+      "type": "Custom",
+      "param": {
+        "custom_action": "ProduceEditChoice",
+        "custom_action_param": {
+          "operation": "delete_copy_exchange",
+          "first": [
+            140,
+            695
+          ]
+        }
+      }
+    },
+    "post_wait_freezes": 500,
+    "next": [
+      "ProduceChooseDeleteClick"
+    ]
+  },
+  "ProduceHIFCompleteSelection": {
+    "recognition": {
+      "type": "And",
+      "param": {
+        "all_of": [
+          {
+            "recognition": "TemplateMatch",
+            "template": "produce/HIF/final.png",
+            "roi": [
+              213,
+              1000,
+              297,
+              150
+            ],
+            "threshold": 0.88
+          },
+          {
+            "recognition": "TemplateMatch",
+            "template": "homeflag_grey.png",
+            "roi": [
+              15,
+              1150,
+              145,
+              125
+            ],
+            "threshold": 0.85
+          }
+        ],
+        "box_index": 1
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {}
+    },
+    "next": [
+      "ProduceHIFEnd"
+    ],
+    "focus": {
+      "Node.Action.Succeeded": "HIF 预选拔完成，正在返回主页。"
+    }
   }
 }

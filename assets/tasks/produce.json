@@ -244,15 +244,6 @@
             },
             "ProduceLackAP": {
               "enabled": false
-            },
-            "ProduceUseItem": {
-              "next": [],
-              "focus": {
-                "Node.Action.Succeeded": "HIF 已停在开始确认页，请核对辅助模式、编成和道具后手动开始。"
-              }
-            },
-            "ProduceLauncher": {
-              "enabled": false
             }
           }
         }
@@ -381,6 +372,26 @@
           "name": "预选拔",
           "label": "$预选拔",
           "pipeline_override": {
+            "ProduceLoop": {
+              "next": [
+                "ProduceSkipPreparation",
+                "ProduceMainPage",
+                "ProduceStart",
+                "[JumpBack]ProduceStartPopUpButtons"
+              ]
+            },
+            "ProduceSkipPreparation": {
+              "next": [
+                "ProduceHIFResume"
+              ]
+            },
+            "ProduceRecognitionWorkOptions": {
+              "recognition": {
+                "param": {
+                  "threshold": 0.78
+                }
+              }
+            },
             "ProduceChooseScenario": {
               "attach": {
                 "hif_stage": "预选拔"
@@ -427,6 +438,34 @@
                 "ProduceHIFRentalPrompt",
                 "ProduceHIFIncomplete"
               ]
+            },
+            "ProduceUseItem": {
+              "next": [
+                "ProduceLauncher"
+              ]
+            },
+            "ProduceEntryFlag": {
+              "next": [
+                "ProduceEntryHIF"
+              ]
+            },
+            "ProduceFinished": {
+              "next": [
+                "ProduceHIFCompleteSelection",
+                "ProduceFinished",
+                "ProduceBackHome",
+                "[JumpBack]ProduceFollow",
+                "[JumpBack]ProduceSkipChatFlag",
+                "[JumpBack]ProduceSkip",
+                "[JumpBack]CloseRoundButton",
+                "[JumpBack]ProduceEventResultButton",
+                "[JumpBack]Click_1"
+              ]
+            },
+            "ProduceBackHome": {
+              "next": [
+                "ProduceComplete"
+              ]
             }
           }
         },
@@ -444,6 +483,15 @@
               "next": [
                 "ProduceHIFFinal"
               ]
+            },
+            "ProduceUseItem": {
+              "next": [],
+              "focus": {
+                "Node.Action.Succeeded": "HIF 已停在开始确认页，请核对辅助模式、编成和道具后手动开始。"
+              }
+            },
+            "ProduceLauncher": {
+              "enabled": false
             }
           }
         }
@@ -839,6 +887,11 @@
         {
           "name": "Yes",
           "pipeline_override": {
+            "ProduceHIFRetryPrompt": {
+              "next": [
+                "ProduceHIFRetry"
+              ]
+            },
             "ProduceFailedFlag": {
               "next": [
                 "ProduceFailedRetry"
@@ -856,6 +909,17 @@
         {
           "name": "No",
           "pipeline_override": {
+            "ProduceHIFRetryConfirmResume": {
+              "next": [],
+              "focus": {
+                "Node.Action.Succeeded": "已关闭培育失败重试，请手动处理当前再挑战确认。"
+              }
+            },
+            "ProduceHIFRetryPrompt": {
+              "next": [
+                "ProduceHIFStop"
+              ]
+            },
             "ProduceFailedFlag": {
               "next": [
                 "ProduceFailedStop"

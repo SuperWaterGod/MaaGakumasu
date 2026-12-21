@@ -248,10 +248,10 @@ class ProduceChooseIdolAuto(CustomRecognition):
             },
         )
         if hif_selection:
-            # HIF 上方方括号内是卡面标题，实际歌曲显示在姓名下方的音符栏。
+            # 音符栏可能是另选的演出曲。预选按姓名上方的卡面标题核对，排除后面的服装名。
             offset = 22 if true_end_detail and true_end_detail.hit else 0
             idol_name_roi = [380, 132 + offset, 326, 56]
-            song_name_roi = [444, 194 + offset, 249, 31]
+            song_name_roi = [280, 70 + offset, 435, 64]
         elif true_end_detail and true_end_detail.hit:
             logger.debug("识别到True End")
             idol_name_roi = [440, 128, 280, 64]
@@ -279,7 +279,12 @@ class ProduceChooseIdolAuto(CustomRecognition):
         )
         song_score = 0.0
         if song_detail and song_detail.hit:
-            recognized_song = "".join([item.text for item in song_detail.all_results]).replace("[", "").replace("]", "")
+            recognized_song = "".join(item.text for item in song_detail.all_results)
+            if hif_selection:
+                title = re.search(r"[\[【［]([^\]】］]+)", recognized_song)
+                if title:
+                    recognized_song = title.group(1)
+            recognized_song = recognized_song.replace("[", "").replace("]", "")
             song_score = self.song_similarity_ratio(recognized_song, song_name)
             logger.info(f"识别到歌曲名称: {recognized_song}，相似度: {song_score:.2f}")
 

@@ -68,6 +68,13 @@ def final_exam_summary(result):
     return title
 
 
+def hif_exam_summary(exam):
+    number = f"第 {exam['round']} 轮" if exam["round"] else "轮次未知"
+    outcome = "突破" if exam["outcome"] == "passed" else "败退"
+    score = f"{exam['score']:,} Pt" if exam["score"] is not None else "得分未读到"
+    return f"选拔考试 {number}｜{outcome}｜{score}"
+
+
 class SettlementConsole:
     """每个采集分段在结束画面处理完成后输出一条折叠结算摘要。"""
 
@@ -78,9 +85,15 @@ class SettlementConsole:
         self.sent = False
         self.ending_observed = False
         self.final_audition = None
+        self.hif_exam = None
 
     def observe(self, event, observation):
         self.frames += 1
+        if self.bindings.get("scenario") == "HIF":
+            if observation.get("hif_exam"):
+                self.hif_exam = observation["hif_exam"]
+            if (observation.get("settlement") or {}).get("score", {}).get("value") is not None:
+                self.ending_observed = True
         if observation.get("final_audition"):
             self.final_audition = observation["final_audition"]
             self.ending_observed = True
@@ -124,6 +137,8 @@ class SettlementConsole:
         if len(headline) == 1:
             headline.append("评价未读到")
         lines = ["｜".join(headline)]
+        if self.hif_exam:
+            lines.append(hif_exam_summary(self.hif_exam))
         attributes = [f"{label} {fields[key]['value']:,}" for key, label in (("Vo", "声乐"), ("Da", "舞蹈"), ("Vi", "形象"))
                       if fields[key]["value"] is not None]
         if attributes:
