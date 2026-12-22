@@ -134,10 +134,6 @@ class ProduceResourcesReady(CustomAction):
         if produce_fast_mode(context):
             return not context.tasker.stopping
         use_rules = produce_battle_rules_enabled(context)
-        if not use_rules and (context.get_node_data("Produce") or {}).get("attach", {}).get("battle_strategy") != "game":
-            context.run_action("ProduceResourceWarning", pipeline_override={
-                "ProduceResourceWarning": {"focus": {"Node.ActionNode.Succeeded": "HIF 预选拔暂未接入流派出牌，本次使用游戏推荐。"}}
-            })
         produce_resources_status.cache_clear()
         load_gallery.cache_clear()
         status, database_error = produce_resources_status(ROOT)

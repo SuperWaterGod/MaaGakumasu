@@ -24,10 +24,8 @@ def produce_fast_mode(context):
 
 
 def produce_battle_rules_enabled(context):
-    """预选拔暂用游戏推荐，统一控制资源预检、战斗配置和开局用瓶。"""
-    if (context.get_node_data("ProduceChooseScenario") or {}).get("attach", {}).get("hif_stage") == "预选拔":
-        return False
-    return (context.get_node_data("Produce") or {}).get("attach", {}).get("battle_strategy") != "game"
+    """完整模式按任务选择启用流派出牌。"""
+    return not produce_fast_mode(context) and (context.get_node_data("Produce") or {}).get("attach", {}).get("battle_strategy") != "game"
 
 
 class DecisionCapture:
@@ -65,12 +63,10 @@ class DecisionCapture:
         self._frame_folder = "frames"
         if save_screenshots:
             (self.directory / self._frame_folder).mkdir()
-        self._image_disabled = False
         self._closed = False
         self._frames = {}
         self._analyzing = False
         self.context = None
-        self._failed = False
         self._seq = 0
         self.event_context = ({"session_id": metadata["session_id"], "segment_id": self.run_id}
                               if metadata.get("session_id") else {})
@@ -183,6 +179,8 @@ class DecisionCapture:
                 params = {}
             self.selection = SelectionPolicy(reader.catalog, params.get("effect", ""), pid, bindings.get("scenario"))
             difficulty = bindings.get("difficulty") or []
+            if isinstance(difficulty, str):
+                difficulty = [difficulty]
             skip = bindings.get("node_settings", {}).get("ProduceSkipPreparation", {}).get("enabled", False)
             if len(difficulty) == 1 and produce_battle_rules_enabled(context):
                 try:
@@ -206,7 +204,7 @@ class DecisionCapture:
                                             context=lambda: self.context, emit=notice, icon_resources=self.icon_resources,
                                             database_ready=database_ready,
                                             battle_reader=lambda reader: setattr(self, "_battle_reader", reader),
-                                            on_battle_observer=bind_battle,
+                                            on_battle_observer=bind_battle, selective_frames=self.save_screenshots,
                                             on_reward_reader=lambda reader: setattr(self, "reward_reader", reader),
                                             selection_factory=start_selection if self.event_context else None)
             next(self._analysis)
@@ -215,7 +213,7 @@ class DecisionCapture:
             LOGGER.exception("记录识别初始化失败，继续培育")
 
     def _read_battle(self, reader, context, *args):
-        if self._closed or self._failed or self._analyzing or self._analysis is None or reader is None:
+        if self._closed or self._analyzing or self._analysis is None or reader is None:
             return None
         self.context = context
         self._analyzing = True
@@ -309,9 +307,50 @@ class DecisionCapture:
             LOGGER.exception("无法开启对局采集，继续原任务")
             return None
 
+    def _retain_frame(self, event, image):
+        if not self.save_screenshots or image is None or event["frame"].get("path"):
+            return
+        event["frame_requested"] = True
+        if "image_error" in self._manifest:
+            event["frame_missing_reason"] = self._manifest["image_error"]
+            return
+        try:
+            if shutil.disk_usage(self.directory).free < self._min_free_bytes:
+                raise OSError("capture_low_disk_space")
+            from utils.image_io import bgr_image, encode_png
+
+            encoded = encode_png(bgr_image(image))
+            digest = hashlib.sha256(encoded).hexdigest()
+            if digest not in self._hashes:
+                if self._bytes + len(encoded) > self._max_bytes:
+                    raise OSError("capture_size_limit")
+                path = f"{self._frame_folder}/frame_{len(self._hashes) + 1:06d}.png"
+                (self.directory / path).write_bytes(encoded)
+                self._hashes[digest] = path
+                self._bytes += len(encoded)
+            event["frame"].update(retention="permanent", path=self._hashes[digest], sha256=digest)
+        except (OSError, ValueError, RuntimeError) as exc:
+            self._manifest["image_error"] = event["frame_missing_reason"] = str(exc)
+            self._emit_console("截图保存停止，文字记录与识别继续：" + str(exc))
+
+    def _analyze(self, event, image, context):
+        if self._analysis:
+            self._analyzing = True
+            self.context = context
+            try:
+                if self._analysis.send((event, image)):
+                    self._retain_frame(event, image)
+                    next(self._analysis)
+            except Exception:
+                self._analysis = None
+                LOGGER.exception("记录识别失败，继续培育")
+            finally:
+                self.context = None
+                self._analyzing = False
+
     def record(self, kind: str, *, image=None, context=None, save_frame=False, **data):
         """默认只记录事件并识别内存画面；关键业务位置显式请求保存截图。"""
-        if self._closed or self._failed or self._analyzing:
+        if self._closed or self._analyzing:
             return None
         from .icons import icon_operation_available
         operation = "move_cards" if kind.startswith("move_cards_") else data.get("operation")
@@ -325,41 +364,27 @@ class DecisionCapture:
                      "kind": kind, **self.event_context, **data}
             if image is not None:
                 height, width = image.shape[:2]
-                event["frame"] = {"retention": "memory", "sha256": hashlib.sha256(image.tobytes()).hexdigest(),
-                                  "width": width, "height": height, "source_size": [width, height], "resized": False}
+                frame = event["frame"] = {"width": width, "height": height, "source_size": [width, height], "resized": False}
                 event["frame_requested"] = save_frame
-                if save_frame and self.save_screenshots and not self._image_disabled:
-                    try:
-                        if shutil.disk_usage(self.directory).free < self._min_free_bytes:
-                            raise OSError("capture_low_disk_space")
-                        event["frame"] = self._write_frame(image)
-                    except OSError as exc:
-                        self._image_disabled = True
-                        self._manifest["image_error"] = str(exc)
-                        event["frame_missing_reason"] = str(exc)
-                        self._emit_console("截图保存停止，文字记录与识别继续：" + str(exc))
-                elif save_frame and self._image_disabled:
-                    event["frame_missing_reason"] = self._manifest.get("image_error")
+                if save_frame:
+                    self._retain_frame(event, image)
+                if "sha256" not in frame:
+                    frame.update(retention="memory", sha256=hashlib.sha256(image.tobytes()).hexdigest())
             reference = event.get("frame_reference")
             if reference in self._frames:
                 event["frame"] = self._frames[reference]
+            # 结算兜底帧先同步识别，按需保留后再写事件，确保事件和识别结果使用同一份截图摘要。
+            selective = kind in ("settlement_observation", "exam_result_observation") and not save_frame and self.save_screenshots
+            if selective:
+                self._analyze(event, image, context)
             if "frame" in event:
                 self._frames[event_id] = event["frame"]
                 if len(self._frames) > 128:
                     self._frames.pop(next(iter(self._frames)))
             self._events.write(json.dumps(event, ensure_ascii=False) + "\n")
             self._written += 1
-            if self._analysis:
-                self._analyzing = True
-                self.context = context
-                try:
-                    self._analysis.send((event, image))
-                except Exception:
-                    self._analysis = None
-                    LOGGER.exception("记录识别失败，继续培育")
-                finally:
-                    self.context = None
-                    self._analyzing = False
+            if not selective:
+                self._analyze(event, image, context)
             if self._written % 10 == 0:
                 self._save_manifest()
             return event_id
@@ -400,28 +425,3 @@ class DecisionCapture:
             if not self._manifest.get("manifest_write_error"):
                 self._emit_console("记录清单暂时被占用，文字记录继续；稍后重试保存")
             self._manifest["manifest_write_error"] = str(exc)
-
-    def _write_frame(self, image):
-        from utils.image_io import bgr_image, encode_png
-
-        image = bgr_image(image)
-        height, width = image.shape[:2]
-        source_size = [width, height]
-        encoded = encode_png(image)
-        digest = hashlib.sha256(encoded).hexdigest()
-        if digest not in self._hashes:
-            if self._bytes + len(encoded) > self._max_bytes:
-                raise OSError("capture_size_limit")
-            path = f"{self._frame_folder}/frame_{len(self._hashes) + 1:06d}.png"
-            (self.directory / path).write_bytes(encoded)
-            self._hashes[digest] = path
-            self._bytes += len(encoded)
-        return {
-            "retention": "permanent",
-            "path": self._hashes[digest],
-            "sha256": digest,
-            "width": width,
-            "height": height,
-            "source_size": source_size,
-            "resized": source_size != [width, height],
-        }

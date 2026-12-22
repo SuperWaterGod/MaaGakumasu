@@ -3,13 +3,20 @@
 import re
 import unicodedata
 
-FIELDS = ("score", "rank", "Vo", "Da", "Vi")
+ATTRIBUTES = ("Vo", "Da", "Vi")
+FIELDS = ("score", "rank", *ATTRIBUTES)
+FINAL_EXAM = r"(?:最終試験|最终考试|最終考試)"
+EXAM_FIELD = re.compile(rf"({FINAL_EXAM})?(?:(?P<score>スコア|得点|得分|分数)|順位|名次)\s*[:：]?\s*(?P<value>.*)")
+HIF_EXAM_LABEL = r"(?:选拔考试|選拔考試|選抜試験)"
+HIF_OUTCOMES = {"突破": "passed", "通过": "passed", "通過": "passed", "敗退": "failed", "败退": "failed"}
+LOG_LABELS = {"ログ", "日志", "日誌"}
+HIF_RESULT_NODES = {"ProduceHIFPassed", "ProduceHIFFailed", "ProduceHIFButton"}
 LABELS = {
     "score": r"(?:プロデュース評価(?:値|点)?|育成評価(?:値|点)?|最終評価(?:値|点)?|評価値|評価点|総合評価|最终评价(?:分数|分|点)?|最終評價(?:分數|分|點)?|培育评[价分]|培育評[價分]|最终得分|最終得点|总得分|總得分)",
     "rank": r"(?:プロデュース評価|育成評価|評価ランク|最終評価|総合評価|最终评级|最終評級|评价等级|評價等級|最终评价|最終評價|培育评价|培育評價)",
-    "Vo": r"(?:ボーカル|Vocal|Vo\.?|声乐|聲樂)",
+    "Vo": r"(?:ボーカル|Vocal|Vo\.?|声乐|聲樂|歌唱)",
     "Da": r"(?:ダンス|Dance|Da\.?|舞蹈)",
-    "Vi": r"(?:ビジュアル|Visual|Vi\.?|形象)",
+    "Vi": r"(?:ビジュアル|Visual|Vi\.?|形象|视觉|視覺)",
 }
 PAGE_LABEL = re.compile(
     r"プロデュース(?:結果|評価)|育成結果|最終(?:評価|パラメータ)|培育(?:结果|結果|评价|評價)|最终(?:评价|评级|属性)|最終(?:評價|評級|屬性)",
@@ -20,12 +27,9 @@ RANK_GLYPHS = re.compile(r"[SABCF45+]+")
 # 三维属性通过麦克风、鞋和调色盘图标定位，
 # 不使用评级字母推断属性。
 PARAMETER_ICONS = {
-    "Vo": {"roi": [145, 665, 65, 68]},
-    "Da": {"roi": [280, 665, 65, 68]},
-    "Vi": {"roi": [430, 665, 65, 68]},
+    field: {"roi": [x, 640, 65, 118], "template": f"produce/settlement/{field}.png", "threshold": 0.94, "method": 10001}
+    for field, x in zip(ATTRIBUTES, (145, 280, 430))
 }
-for _field, _definition in PARAMETER_ICONS.items():
-    _definition.update(template=f"produce/settlement/{_field}.png", threshold=0.94, method=10001)
 
 # 公式来自与卡库对应的社区计算器，
 # 许可说明见 assets/data/GAKUMAS_DATA_LICENSE.txt，
@@ -80,7 +84,7 @@ def hajime_evaluation(parameters, exam_score, place, difficulty):
 
 
 def evaluation_check(scenario, final_settlement, fan_votes, final_exam=None, difficulty=None):
-    inputs = {key: final_settlement[key]["value"] for key in ("Vo", "Da", "Vi")}
+    inputs = {key: final_settlement[key]["value"] for key in ATTRIBUTES}
     final_exam = final_exam or {}
     difficulty = difficulty[0] if isinstance(difficulty, list) and len(difficulty) == 1 else difficulty
     if scenario == "NIA":
@@ -101,7 +105,7 @@ def evaluation_check(scenario, final_settlement, fan_votes, final_exam=None, dif
     if any(value is None for value in inputs.values()):
         result["reason"] = "missing_formula_inputs"
         return result
-    parameters = [inputs[key] for key in ("Vo", "Da", "Vi")]
+    parameters = [inputs[key] for key in ATTRIBUTES]
     try:
         calculated = (nia_evaluation(parameters, inputs["fan_votes"]) if scenario == "NIA" else
                       hajime_evaluation(parameters, inputs["exam_score"], inputs["place"], difficulty))
@@ -113,6 +117,35 @@ def evaluation_check(scenario, final_settlement, fan_votes, final_exam=None, dif
               if result[key] is not None and calculated[field] is not None]
     result["status"] = ("match" if all(checks) else "mismatch") if checks else "calculated_only"
     return result
+
+
+class SettlementReadings:
+    """日志与回放共用同一套读数筛选、冲突判断和评价校验。"""
+
+    def __init__(self):
+        self.observations = {key: [] for key in (*FIELDS, "fan_votes", "exam_score", "place")}
+
+    def observe(self, event, observation):
+        exam = observation.get("final_exam") or {}
+        fields = {**(observation.get("settlement") or {}), "fan_votes": observation.get("fan_votes"),
+                  "exam_score": exam.get("score"), "place": exam.get("place")}
+        for key, item in fields.items():
+            if key not in self.observations or not item or item.get("value") is None:
+                continue
+            if key in ATTRIBUTES and event["kind"] != "settlement_observation":
+                continue
+            self.observations[key].append({**item, "event_id": event.get("event_id")})
+
+    def summarize(self, bindings):
+        fields = {}
+        for key, items in self.observations.items():
+            values = {item["value"] for item in items}
+            fields[key] = {"value": next(iter(values)) if len(values) == 1 else None,
+                           "conflict": len(values) > 1, "observations": items}
+        votes = fields.pop("fan_votes")
+        exam = {"score": fields.pop("exam_score"), "place": fields.pop("place")}
+        check = evaluation_check(bindings.get("scenario"), fields, votes, exam, bindings.get("difficulty"))
+        return fields, votes, exam, check
 
 
 def text_value(text):
@@ -161,8 +194,8 @@ def label_region(label, field, tokens):
     x, y, w, h = label["box"]
     same_row = [item for item in tokens if item is not label and any(label_match(item, key) for key in FIELDS)
                 and abs(item["box"][1] - y) <= max(h, item["box"][3])]
-    left = max(0, x - (24 if field in ("Vo", "Da", "Vi") else 12))
-    right = min(720, x + max(w + 24, 140 if field in ("Vo", "Da", "Vi") else 240))
+    left = max(0, x - (24 if field in ATTRIBUTES else 12))
+    right = min(720, x + max(w + 24, 140 if field in ATTRIBUTES else 240))
     for other in same_row:
         ox, _, ow, _ = other["box"]
         if ox >= x + w:
@@ -200,21 +233,29 @@ def uncertain_rank_glyph(items):
                RANK_GLYPHS.fullmatch(re.sub(r"\s+", "", text_value(item["text"])).upper()) for item in items)
 
 
-def region_reading(tokens, roi, field, read_ocr=None, parse_number=parsed_value):
+def field_value(items, field, parse_number=parsed_value):
+    """评级可以拆字，数值只接受唯一候选。"""
+    if field == "rank":
+        return combine_rank(items)
+    numbers = [(v, item) for item in eligible(items) if (v := parse_number(item["text"], field)) is not None]
+    return (numbers[0][0], [numbers[0][1]]) if len(numbers) == 1 else (None, [])
+
+
+def region_candidates(tokens, roi, field, read_ocr, parse_number=parsed_value):
+    """整图与局部 OCR 各自读数，由调用方统一检查冲突。"""
     views = [[item for item in tokens if inside(item, roi)]]
     if read_ocr:
         views.append(read_ocr(roi))
     readings = []
     for items in views:
-        if field == "rank":
-            value, _ = combine_rank(items)
-        else:
-            numbers = [parse_number(item["text"], field) for item in eligible(items)]
-            numbers = [value for value in numbers if value is not None]
-            value = numbers[0] if len(numbers) == 1 else None
+        value, _ = field_value(items, field, parse_number)
         readings.append({"value": value, "roi": roi, "tokens": items, "method": "verified_layout_roi",
                          "uncertain_rank_glyph": field == "rank" and uncertain_rank_glyph(items)})
-    return merge_readings(readings)
+    return readings
+
+
+def region_reading(tokens, roi, field, read_ocr=None, parse_number=parsed_value):
+    return merge_readings(region_candidates(tokens, roi, field, read_ocr, parse_number))
 
 
 def final_evaluation_panel(tokens, read_ocr=None):
@@ -225,20 +266,22 @@ def final_evaluation_panel(tokens, read_ocr=None):
                                      and item["box"][1] >= 1050 for item in eligible(tokens)):
         return None
     result = {key: unknown("not_on_evaluation_panel") for key in FIELDS}
-    result["score"] = region_reading(tokens, [175, 800, 370, 115], "score", read_ocr)
+    # 标题、评级和得分整体随版面移动。只在已确认的评价页跟随小幅偏移。
+    offset = max(-45, min(45, headings[0]["box"][1] - 165))
+    result["score"] = region_reading(tokens, [175, 800 + offset, 370, 115], "score", read_ocr)
     # 评分出现前的评级可能仍在动画中，
     # 不将途中的 S 与完成后的 S+ 当作冲突结果。
     if result["score"]["value"] is None:
         result["rank"] = unknown("evaluation_animation_incomplete", headings)
     else:
-        result["rank"] = region_reading(tokens, [165, 310, 390, 420], "rank", read_ocr)
+        result["rank"] = region_reading(tokens, [165, 310 + offset, 390, 420], "rank", read_ocr)
     return result
 
 
 def parameter_panel(tokens, read_ocr, match_templates):
     # 只有出现疑似三维数字行时，才尝试匹配三个小属性图标。
     if not read_ocr or not match_templates or not any(
-        650 <= item["box"][1] <= 735 and re.fullmatch(r"[0-9][0-9,\s]+", text_value(item["text"])) for item in eligible(tokens)
+        630 <= item["box"][1] <= 755 and re.fullmatch(r"[0-9][0-9,\s]+", text_value(item["text"])) for item in eligible(tokens)
     ):
         return None
     hits = {}
@@ -258,7 +301,9 @@ def parameter_panel(tokens, read_ocr, match_templates):
     return result
 
 
-def exam_value(text, field):
+def exam_value(text, field, *, labeled=False):
+    if field == "place" and labeled and re.fullmatch(r"[1-9][0-9]?", text_value(text)):
+        return int(text_value(text))
     suffix = r"(?:Pt|点|分)?" if field == "score" else r"位"
     match = re.fullmatch(r"([0-9]{1,7}|[0-9]{1,3}(?:,[0-9]{3}){1,2})\s*" + suffix, text_value(text), re.I)
     if not match:
@@ -272,7 +317,7 @@ def completion_panel(tokens, read_ocr):
     if not read_ocr:
         return None
     tokens = eligible(tokens)
-    exams = [item for item in tokens if re.fullmatch(r"最終試験|最终考试|最終考試", text_value(item["text"]))
+    exams = [item for item in tokens if re.fullmatch(FINAL_EXAM, text_value(item["text"]))
              and 940 <= item["box"][1] <= 1060 and item["box"][0] < 300]
     grades = [item for item in tokens if re.fullmatch(r"プロデュース評価|培育评价|培育評價", text_value(item["text"]))
               and item["box"][0] >= 360]
@@ -293,50 +338,66 @@ def completion_panel(tokens, read_ocr):
 def final_exam_observation(tokens, read_ocr=None):
     """只读取明确标注的最终考试结果，不将最后一节课程当作考试。"""
     tokens = eligible(tokens)
-    result = {key: unknown("final_exam_label_missing") for key in ("score", "place")}
-    anchors = [item for item in tokens if re.fullmatch(r"最終試験(?:結果)?|最终考试(?:结果)?|最終考試(?:結果)?", text_value(item["text"]))]
-    explicit = [item for item in tokens if re.match(r"(?:最終試験|最终考试|最終考試)(?:スコア|得点|得分|分数|順位|名次)", text_value(item["text"]))]
-    if not anchors and not explicit:
-        return result
-    anchor = anchors[0] if len(anchors) == 1 else None
-    for field, pattern in (("score", r"スコア|得点|得分|分数"), ("place", r"順位|名次")):
-        readings = []
-        for item in tokens:
-            match = re.fullmatch(r"(?:(?:最終試験|最终考试|最終考試)\s*)?(?:" + pattern + r")\s*[:：]?\s*(.*)", text_value(item["text"]))
-            if not match or (item not in explicit and anchor is None):
-                continue
-            if item not in explicit and anchor:
-                ax, ay, aw, ah = anchor["box"]
-                if not (ax - 30 <= item["box"][0] <= ax + aw + 30 and ay <= item["box"][1] <= ay + 450):
-                    continue
-            inline = exam_value(match[1], field)
-            if inline is None and field == "place" and re.fullmatch(r"[1-9][0-9]?", match[1]):
-                inline = int(match[1])
-            if inline is not None:
-                readings.append({"value": inline, "tokens": [item], "method": "explicit_final_exam_label"})
-            else:
-                x, y, w, h = item["box"]
-                nearby = [other for other in tokens if x + w <= other["box"][0] <= x + w + 180
-                          and abs(other["box"][1] - y) <= max(h, other["box"][3]) / 2]
-                for other in nearby:
-                    value = exam_value(other["text"], field)
-                    if value is None and field == "place" and re.fullmatch(r"[1-9][0-9]?", text_value(other["text"])):
-                        value = int(text_value(other["text"]))
-                    if value is not None:
-                        readings.append({"value": value, "tokens": [item, other], "method": "final_exam_same_row"})
-                if field == "score":
-                    labels = [other for other in tokens if exam_value(other["text"], "score") is None]
-                    readings.append(region_reading(tokens, label_region(item, "score", labels), "score", read_ocr, exam_value))
-        if field == "place" and anchor:
-            x, y, w, h = anchor["box"]
-            for item in tokens:
-                match = re.fullmatch(r"(?:第)?([1-9][0-9]?)位", text_value(item["text"]))
-                if match and x - 30 <= item["box"][0] <= x + w + 30 and y <= item["box"][1] <= y + 450:
-                    readings.append({"value": int(match[1]), "tokens": [anchor, item], "method": "below_final_exam_heading"})
-        result[field] = merge_readings(readings)
-        if field == "place" and result[field]["value"] is not None and not 1 <= result[field]["value"] <= 99:
-            result[field] = unknown("invalid_exam_placement", readings)
-    return result
+    readings = {"score": [], "place": []}
+    anchors = [t for t in tokens if re.fullmatch(FINAL_EXAM + r"(?:結果|结果)?", text_value(t["text"]))]
+    under_heading = []
+    if len(anchors) == 1:
+        x, y, w, _ = anchors[0]["box"]
+        under_heading = [t for t in tokens if x - 30 <= t["box"][0] <= x + w + 30 and y <= t["box"][1] <= y + 450]
+    for item in tokens:
+        text = text_value(item["text"])
+        if item in under_heading and (place := re.fullmatch(r"第?([1-9][0-9]?)位", text)):
+            readings["place"].append({"value": int(place[1]), "tokens": [anchors[0], item], "method": "below_final_exam_heading"})
+        match = EXAM_FIELD.fullmatch(text)
+        if not match or (not match[1] and item not in under_heading):
+            continue
+        field = "score" if match["score"] else "place"
+        inline = exam_value(match["value"], field, labeled=True)
+        if inline is not None:
+            readings[field].append({"value": inline, "tokens": [item], "method": "explicit_final_exam_label"})
+            continue
+        x, y, w, h = item["box"]
+        for other in tokens:
+            ox, oy, _, oh = other["box"]
+            if x + w <= ox <= x + w + 180 and abs(oy - y) <= max(h, oh) / 2:
+                value = exam_value(other["text"], field, labeled=True)
+                if value is not None:
+                    readings[field].append({"value": value, "tokens": [item, other], "method": "final_exam_same_row"})
+        if field == "score":
+            labels = [t for t in tokens if exam_value(t["text"], "score") is None]
+            readings[field].append(region_reading(tokens, label_region(item, "score", labels), "score", read_ocr, exam_value))
+    if not anchors and not any(readings.values()):
+        return {key: unknown("final_exam_label_missing") for key in readings}
+    return {key: merge_readings(items) for key, items in readings.items()}
+
+
+def selection_parameters(tokens, read_ocr=None):
+    """选拔回忆页以属性名定位。缺一项时用同列百分比补位，不推算列宽。"""
+    columns = sorted(t["box"] for t in tokens if text_value(t["text"]).endswith("%"))
+    heading = any(re.fullmatch(HIF_EXAM_LABEL, text_value(t["text"])) for t in tokens)
+    if not heading and len(columns) != 3:
+        return None
+    labels = {}
+    for key in ATTRIBUTES:
+        hits = [t["box"] for t in tokens if re.fullmatch(LABELS[key], text_value(t["text"]))]
+        if len(hits) > 1:
+            return None
+        if hits:
+            x, y, w, h = hits[0]
+            labels[key] = [x, y + h, max(w, 88), h]
+    if len(labels) < 2 or (not heading and len(labels) != 3):
+        return None
+    # 只接受同一行的属性名，避免把别处的同名卡牌或课程当成属性。
+    tops = [box[1] for box in labels.values()]
+    if max(tops) - min(tops) > min(box[3] for box in labels.values()):
+        return None
+    if len(columns) == 3:
+        for key, (x, y, w, h) in zip(ATTRIBUTES, columns):
+            left, top, width, height = labels.get(key, [x, y - h, w, h])
+            if not (x <= left + width / 2 <= x + w and top < y <= top + 2 * height):
+                return None
+            labels[key] = [left, top, x + w + h - left, y - top]
+    return {key: region_reading(tokens, roi, key, read_ocr) for key, roi in labels.items()}
 
 
 def read_fields(tokens, read_ocr=None):
@@ -347,11 +408,9 @@ def read_fields(tokens, read_ocr=None):
     if panel is not None:
         return panel
     result = {field: unknown("final_evaluation_label_missing") for field in FIELDS}
-    # 选拔回忆的三维在属性名下方，左右还有星级和体力，下一行是百分比。
-    if any(re.fullmatch(r"選抜試験|选拔考试|選拔考試", text_value(t["text"])) and inside(t, [350, 350, 170, 65]) for t in tokens):
-        for field, x in (("Vo", 245), ("Da", 377), ("Vi", 518)):
-            if any(inside(t, [x - 15, 575, 130, 40]) and re.fullmatch(LABELS[field], text_value(t["text"])) for t in tokens):
-                result[field] = region_reading(tokens, [x, 615, 83, 26], field, read_ocr)
+    parameters = selection_parameters(tokens, read_ocr)
+    if parameters:
+        result.update(parameters)
         return result
     if not any(PAGE_LABEL.search(text_value(token["text"])) for token in tokens):
         return result
@@ -369,67 +428,103 @@ def read_fields(tokens, read_ocr=None):
             x, y, w, h = label["box"]
             row = [item for item in tokens if item is not label and x + w <= item["box"][0] <= x + w + 160
                    and abs(item["box"][1] + item["box"][3] / 2 - y - h / 2) <= max(h, item["box"][3]) / 2]
-            if field == "rank":
-                value, evidence = combine_rank(row)
-                if value is not None:
-                    readings.append({"value": value, "method": "right_of_label", "tokens": [label, *evidence]})
-            else:
-                row_values = [(parsed_value(item["text"], field), item) for item in row]
-                row_values = [(value, item) for value, item in row_values if value is not None]
-                if len(row_values) == 1:
-                    readings.append({"value": row_values[0][0], "method": "right_of_label", "tokens": [label, row_values[0][1]]})
+            value, evidence = field_value(row, field)
+            if value is not None:
+                readings.append({"value": value, "method": "right_of_label", "tokens": [label, *evidence]})
             roi = label_region(label, field, tokens)
-            views = [[item for item in all_tokens if inside(item, roi)]]
-            if read_ocr:
-                views.append(read_ocr(roi))
-            for items in views:
-                if field == "rank":
-                    value, evidence = combine_rank(items)
-                    readings.append({"value": value, "method": "below_label", "roi": roi,
-                                     "tokens": [label, *items], "uncertain_rank_glyph": bool(uncertain_rank_glyph(items))})
-                else:
-                    numbers = [(parsed_value(item["text"], field), item) for item in eligible(items)]
-                    numbers = [(value, item) for value, item in numbers if value is not None]
-                    readings.append({"value": numbers[0][0] if len(numbers) == 1 else None,
-                                     "method": "below_label", "roi": roi, "tokens": [label, *items]})
+            for candidate in region_candidates(all_tokens, roi, field, read_ocr):
+                readings.append({**candidate, "method": "below_label", "tokens": [label, *candidate["tokens"]]})
         result[field] = merge_readings(readings)
     return result
 
 
+def player_row(tokens, border=None):
+    """各剧本均以本人日志按钮定位同行 Pt。HIF 可用已核验的高亮行补缺，两个位置冲突时放弃。"""
+    logs = [t for t in tokens if t["box"][0] > 550 and 250 < t["box"][1] < 1080
+            and re.sub(r"\s+", "", text_value(t["text"])) in LOG_LABELS]
+    if len(logs) > 1 or (not logs and border is None):
+        return None
+    y = logs[0]["box"][1] + logs[0]["box"][3] / 2 if logs else border
+    if border is not None and abs(y - border) > 20:
+        return None
+    scores = [t for t in tokens if inside(t, [175, y - 55, 215, 110]) and text_value(t["text"]).lower().endswith("pt")]
+    score = None
+    if len(scores) == 1 and (value := exam_value(scores[0]["text"], "score")) is not None:
+        score = {"value": value, "status": "observed", "evidence": logs + scores}
+    return y, logs, score
+
+
 def ranking_observation(tokens):
-    """排名页仅玩家行有日志按钮；按同一行读取分数和名次，不假定玩家位置。"""
     tokens = eligible(tokens)
-    logs = [t for t in tokens if re.fullmatch(r"ログ|日志|日誌", text_value(t["text"]))
-            and t["box"][0] > 550 and 250 < t["box"][1] < 1080]
-    if len(logs) != 1:
+    row = player_row(tokens)
+    if not row:
         return None
-    y = logs[0]["box"][1]
-    scores = [t for t in tokens if 190 < t["box"][0] < 350 and abs(t["box"][1] - y) < 55
-              and re.fullmatch(r"(?:\d+|\d{1,3}(?:,\d{3})+)\s*Pt", text_value(t["text"]), re.IGNORECASE)]
-    ranks = [t for t in tokens if t["box"][0] < 150 and abs(t["box"][1] - y) < 70
-             and re.fullmatch(r"[1-9](?:st|nd|rd|th)", text_value(t["text"]), re.IGNORECASE)]
-    if len(scores) != 1 or len(ranks) != 1:
+    _, logs, score = row
+    ranks = [t for t in tokens if t["box"][0] < 150 and abs(t["box"][1] - logs[0]["box"][1]) < 70
+             and re.fullmatch(r"[1-9](?:st|nd|rd|th)", text_value(t["text"]), re.I)]
+    if score is None or len(ranks) != 1:
         return None
-    return {"score": {"value": int(re.sub(r"\D", "", scores[0]["text"])), "status": "observed", "evidence": [logs[0], scores[0]]},
-            "place": {"value": int(ranks[0]["text"][0]), "status": "observed", "evidence": [logs[0], ranks[0]]}}
+    return {"score": score, "place": {"value": int(ranks[0]["text"][0]), "status": "observed", "evidence": logs + ranks}}
+
+
+def highlighted_player_row(image):
+    """本人行有两条贯穿榜单的细白边，宽色块、单条分隔线和多重候选不作为依据。"""
+    if image is None or image.shape != (1280, 720, 3):
+        return None
+    import numpy as np
+
+    white = (image[200:750, 60:660, :3].min(axis=2) > 225).mean(axis=1) > .92
+    edges = np.flatnonzero(np.diff(white, prepend=False, append=False)).reshape(-1, 2)
+    lines = [200 + int((start + end - 1) // 2) for start, end in edges if end - start <= 5]
+    rows = [(a + b) // 2 for a, b in zip(lines, lines[1:]) if 128 <= b - a <= 147]
+    return rows[0] if len(rows) == 1 else None
 
 
 def hif_exam_result(event, observation):
-    """旧版败退也曾触发突破节点，按本人日志按钮定位成绩，不能取榜首。"""
-    if event.get("node") not in {"ProduceHIFPassed", "ProduceHIFFailed"}:
+    """同一行读取本人分数，优先按晋级线区分胜负，不能按触发节点推断。"""
+    if event.get("node") not in HIF_RESULT_NODES:
         return None
-    tokens = eligible(observation.get("raw_ocr") or [])
-    rounds = [int(m[1]) for t in tokens if inside(t, [15, 145, 250, 70])
-              and (m := re.fullmatch(r"第([1-3])(?:回|轮|輪)(?:結果|结果)", text_value(t["text"]).replace(" ", "")))]
-    markers = [y for y in (330, 592) for t in tokens
-               if inside(t, [585, y - 30, 100, 60]) and text_value(t["text"]) in {"ログ", "日志", "日誌"}]
-    if len(markers) != 1:
+    result = read_hif_exam(observation.get("raw_ocr") or [], observation.get("hif_player_row"),
+                           require_heading=event["node"] == "ProduceHIFButton")
+    return {"event_id": event["event_id"], **result[0]} if result else None
+
+
+def read_hif_exam(raw_ocr, border=None, *, require_heading=True):
+    """实时与回放共用本人行判定，返回考试结果及可见的本人日志按钮框。"""
+    tokens = eligible(raw_ocr)
+    row = player_row(tokens, border)
+    if not row:
         return None
-    y = markers[0]
-    scores = [int(m[1].replace(",", "")) for t in tokens if inside(t, [195, y, 170, 50])
-              and (m := re.fullmatch(r"(\d{1,3}(?:,\d{3})+|\d+)Pt", text_value(t["text"]).replace(" ", ""), re.I))]
-    return {"event_id": event["event_id"], "round": rounds[0] if len(rounds) == 1 else None,
-            "outcome": "passed" if y == 330 else "failed", "score": scores[0] if len(scores) == 1 else None}
+    y, logs, score = row
+    rounds, cutoffs = set(), []
+    heading = False
+    for token in tokens:
+        text = re.sub(r"\s+", "", text_value(token["text"]))
+        x, top, _, h = token["box"]
+        if match := re.fullmatch(HIF_EXAM_LABEL + r"([1-3])(?:突破ライン|晋级分数线|晉級分數線)", text):
+            rounds.add(int(match[1]))
+            cutoffs.append(top + h / 2)
+        elif x < 290 and top < 245:
+            if re.fullmatch(r"H\.?I\.?F\.?" + HIF_EXAM_LABEL, text, re.I):
+                heading = True
+            if match := re.fullmatch(r"第([1-3])[回次轮輪](?:結果|结果)?", text):
+                rounds.add(int(match[1]))
+    if require_heading and not (heading and len(rounds) == 1):
+        return None
+    if len(cutoffs) > 1 or (not logs and not (heading and cutoffs)):
+        return None
+    # 晋级线不能落在本人行内。未识别到晋级线时只认同行的结果文字。
+    if cutoffs and abs(cutoffs[0] - y) < 70:
+        return None
+    outcomes = {HIF_OUTCOMES[text] for t in tokens
+                if inside(t, [0, y - 55, 150, 110]) and (text := text_value(t["text"])) in HIF_OUTCOMES}
+    if cutoffs:
+        outcomes.add("passed" if y < cutoffs[0] else "failed")
+    if len(outcomes) != 1:
+        return None
+    result = {"round": next(iter(rounds)) if len(rounds) == 1 else None,
+              "outcome": outcomes.pop(), "score": score["value"] if score else None}
+    return result, logs[0]["box"] if logs else None
 
 
 class FinalExamTracker:
@@ -444,7 +539,7 @@ class FinalExamTracker:
         if event.get("kind") in ("battle_invocation_start", "exam_failure_or_retry", "produce_gameplay_entry"):
             self.pending = None
             self.final_audition = None
-        if observation is None:
+        if observation is None or self.scenario not in ("初", "NIA"):
             return
         ranking = observation.get("exam_ranking")
         if ranking:
@@ -482,10 +577,8 @@ class FinalExamTracker:
             observation["final_audition"] = self.final_audition
             self.pending = None
             return
-        if self.scenario != "初":
-            return
         # 只接受左上角的最终考试页面标签，不用完成卡上的历史标签关联旧排名。
-        confirmed = any(re.fullmatch(r"最終試験|最终考试|最終考試", text_value(t["text"]))
+        confirmed = any(re.fullmatch(FINAL_EXAM, text_value(t["text"]))
                         and t["box"][0] < 200 and t["box"][1] < 180 for t in tokens)
         if confirmed and self.pending:
             final = observation["final_exam"]
@@ -494,25 +587,26 @@ class FinalExamTracker:
             self.pending = None
 
 
-def settlement_observation(tokens, read_ocr=None, match_templates=None):
-    fields = read_fields(tokens, read_ocr)
-    parameters = parameter_panel(tokens, read_ocr, match_templates)
-    if parameters is not None:
-        fields = parameters
+def settlement_observation(tokens, read_ocr=None, match_templates=None, *, hif_event=None, image=None):
+    fields = parameter_panel(tokens, read_ocr, match_templates) or read_fields(tokens, read_ocr)
     fan_votes = unknown("final_fan_vote_label_missing")
-    if any(PAGE_LABEL.search(text_value(item["text"])) for item in eligible(tokens)):
-        labels = [item for item in eligible(tokens) if re.fullmatch(r"ファン投票数|粉丝投票数|粉絲投票數", text_value(item["text"]))]
+    visible = eligible(tokens)
+    if any(PAGE_LABEL.search(text_value(item["text"])) for item in visible):
+        labels = [item for item in visible if re.fullmatch(r"ファン投票数|粉丝投票数|粉絲投票數", text_value(item["text"]))]
         if len(labels) == 1:
-            fan_votes = region_reading(tokens, label_region(labels[0], "score", eligible(tokens)), "score", read_ocr)
+            fan_votes = region_reading(tokens, label_region(labels[0], "score", visible), "score", read_ocr)
     final_exam = final_exam_observation(tokens, read_ocr)
     completion = completion_panel(tokens, read_ocr)
     if completion is not None:
         fields["rank"] = completion["rank"]
         final_exam["place"] = merge_readings([final_exam["place"], completion["place"]])
-    return {"schema_version": 2, "settlement": fields, "raw_ocr": tokens,
-            "fan_votes": fan_votes,
-            "final_exam": final_exam,
-            "exam_ranking": ranking_observation(tokens),
-            "evaluation_page_observed": any(value["value"] is not None for value in fields.values()),
-            "settlement_fields_complete": all(value["value"] is not None for value in fields.values()),
-            "game_action_confirmed": None}
+    result = {"schema_version": 2, "settlement": fields, "raw_ocr": tokens, "fan_votes": fan_votes, "final_exam": final_exam,
+              "exam_ranking": None if hif_event else ranking_observation(tokens),
+              "evaluation_page_observed": any(value["value"] is not None for value in fields.values()),
+              "settlement_fields_complete": all(value["value"] is not None for value in fields.values()),
+              "game_action_confirmed": None}
+    if hif_event and hif_event.get("node") in HIF_RESULT_NODES:
+        result["hif_player_row"] = highlighted_player_row(image)
+        if exam := hif_exam_result(hif_event, result):
+            result["hif_exam"] = exam
+    return result

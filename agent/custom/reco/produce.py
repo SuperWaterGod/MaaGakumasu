@@ -10,12 +10,30 @@ import numpy as np
 from utils import logger
 from maa.define import RectType
 from maa.context import Context
+from maa.pipeline import JOCR, JRecognitionType
 from produce.state import read_produce_health
 from produce.rewards import shop_exit_visible
 from produce.sessions import SESSIONS
 from produce.selection import debug_choice
+from produce.settlement import read_hif_exam, highlighted_player_row
 from maa.agent.agent_server import AgentServer
 from maa.custom_recognition import CustomRecognition
+
+
+@AgentServer.custom_recognition("ProduceHIFPlayerResult")
+class ProduceHIFPlayerResult(CustomRecognition):
+    """本人可能排在晋级线下任意一行，实时点击必须确认本人日志按钮。"""
+
+    def analyze(self, context, argv):
+        detail = context.run_recognition_direct(JRecognitionType.OCR, JOCR(roi=[0, 0, 720, 1280]), argv.image)
+        if not detail or not detail.all_results:
+            return None
+        tokens = [{"text": item.text, "confidence": item.score, "box": list(item.box)} for item in detail.all_results]
+        result = read_hif_exam(tokens, highlighted_player_row(argv.image))
+        expected = {"ProduceHIFPlayerAbove": "passed", "ProduceHIFPlayerBelow": "failed"}
+        if result and result[0]["outcome"] == expected.get(argv.node_name):
+            return result[1]
+        return None
 
 
 @AgentServer.custom_recognition("ProduceRuleChoice")
@@ -51,6 +69,13 @@ class ProduceRuleChoice(CustomRecognition):
             if not session.get("shop_rule_active"):
                 return None
             return [0, 0, 1, 1]
+        if argv.node_name == "ProduceRuleShopLeft":
+            # 退出动画首帧可能还带有商店标题。静止后货架已经消失时放行外层流程。
+            if session.get("shop_exit_observed") and session.get("shop_shelf_blocked"):
+                title = context.run_recognition("ProduceShoppingFlag", argv.image)
+                if not (title and title.hit) and not shop_exit_visible(context, argv.image):
+                    return [0, 0, 1, 1]
+            return None
         if argv.node_name == "ProduceRuleShopBlocked":
             if session.get("shop_rule_active") and (
                 session.get("shop_shelf_blocked") or not shop_exit_visible(context, argv.image)
@@ -66,8 +91,11 @@ class ProduceRuleChoice(CustomRecognition):
             return [0, 0, 1, 1] if full and full.hit else None
         if argv.node_name in {"ProduceRuleShopAgain", "ProduceRuleShopDismiss"}:
             cached = session.pop("shop_shelf_visibility", None)
-            can_dismiss = session.get("shop_dismiss_clicks", 0) < 4
-            if argv.node_name == "ProduceRuleShopDismiss" and not can_dismiss:
+            clicks = session.get("shop_dismiss_clicks", 0)
+            pending = session.get("shop_pending") or {}
+            # 买卡可能触发另一张卡的强化。普通弹层最多点四次，仅为已核验的追加强化再留两次。
+            limit = 6 if pending.get("operation") == "buy" else 4
+            if argv.node_name == "ProduceRuleShopDismiss" and clicks >= limit:
                 return None
             if cached and np.array_equal(cached[0], argv.image):
                 _, title_visible, exit_visible = cached
@@ -79,13 +107,15 @@ class ProduceRuleChoice(CustomRecognition):
                 if title_visible and exit_visible:
                     return [0, 0, 1, 1]
                 # 下一个关闭弹层节点沿用同帧结果。截图变化时重新识别。
-                if can_dismiss:
+                if clicks < limit:
                     session["shop_shelf_visibility"] = (argv.image, title_visible, exit_visible)
                 return None
-            if title_visible != exit_visible:
+            if title_visible != exit_visible and clicks < 4:
                 return [480, 150, 1, 1]
-            pending = session.get("shop_pending") or {}
-            if not title_visible and pending.get("operation") == "buy" and pending.get("name"):
+            if title_visible or exit_visible:
+                return None
+            operation = pending.get("operation")
+            if clicks < 4 and operation == "buy" and pending.get("name"):
                 # 成交浮层同时盖住货架提示和退出按钮，下方标题显示刚买的商品名。
                 node = "ProduceShopStrengthenedText"
                 receipt = context.run_recognition(node, argv.image, pipeline_override={
@@ -93,10 +123,10 @@ class ProduceRuleChoice(CustomRecognition):
                 })
                 if receipt and receipt.hit:
                     return [480, 150, 1, 1]
-            # 强化、删除的完成提示都可能遮住货架标记，只按当前服务的结果文案收尾。
-            if not title_visible and pending.get("operation") in {"strengthen", "delete"}:
+            # 只关闭结果，不把被动强化当作付费服务，也不提前确认成交。
+            if operation in {"buy", "strengthen", "delete"}:
                 node = "ProduceShopStrengthenedText"
-                override = {node: {"expected": ["を削除しました", "已[删刪]除"]}} if pending["operation"] == "delete" else {}
+                override = {node: {"expected": ["を削除しました", "已[删刪]除"]}} if operation == "delete" else {}
                 receipt = context.run_recognition(node, argv.image, pipeline_override=override)
                 if receipt and receipt.hit:
                     return [480, 150, 1, 1]

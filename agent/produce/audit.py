@@ -49,13 +49,19 @@ def card_adjustment(event, obs):
     operation = "strengthen" if strengthen else next(iter(kinds)) if len(kinds) == 1 and "strengthen" not in kinds else None
     previews = {}
     if confirm:
+        rows = []
+        for candidate in obs.get("candidates", []):
+            x, y = candidate.get("name_box", [0, 0])[:2]
+            identity = candidate.get("identity") or {}
+            name = identity.get("display_name") or identity.get("database_name")
+            if name and 170 <= x < 500:
+                rows.append((y, name))
         for key, top, bottom in (("target", 90, 200), ("upgraded_preview", 390, 500)):
             if key == "upgraded_preview" and not strengthen:
                 continue
-            names = {identity.get("display_name") or identity.get("database_name") for c in obs.get("candidates", [])
-                     for identity in [c.get("identity", {})]
-                     if 170 <= c.get("name_box", [0, 0])[0] < 500 and top <= c.get("name_box", [0, 0])[1] < bottom}
-            names.discard(None)
+            names = {name for y, name in rows if top <= y < bottom}
+            if not names and operation == "exchange":
+                names = {name for y, name in rows if 245 <= y < 305}
             previews[key] = next(iter(names)) if len(names) == 1 else None
     return {"operation": operation, "stage": "confirm" if confirm else "select", "evidence": evidence, **previews}
 

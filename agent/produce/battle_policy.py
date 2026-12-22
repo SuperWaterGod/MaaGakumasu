@@ -55,7 +55,7 @@ def load_battle_rules(path):
 
 def choose_profile(config, song_id, effect, scenario, difficulty):
     """流派决定规则，已核实的歌曲身份只用于检索初始道具。"""
-    levels = {"初": ("REGULAR", "PRO", "MASTER"), "NIA": ("PRO", "MASTER")}
+    levels = {"初": ("REGULAR", "PRO", "MASTER"), "NIA": ("PRO", "MASTER"), "HIF": ("预选拔",)}
     if difficulty not in levels.get(scenario, ()):
         return None
     return next(({**p, "idol_id": song_id, "verified_upgrades": config.get("verified_upgrades", {})}

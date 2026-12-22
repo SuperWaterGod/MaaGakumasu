@@ -33,7 +33,7 @@ from produce.catalog import SkillCardCatalog, clean, normalize_name
 from produce.console import RewardConsole, OperationConsole, SettlementConsole, state_lines, hand_summary
 from produce.rewards import RewardReader
 from produce.reporting import read_json
-from produce.settlement import PARAMETER_ICONS, FinalExamTracker, hif_exam_result, settlement_observation
+from produce.settlement import FIELDS, PARAMETER_ICONS, FinalExamTracker, settlement_observation
 
 
 def labeled_value(tokens, labels, pattern):
@@ -121,9 +121,6 @@ def route_observation(tokens, catalog, event):
             elif len(owned_prices) > 1:
                 card["cost"]["status"] = "conflicting_prices"
                 card["cost"]["evidence"] = [token for price in owned_prices for token in price["evidence"]]
-    settlement = None
-    if event["kind"] == "settlement_observation":
-        settlement = settlement_observation(tokens)["settlement"]
     return {
         "schema_version": 1,
         "operation": event.get("operation"),
@@ -144,7 +141,7 @@ def route_observation(tokens, catalog, event):
             "complete": False,
             "scope": "visible_names; route_candidates_are_not_owned_cards",
         },
-        "settlement": settlement,
+        "settlement": None,
         "raw_ocr": tokens,
         "game_action_confirmed": None,
     }
@@ -565,7 +562,9 @@ class OfflineVision:
 
 
 def analyze_stream(directory, resource, database, aliases=None, *, context=None, emit=None, icon_resources=None,
-                   battle_reader=None, on_reward_reader=None, selection_factory=None, database_ready=True, on_battle_observer=None):
+                   battle_reader=None, on_reward_reader=None, selection_factory=None, database_ready=True, on_battle_observer=None,
+                   selective_frames=False):
+    """开启选择性留图时，首次读到的字段会交还调用方；调用方处理后用 next 恢复，写入最终截图摘要。"""
     directory = directory.resolve()
     capture_manifest = read_json(directory / "manifest.json")
     bindings = capture_manifest.get("metadata", {}).get("bindings", {})
@@ -606,7 +605,7 @@ def analyze_stream(directory, resource, database, aliases=None, *, context=None,
         "route_errors": 0,
         "settlement_frames": 0,
         "exam_result_frames": 0,
-        "settlement_field_observations": {key: 0 for key in ("score", "rank", "Vo", "Da", "Vi")},
+        "settlement_field_observations": {key: 0 for key in FIELDS},
         "reward_preview_frames": 0,
         "reward_preview_errors": 0,
         "reward_observation_schema_version": 2,
@@ -630,7 +629,8 @@ def analyze_stream(directory, resource, database, aliases=None, *, context=None,
 
     action_console = OperationConsole()
     reward_console = RewardConsole()
-    settlement_console = SettlementConsole(bindings)
+    settlement = SettlementConsole(bindings)
+    end_event_id = None
     exam_tracker = FinalExamTracker(bindings.get("scenario"))
     try:
         save_status()
@@ -716,10 +716,7 @@ def analyze_stream(directory, resource, database, aliases=None, *, context=None,
                         logger.exception("页面上游图标识别失败，继续原流程")
                 exam_tracker.observe(event)
                 if event["kind"] == "produce_session_end":
-                    summary = settlement_console.finish(event.get("event_id"))
-                    if summary:
-                        status["evaluation_check"] = summary["evaluation_check"]
-                        notice(**summary)
+                    end_event_id = event["event_id"]
                     continue
                 if event["kind"].startswith("reward_") and event["kind"] != "reward_candidate_preview":
                     summary = reward_console.observe(event)
@@ -760,14 +757,20 @@ def analyze_stream(directory, resource, database, aliases=None, *, context=None,
                     }, ensure_ascii=False) + "\n")
                     status["event_links"] += 1
                     continue
-                if event["kind"] in ("route_before", "route_after", "shop_entry_observation", "preparation_observation",
-                                     "settlement_observation", "exam_result_observation"):
-                    result = {"error": "missing_frame", "candidates": []}
+                is_result = event["kind"] in ("settlement_observation", "exam_result_observation")
+                if is_result or event["kind"] in ("route_before", "route_after", "shop_entry_observation", "preparation_observation"):
+                    result = {"candidates": []}
                     try:
-
                         array = normalized_image(supplied_image)
                         tokens = vision._read_title(array, [0, 0, 720, 1280])
-                        result = route_observation(tokens, catalog, event)
+                        if is_result:
+                            result = {"raw_ocr": tokens, "node": event.get("node")}
+                            result.update(settlement_observation(tokens, lambda roi: vision._read_title(array, roi),
+                                                                 lambda definition: vision.match_buff_templates(array, definition),
+                                                                 hif_event=event if bindings.get("scenario") == "HIF" else None, image=array))
+                            status["settlement_frames" if event["kind"] == "settlement_observation" else "exam_result_frames"] += 1
+                        else:
+                            result = route_observation(tokens, catalog, event)
                         if event["kind"] == "shop_entry_observation":
                             result["shop"] = shop_observation(array, reward_reader.icons, vision._read_title)
                             result["icon_matches"] = [{**item["identity"], "box": item["box"]}
@@ -775,24 +778,25 @@ def analyze_stream(directory, resource, database, aliases=None, *, context=None,
                             notice("商店入口识别", scope="shop", event_id=event["event_id"], shop=result["shop"])
                         if icon_matches is not None:
                             result["icon_matches"] = icon_matches
-                        if event["kind"] in ("settlement_observation", "exam_result_observation"):
-                            result.update(settlement_observation(tokens, lambda roi: vision._read_title(array, roi),
-                                                                 lambda definition: vision.match_buff_templates(array, definition)))
-                            status["settlement_frames" if event["kind"] == "settlement_observation" else "exam_result_frames"] += 1
-                            for key, reading in result["settlement"].items():
-                                status["settlement_field_observations"][key] += reading["value"] is not None
-                        result.update(source_frame_sha256=event["frame"]["sha256"], catalog_sha256=catalog.sha256)
+                        result["catalog_sha256"] = catalog.sha256
                         status["route_frames"] += 1
                     except Exception as exc:
                         result["error"] = str(exc)
                         status["route_errors"] += 1
                     if event["kind"] == "route_before":
                         route_pending[event["event_id"]] = result
-                    if event["kind"] in ("settlement_observation", "exam_result_observation"):
+                    if is_result:
                         exam_tracker.observe(event, result)
-                        if bindings.get("scenario") == "HIF" and (exam := hif_exam_result(event, result)):
-                            result["hif_exam"] = exam
-                        settlement_console.observe(event, result)
+                        settlement.observe(event, result)
+                        counts = status["settlement_field_observations"]
+                        observed = {key: len(settlement.observations[key]) for key in FIELDS}
+                        status["settlement_field_observations"] = observed
+                        if selective_frames and not event.get("frame_requested"):
+                            first = [key for key in FIELDS if observed[key] and not counts[key]]
+                            if first:
+                                yield first
+                    if "frame" in event:
+                        result["source_frame_sha256"] = event["frame"]["sha256"]
                     index.write(json.dumps({
                         "event_id": event["event_id"], "session_id": event.get("session_id"),
                         "decision_id": event.get("decision_id"),
@@ -912,7 +916,7 @@ def analyze_stream(directory, resource, database, aliases=None, *, context=None,
             notice(message, decision_id=event_id, console_operation_number=number, scope="battle")
         for summary in reward_console.unfinished():
             notice(**summary)
-        summary = settlement_console.finish()
+        summary = settlement.finish(end_event_id)
         if summary:
             status["evaluation_check"] = summary["evaluation_check"]
             notice(**summary)

@@ -241,9 +241,6 @@
                   "threshold": 0.84
                 }
               }
-            },
-            "ProduceLackAP": {
-              "enabled": false
             }
           }
         }
@@ -376,7 +373,7 @@
               "next": [
                 "ProduceSkipPreparation",
                 "ProduceMainPage",
-                "ProduceStart",
+                "ProduceHomeFlag",
                 "[JumpBack]ProduceStartPopUpButtons"
               ]
             },
@@ -426,10 +423,8 @@
             },
             "ProduceChooseMemory": {
               "pre_wait_freezes": 500,
-              "max_hit": 3,
               "next": [
-                "ProduceHIFMemoryDecide",
-                "ProduceChooseMemory"
+                "ProduceHIFMemoryDecide"
               ]
             },
             "ProduceChooseMemoryNext": {
@@ -439,32 +434,42 @@
                 "ProduceHIFIncomplete"
               ]
             },
-            "ProduceUseItem": {
-              "next": [
-                "ProduceLauncher"
-              ]
-            },
             "ProduceEntryFlag": {
               "next": [
                 "ProduceEntryHIF"
               ]
             },
+            "ProduceFailedRetryConfirm": {
+              "recognition": {
+                "param": {
+                  "threshold": 0.8
+                }
+              },
+              "action": {
+                "param": {
+                  "target_offset": [
+                    10,
+                    -10,
+                    -20,
+                    -20
+                  ]
+                }
+              },
+              "next": []
+            },
             "ProduceFinished": {
               "next": [
                 "ProduceHIFCompleteSelection",
                 "ProduceFinished",
+                "ProduceContinue",
                 "ProduceBackHome",
                 "[JumpBack]ProduceFollow",
                 "[JumpBack]ProduceSkipChatFlag",
                 "[JumpBack]ProduceSkip",
+                "[JumpBack]ProduceSettlementNetworkError",
                 "[JumpBack]CloseRoundButton",
                 "[JumpBack]ProduceEventResultButton",
                 "[JumpBack]Click_1"
-              ]
-            },
-            "ProduceBackHome": {
-              "next": [
-                "ProduceComplete"
               ]
             }
           }

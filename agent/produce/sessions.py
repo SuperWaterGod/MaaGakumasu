@@ -64,9 +64,11 @@ SETTLEMENT_NAVIGATION = {
     "CloseRoundButton", "ProduceEventResultButton", "ProduceSkip", "ProduceSkipED",
     "ProduceSkipChatFlag", "ProduceYes", "ProduceFollow", "Click_1",
 }
-PROCESS_NODES = {'ProduceHIFRetry', 'ProduceHIFStop', 'ProduceShoppingFlag', 'ProduceGeneration', 'ProduceRecognitionWorkOptions', 'ProduceLackAPDecide', 'ProduceChooseIdolFirstDecide', 'ProduceNIAFailedRetryLastChallenge', 'ProduceExit', 'ProduceFailedStop', 'ProduceChooseDeleteFlag', 'ProduceChooseEventRecommend', 'ProduceWorkFlag', 'ProduceChooseGetFlag', 'ProduceFailedFlag', 'ProduceFailedRetryConfirm', 'ProduceNIAFailedFlag', 'ProduceLackAPCancel', 'ProduceChooseFirst', 'ProduceChooseStrengthenClick', 'ProduceSkipED', 'ProduceKeepDrinkFlag', 'ProduceNIAFailedRetryConfirm', 'ProduceHomeFlag', 'ProduceMirrorFlag', 'ProduceGuideFlag', 'ProduceLackAP', 'ProduceEnd', 'ProduceBackHome', 'ProduceChooseRecommend'}
+PROCESS_NODES = {'ProduceHIFRetry', 'ProduceHIFStop', 'ProduceShoppingFlag', 'ProduceGeneration', 'ProduceRecognitionWorkOptions', 'ProduceLackAPDecide', 'ProduceChooseIdolFirstDecide', 'ProduceNIAFailedRetryLastChallenge', 'ProduceExit', 'ProduceFailedStop', 'ProduceChooseDeleteFlag', 'ProduceChooseEventRecommend', 'ProduceWorkFlag', 'ProduceChooseGetFlag', 'ProduceFailedFlag', 'ProduceFailedRetryConfirm', 'ProduceNIAFailedFlag', 'ProduceLackAPCancel', 'ProduceChooseFirst', 'ProduceChooseStrengthenClick', 'ProduceSkipED', 'ProduceKeepDrinkFlag', 'ProduceNIAFailedRetryConfirm', 'ProduceHomeFlag', 'ProduceMirrorFlag', 'ProduceGuideFlag', 'ProduceLackAP', 'ProduceEnd', 'ProduceBackHome', 'ProduceHIFFailedHome', 'ProduceChooseRecommend'}
 ENTRY_NODES = {"ProduceStart", "ProduceContinue", "ProduceSkipPreparation", "ProduceEntryFlag"}
-GAMEPLAY_NODES = {"ProduceEntry", "ProduceEntryNIA", "ProduceEntryHIF", "ProduceHIFResume"}
+GAMEPLAY_NODES = {"ProduceEntry", "ProduceEntryNIA", "ProduceEntryHIF"}
+# 跳过准备时可能直接命中重试或结算页，路由入口本身不能证明已进入培育。
+RESUME_PAGE_NODES = {"ProduceHIFRetryPrompt", "ProduceHIFRetryConfirmResume", "ProduceHIFCompleteSelection", "ProduceFinished"}
 EVENT_NODES = {"ProduceChooseEventFlag", "ProduceChooseNIAEventFlag", "ProduceChooseHIFEventFlag"}
 
 
@@ -441,6 +443,7 @@ class ProduceContextSink(ContextEventSink):
                     session["shop_shelf_blocked"] = image is None or not shop_exit_visible(context, image)
                     if session["shop_shelf_blocked"]:
                         return
+                    session.pop("shop_exit_observed", None)
                     # 入口识别时仍可能淡入；沿用流水线已有等待，完成后才读最新缓存。
                     session["capture"].record(
                         "shop_entry_observation", image=image, save_frame=True, node=detail.name, operation="shop",
@@ -545,19 +548,23 @@ class ProduceContextSink(ContextEventSink):
             PROCESS_NODES
             | ENTRY_NODES
             | GAMEPLAY_NODES
+            | RESUME_PAGE_NODES
             | set(ROUTE_NODES)
             | PREPARATION_NODES
             | SETTLEMENT_ENTRIES
             | SETTLEMENT_NAVIGATION
             | {
                 "ProduceShopByRule",
+                "ProduceRuleShopDismiss",
+                "ProduceShoppingEntry",
+                "ProduceGuideExit",
                 "ProduceChooseStrengthenDone",
                 "Produce",
                 "ProduceLoop",
                 "ProduceHomeFlag",
                 "ProduceBackHome",
+                "ProduceHIFFailedHome",
                 "ProduceFailedStop",
-                "ProduceNIAFailedStop",
                 "ProduceFailedFlag",
                 "ProduceNIAFailedFlag",
                 "ProduceFailedRetry",
@@ -578,6 +585,10 @@ class ProduceContextSink(ContextEventSink):
         if name == "Produce" and noti_type == NotificationType.Starting:
             SESSIONS.begin(context)
             return
+        # 预选拔每局重新计算剧本翻页次数，精简模式也生效。
+        if name == "ProduceLoop" and noti_type == NotificationType.Starting:
+            if (context.get_node_data("ProduceChooseScenario") or {}).get("attach", {}).get("hif_stage") == "预选拔":
+                context.clear_hit_count("ProduceNextPage")
         # 选择依据只保留轻量节点名，精简模式也需要它；不读取画面或创建会话。
         if name in {"ProduceChooseFirst", "ProduceChooseRecommend", "ProduceChooseEventRecommend", "ProduceChooseSkip"}:
             if noti_type == NotificationType.Succeeded:
@@ -613,7 +624,7 @@ class ProduceContextSink(ContextEventSink):
                     session.pop("post_battle_window", None)
                     if not session.get("settlement_window"):
                         session.pop("settlement_latest_recognition", None)
-            if name in {"ProduceLoop", "ProduceHomeFlag", "ProduceStart"}:
+            if name in {"ProduceLoop", "ProduceHomeFlag", "ProduceStart", "ProduceContinue"}:
                 session = SESSIONS.get(context)
                 if session:
                     session.pop("settlement_window", None)
@@ -636,7 +647,9 @@ class ProduceContextSink(ContextEventSink):
                                             "ProduceSkipPreparation": "skip"}[name]
                     origin["preparation_started_at"] = datetime.now(timezone.utc).isoformat() if name == "ProduceStart" else None
                 return
-            if name in GAMEPLAY_NODES:
+            if name in GAMEPLAY_NODES or (
+                name in RESUME_PAGE_NODES and not session and SESSIONS.task_origins.get(key, {}).get("entry_mode") == "skip"
+            ):
                 session = SESSIONS.get(context)
                 origin = SESSIONS.task_origins.get(key, {})
                 if not session:
@@ -649,7 +662,8 @@ class ProduceContextSink(ContextEventSink):
                     origin.get("preparations", {}).clear()
                     origin.get("recognitions", {}).clear()
                     capture.record("produce_gameplay_entry", node=name, fresh_start=session["fresh_game_started_in_segment"], context=context)
-                return
+                if name in GAMEPLAY_NODES:
+                    return
             session = SESSIONS.get(context)
             if not session:
                 if name in PREPARATION_NODES:
@@ -755,7 +769,12 @@ class ProduceContextSink(ContextEventSink):
             # 动画中的兜底点击次数不固定，不能据此截断最终评价页。
             session["post_battle_window"] = True
             return
-        if name == "ProduceShoppingExit" and noti_type == NotificationType.Succeeded:
+        if name == "ProduceShoppingEntry" and noti_type == NotificationType.Succeeded:
+            session.pop("shop_exit_observed", None)
+        if noti_type == NotificationType.Succeeded and (
+            name == "ProduceShoppingExit" or (name == "ProduceGuideExit" and session.get("shop_rule_active"))
+        ):
+            session["shop_exit_observed"] = True
             session["capture"].shop = None
             for field in ("shop_used", "shop_rule_active", "shop_drinks_full", "shop_choice", "shop_pending",
                           "shop_balance", "shop_stop_reason", "shop_shelf_blocked", "shop_dismiss_clicks", "shop_shelf_visibility"):
@@ -789,14 +808,15 @@ class ProduceContextSink(ContextEventSink):
             if decision:
                 session["pending"].append(decision)
         if noti_type == NotificationType.Succeeded:
-            if name == "ProduceHIFStop":
-                session["settlement_window"] = True
-                session["state"]["ending_phase_started"] = True
-                SESSIONS.persist(session)
-            elif name in {"ProduceFailedStop", "ProduceNIAFailedStop"}:
+            if name in {"ProduceFailedStop", "ProduceHIFStop", "ProduceHIFExamBonus"}:
+                if name == "ProduceHIFStop":
+                    session["settlement_window"] = True
+                    session["state"]["ending_phase_started"] = True
                 session["state"]["failure_stop_observed"] = True
                 SESSIONS.persist(session)
-            elif name == "ProduceBackHome":
+            elif name in {"ProduceBackHome", "ProduceHIFFailedHome"}:
+                if name == "ProduceHIFFailedHome":
+                    session["state"]["failure_stop_observed"] = True
                 if session.get("settlement_window") and session["state"]["bindings"].get("scenario") == "HIF":
                     session["state"]["settlement_observed"] = True
                 SESSIONS.close(

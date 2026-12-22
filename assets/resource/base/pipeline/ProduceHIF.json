@@ -283,7 +283,8 @@
       "ProduceHIFRetryConfirmResume",
       "ProduceHIFCompleteSelection",
       "ProduceFinished",
-      "ProduceBackHome",
+      "ProduceMainPage",
+      "ProduceHomeFlag",
       "[JumpBack]ProducePopup",
       "ProduceEntryFlag"
     ]
@@ -474,39 +475,17 @@
   },
   "ProduceHIFPlayerAbove": {
     "recognition": {
-      "type": "OCR",
+      "type": "Custom",
       "param": {
-        "roi": [
-          603,
-          314,
-          60,
-          34
-        ],
-        "only_rec": true,
-        "expected": [
-          "^ログ$",
-          "^日志$",
-          "^日誌$"
-        ]
+        "custom_recognition": "ProduceHIFPlayerResult"
       }
     }
   },
   "ProduceHIFPlayerBelow": {
     "recognition": {
-      "type": "OCR",
+      "type": "Custom",
       "param": {
-        "roi": [
-          603,
-          575,
-          60,
-          34
-        ],
-        "only_rec": true,
-        "expected": [
-          "^ログ$",
-          "^日志$",
-          "^日誌$"
-        ]
+        "custom_recognition": "ProduceHIFPlayerResult"
       }
     }
   },
@@ -535,11 +514,18 @@
     "next": [
       "ProduceHIFRetryPrompt",
       "ProduceHIFExamBonus",
-      "ProduceBackHome"
+      "ProduceContinue",
+      "ProduceHIFFailedHome"
     ],
     "timeout": 15000,
     "focus": {
-      "Node.Action.Succeeded": "HIF 选拔考试败退",
+      "Node.Recognition.Succeeded": {
+        "content": "[color:OrangeRed]❌ 考试失败[/color]",
+        "display": [
+          "log",
+          "notification"
+        ]
+      },
       "Node.PipelineNode.Failed": "HIF 未确认重试或结算页面，请手动检查。"
     }
   },
@@ -642,7 +628,7 @@
     },
     "next": [
       "ProduceHIFRetryBattleReady",
-      "[JumpBack]ProduceDecide"
+      "[JumpBack]ProduceFailedRetryConfirm"
     ],
     "timeout": 60000,
     "focus": {
@@ -685,6 +671,12 @@
       "param": {}
     },
     "post_delay": 1000,
+    "focus": {
+      "Node.Recognition.Succeeded": "[color:orange]培育终止－识别到结束按钮[/color]"
+    },
+    "anchor": {
+      "ProduceHIFHome": "ProduceHIFFailedHome"
+    },
     "next": [
       "ProduceHIFEnd"
     ]
@@ -699,9 +691,15 @@
         ]
       }
     },
+    "anchor": {
+      "ProduceHIFHome": "ProduceHIFFailedHome"
+    },
     "next": [
       "ProduceHIFEnd"
-    ]
+    ],
+    "focus": {
+      "Node.Recognition.Succeeded": "[color:orange]培育终止－进入选拔考试结算[/color]"
+    }
   },
   "ProduceHIFPassMark": {
     "recognition": {
@@ -718,13 +716,33 @@
       }
     }
   },
+  "ProduceHIFFailedHome": {
+    "recognition": {
+      "type": "And",
+      "param": {
+        "all_of": [
+          "ProduceBackHome"
+        ]
+      }
+    },
+    "focus": {
+      "Node.Action.Succeeded": {
+        "content": "[color:LimeGreen]✅ 培育流程－已返回主页[/color]",
+        "display": [
+          "log",
+          "notification"
+        ]
+      }
+    }
+  },
   "ProduceHIFEnd": {
     "recognition": {
       "type": "DirectHit",
       "param": {}
     },
     "next": [
-      "ProduceBackHome",
+      "ProduceContinue",
+      "[Anchor]ProduceHIFHome",
       "[JumpBack]ProducePopup",
       "[JumpBack]ProduceHIFButton",
       "[JumpBack]ProduceSkip",
@@ -1022,6 +1040,9 @@
     "action": {
       "type": "Click",
       "param": {}
+    },
+    "anchor": {
+      "ProduceHIFHome": "ProduceBackHome"
     },
     "next": [
       "ProduceHIFEnd"

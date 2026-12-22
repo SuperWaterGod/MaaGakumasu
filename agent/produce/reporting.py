@@ -16,7 +16,7 @@ if __name__ == "__main__" and __package__ is None:
 
 from produce.audit import enrich_report, analysis_records
 from produce.replay import render_replay
-from produce.settlement import FinalExamTracker, hif_exam_result, evaluation_check, ranking_observation
+from produce.settlement import FinalExamTracker, SettlementReadings, ranking_observation
 
 
 def read_json(path):
@@ -61,6 +61,7 @@ def build_report(session_directory: Path, output_directory: Path | None = None, 
     routes = {}
     reward_pages = {}
     battles = []
+    readings = SettlementReadings()
     settlements = []
     exam_results = []
     hif_exams = {}
@@ -197,11 +198,11 @@ def build_report(session_directory: Path, output_directory: Path | None = None, 
                 (settlements if event["kind"] == "settlement_observation" else exam_results).append(entry)
                 observation = (entry.get("derived") or {}).get("observation") or {}
                 if session["bindings"].get("scenario") == "HIF" and len(battles) not in hif_exams:
-                    exam = observation.get("hif_exam") or hif_exam_result(event, observation)
-                    if exam:
+                    if exam := observation.get("hif_exam"):
                         number = exam["round"]
                         attempts[number] += 1
                         hif_exams[len(battles)] = {**exam, "attempt": attempts[number] if number else None}
+                readings.observe(event, observation)
                 if nia_tracker:
                     # 使用当时保存的 OCR 重建旧报告，无需原图；已经确认的旧读数仍可沿用。
                     stored = observation.get("final_audition")
@@ -246,31 +247,15 @@ def build_report(session_directory: Path, output_directory: Path | None = None, 
             if entry and "frame" not in entry["event"]:
                 missing_frames.append(entry["event"]["event_id"])
     final_audition = nia_tracker.final_audition if nia_tracker else None
-    final_settlement = {}
-    for field in ("score", "rank", "Vo", "Da", "Vi", "fan_votes", "exam_score", "place"):
-        observations = []
-        for entry in (*settlements, *exam_results):
-            if field in ("Vo", "Da", "Vi") and entry["event"]["kind"] == "exam_result_observation":
-                continue
-            observation = (entry.get("derived") or {}).get("observation") or {}
-            settlement = observation.get("settlement") or {}
-            reading = (observation.get("fan_votes") or {}) if field == "fan_votes" else settlement.get(field, {})
-            if field in ("exam_score", "place"):
-                reading = (observation.get("final_exam") or {}).get("score" if field == "exam_score" else "place") or {}
-            value = reading.get("value")
-            if value is not None:
-                observations.append({"event_id": entry["event"]["event_id"], **reading})
-        values = {item["value"] for item in observations}
-        final_settlement[field] = {
-            "value": next(iter(values)) if len(values) == 1 else None,
-            "observations": observations,
-            "conflict": len(values) > 1,
-        }
-    final_fan_votes = final_settlement.pop("fan_votes")
-    final_exam = {"score": final_settlement.pop("exam_score"), "place": final_settlement.pop("place")}
-    formula_check = evaluation_check(session["bindings"]["scenario"], final_settlement, final_fan_votes, final_exam,
-                                     session["bindings"].get("difficulty"))
+    final_settlement, final_fan_votes, final_exam, formula_check = readings.summarize(session["bindings"])
     settlement_complete = all(item["value"] is not None for item in final_settlement.values())
+    # 返回主页只说明自动化结束。败退仍可能重试，必须看到结算才算本局失败。
+    success = False if session.get("failure_stop_observed") else None
+    last_exam = hif_exams.get(len(battles))
+    if last_exam and last_exam["round"] == 3 and last_exam["outcome"] == "passed":
+        success = True
+    elif last_exam and last_exam["outcome"] == "failed" and final_settlement["score"]["value"] is not None:
+        success = False
     # 不把路线候选当作已持有牌组，也不把输入成功当作库存变更。
     gameplay_started_at = session.get("gameplay_started_at")
     started_at = gameplay_started_at or session["started_at"]
@@ -313,7 +298,7 @@ def build_report(session_directory: Path, output_directory: Path | None = None, 
         "outcome": {
             "end_reason": session.get("stop_reason"),
             "failure_stop_observed": session.get("failure_stop_observed", False),
-            "success": False if session.get("failure_stop_observed") else None,
+            "success": success,
         },
         "deck": {
             "deck_id": session["bindings"]["deck"].get("deck_id"),
