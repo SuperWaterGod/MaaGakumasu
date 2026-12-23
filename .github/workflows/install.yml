@@ -94,6 +94,7 @@ jobs:
           sparse-checkout-cone-mode: false
           sparse-checkout: |
             /ProduceCard.yaml
+            /ProduceExamStatusEnchant.yaml
             /ProduceDrink.yaml
             /ProduceItem.yaml
             /ProduceCustomizeItem.yaml
