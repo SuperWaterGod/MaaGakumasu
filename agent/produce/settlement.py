@@ -286,8 +286,9 @@ def parameter_panel(tokens, read_ocr, match_templates):
         return None
     hits = {}
     for key, definition in PARAMETER_ICONS.items():
-        matches = match_templates(definition)
-        if len(matches) != 1 or matches[0]["score"] < definition["threshold"]:
+        # Maa 的 all_results 包含低分候选，只在达标的图标中判断唯一性。
+        matches = [hit for hit in match_templates(definition) if hit["score"] >= definition["threshold"]]
+        if len(matches) != 1:
             return None
         hits[key] = matches[0]
     if max(hit["box"][1] for hit in hits.values()) - min(hit["box"][1] for hit in hits.values()) > 5:

@@ -5,6 +5,7 @@ import random
 import unicodedata
 from typing import Any, Dict, List, Optional
 
+import numpy as np
 from utils import logger
 from maa.context import Context
 from maa.custom_action import CustomAction
@@ -109,7 +110,7 @@ class ProduceChooseOptionsAuto(CustomAction):
     根据当前得分自动选择属性选项：
     1. 获取第一、第二、第三属性的当前分数
     2. THIRD_ATTR_PROBABILITY 概率选择第三属性，剩余概率选择第二属性
-    3. 全部为无属性选项时随机选择一行，随后执行双击
+    3. 同一目标属性有多行时随机选择。预选拔全无属性外出仍选择最下行
     4. 若目标选项不可用，按优先级 fallback：null > 第二属性 > 第三属性 > 随机
     """
 
@@ -161,19 +162,23 @@ class ProduceChooseOptionsAuto(CustomAction):
 
         # 外出的多行按钮共用无属性模板，每次进入都从本帧的实际命中行中重选。
         target_box = None
+        trouble = []
+        hif = (context.get_node_data("ProduceChooseScenario") or {}).get("attach", {}).get("hif_stage") == "预选拔"
         if options and all("null" in option for option in options):
             choice = "null"
-            if (context.get_node_data("ProduceChooseScenario") or {}).get("attach", {}).get("hif_stage") == "预选拔":
+            if hif:
                 # 预选拔外出的上方选项可能因点数不足而变灰。
                 target_box = max(options, key=lambda option: option[choice][1])[choice]
             else:
                 target_box = random.choice(options)[choice]
         elif options:
             preferred = third if random.random() < self.THIRD_ATTR_PROBABILITY else self.second
-            boxes = {name: box for option in options for name, box in option.items()}
             for choice in (preferred, "null", self.second, third, self.first):
-                if choice in boxes:
-                    target_box = boxes[choice]
+                boxes = [option[choice] for option in options if choice in option]
+                if boxes:
+                    if hif and len(boxes) > 1 and choice != "null":
+                        trouble = self._trouble_rows(context, image, boxes)
+                    target_box = random.choice([box for box in boxes if box not in trouble] or boxes)
                     break
 
         # 执行双击
@@ -198,7 +203,7 @@ class ProduceChooseOptionsAuto(CustomAction):
             elif not click_running(tasker, center_x, center_y):
                 return False
             record_option(context, "属性选择", f"点击 {'无属性选项' if choice == 'null' else {'Vo': '声乐', 'Da': '舞蹈', 'Vi': '形象'}.get(choice, choice)}", image, {"attributes": self.attribute_observations},
-                          {"first": first_score, "second": second_score, "third": third_score},
+                          {"first": first_score, "second": second_score, "third": third_score, "trouble_boxes": trouble},
                           actual_point=[center_x, center_y], candidates=options)
         else:
             logger.warning("没有可用选项，无法选择")
@@ -216,10 +221,8 @@ class ProduceChooseOptionsAuto(CustomAction):
 
 
     def _get_available_options(self, context: Context, image) -> List[Dict[str, Any]]:
-        """获取可用选项列表"""
-        available_options = []
-        available_options_name = ""
-
+        """按按钮中心纵坐标合并重叠命中。属性图标优先于通用底板。"""
+        hits = []
         for option_name, option_img in self.OPTIONS_CONFIG.items():
             reco_detail = context.run_recognition(
                 "ProduceRecognitionWorkOptions",
@@ -227,14 +230,47 @@ class ProduceChooseOptionsAuto(CustomAction):
                 pipeline_override={"ProduceRecognitionWorkOptions": {"template": option_img, "focus": None}},
             )
             if reco_detail and reco_detail.hit:
-                if option_name == "null" and not available_options:
-                    available_options.extend({"null": result.box} for result in reco_detail.filtered_results)
-                else:
-                    available_options.append({option_name: reco_detail.best_result.box})
-                available_options_name += f"{option_name}, "
+                hits.extend((option_name, result.score, list(result.box)) for result in reco_detail.filtered_results)
+        if (context.get_node_data("ProduceChooseScenario") or {}).get("attach", {}).get("hif_stage") == "预选拔":
+            hits.extend(self._hif_attribute_rows(image))
+        rows = []
+        for name, _, box in sorted(hits, key=lambda hit: (hit[0] != "null", hit[1]), reverse=True):
+            center = box[1] + box[3] // 2
+            if not any(abs(center - y) < box[3] // 2 for y, _ in rows):
+                rows.append((center, {name: box}))
+        return [option for _, option in sorted(rows)]
 
-        logger.debug(f"可用选项: {available_options_name.rstrip(', ')}")
-        return available_options
+    @staticmethod
+    def _trouble_rows(context, image, boxes):
+        """只排除明确标注追加障碍牌的行，角标位于按钮右上角。"""
+        detail = context.run_recognition("ProduceRecognitionPoint", image, pipeline_override={
+            "ProduceRecognitionPoint": {"roi": [435, 630, 240, 270], "expected": ["トラブル追加", "追加障碍", "追加障礙"]},
+        })
+        if not detail or not detail.hit:
+            return []
+        return [box for box in boxes if any(abs(r.box[1] + r.box[3] // 2 - box[1]) < 25 for r in detail.filtered_results)]
+
+    @staticmethod
+    def _hif_attribute_rows(image):
+        """奖励角标会遮挡模板。按连续底边定位，要求左侧图标与底边同色。"""
+        if image.shape[:2] != (1280, 720):
+            return
+        b, g, r = image[640:960, 200:500].astype(np.int16).transpose(2, 0, 1)
+        edges = {"Vo": (r > 230) & (b - g > 30) & (r - b > 40),
+                 "Vi": (r > 230) & (g - b > 50) & (r - g > 25),
+                 "Da": (b > 230) & (b - g > 25) & (g - r > 25)}
+        for name, edge in edges.items():
+            bounds = np.flatnonzero(np.diff(edge.mean(axis=1) > .9, prepend=False, append=False))
+            for start, end in bounds.reshape(-1, 2):
+                top = int(640 + end - 79)
+                if not 2 <= end - start <= 8 or not 640 <= top <= 880:
+                    continue
+                blue, green, red = image[top+20:top+60, 74:105].astype(np.int16).transpose(2, 0, 1)
+                icon = {"Vo": (red - blue > 65) & (blue - green > 40),
+                        "Vi": (red - green > 35) & (green - blue > 80),
+                        "Da": (blue - green > 50) & (green - red > 40)}[name]
+                if icon.sum() >= 35:
+                    yield name, 1.0, [53, top, 614, 80]
 
 @AgentServer.custom_action("ProduceChooseMirrorAuto")
 class ProduceChooseMirrorAuto(CustomAction):

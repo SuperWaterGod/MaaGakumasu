@@ -455,8 +455,8 @@ class OfflineVision:
         except Exception as exc:
             result["drinks_error"] = str(exc)
 
-    def verify_battle_target(self, image, state, target):
-        """复读本次操作的回合与目标，角色动画、预测分数和其他状态图标不参与复核。"""
+    def verify_battle_target(self, image, state, target, before):
+        """核对回合与目标。手牌只比较可见标题字形，不再识别牌名。"""
         array = normalized_image(image)
         turns = state["fields"]["turns_remaining"]
         roi = turns["roi"]
@@ -468,8 +468,11 @@ class OfflineVision:
             bottles = self.drink_reader.read(array, image.shape[1::-1])
             return any(b["slot"] == target["slot"] and (b.get("identity") or {}).get("catalog_id") == target["identity"]["catalog_id"]
                        for b in bottles)
-        title = target["identity"]["normalized_name"]
-        return any(normalize_name(t["text"]) == title and t["confidence"] >= .70 for t in self._read_title(array, target["title_roi"]))
+        if before is None:
+            return False
+        x, y, w, h = target["title_roi"]
+        # 沿用提前识别的标题内区，避开卡框和预测分数动画。
+        return BattleReadAhead.unchanged(normalized_image(before), array, [x + 4, y + int(h * .3), w - 8, h - int(h * .3) - 4])
 
     def analyze(self, image, catalog, candidates=None):
         from maa.pipeline import JRecognitionType, JNeuralNetworkDetect
@@ -502,49 +505,24 @@ class OfflineVision:
             right, bottom = min(720, x + width), min(1280, y + height)
             if right <= left or bottom <= top:
                 continue
-            roi = (left, top, right - left, bottom - top)
             visible_right = right
             for _, (nx, ny, nw, nh) in hand:
                 if nx >= x + width * 0.25 and nw >= width * 0.65 and ny <= (top + bottom) / 2 <= ny + nh:
                     visible_right = min(visible_right, int(nx))
-            overlap = visible_right < right and visible_right - left >= 30
-            rois = [(left, top, visible_right - left, bottom - top), roi] if overlap else [roi]
-            views = []
-            for title_roi in rois:
-                texts = self._read_title(array, title_roi)
-                # 相邻卡名的起点位于当前卡牌可见区域之外时，不将其整段选入。
-                eligible = [item for item in texts if not overlap or item["box"][0] < visible_right]
-                title = max(eligible, key=lambda item: len(normalize_name(item["text"])), default=None)
-                identity = catalog.match(title["text"], title["confidence"], allow_overlap=overlap) if title else catalog.match("")
-                views.append({"roi": list(title_roi), "ocr_results": texts, "identity": identity})
-            accepted = [view for view in views if view["identity"]["database_card_id"]]
-            if accepted:
-                # 裁切可能漏掉第二个加号，保留已观察到的最强强化标记证据。
-                chosen = max(accepted, key=lambda view: view["identity"]["observed_plus_count"])
-            else:
-                chosen = max(views, key=lambda view: view["identity"].get("name_similarity", 0))
-            identity = dict(chosen["identity"])
-            if len({view["identity"]["database_card_id"] for view in accepted}) > 1:
-                base_names = {normalize_name(view["identity"]["database_name"]).rstrip("+") for view in accepted}
-                if len(base_names) == 1:
-                    identity.update(
-                        status="base_match_variant_unresolved",
-                        card_id=None,
-                        unknown_reason="inconsistent_upgrade_visibility",
-                        variant_evidence_conflict=True,
-                        upgrade_status="unresolved",
-                        upgraded=None,
-                    )
-                else:
-                    identity.update(status="unknown", card_id=None, database_card_id=None, unknown_reason="conflicting_ocr_views")
+            # 每张手牌只读一次可见标题，遮挡部分不借用相邻卡的文字。
+            overlap = visible_right < right
+            roi = [left, top, visible_right - left, bottom - top]
+            texts = self._read_title(array, roi)
+            title = max(texts, key=lambda item: len(normalize_name(item["text"])), default=None)
+            identity = catalog.match(title["text"], title["confidence"], allow_overlap=overlap, hand_title=True) if title else catalog.match("")
             cards.append(
                 {
                     **candidate,
-                    "title_roi": chosen["roi"],
-                    "ocr_results": chosen["ocr_results"],
+                    "title_roi": roi,
+                    "ocr_results": texts,
                     "identity": identity,
-                    "overlap_pixels": right - visible_right if overlap else 0,
-                    "ocr_views": views,
+                    "overlap_pixels": right - visible_right,
+                    "ocr_views": [{"roi": roi, "ocr_results": texts, "identity": identity}],
                 }
             )
         result = {"analysis_size": [720, 1280], "source_size": [image.shape[1], image.shape[0]], "cards": cards}
@@ -644,8 +622,11 @@ def analyze_stream(directory, resource, database, aliases=None, *, context=None,
             decision_frame = (image, candidates, result)
             return result
 
+        def verify(image, state, target):
+            return vision.verify_battle_target(image, state, target, decision_frame[0] if decision_frame else None)
+
         if on_battle_observer:
-            on_battle_observer(observe, vision.verify_battle_target)
+            on_battle_observer(observe, verify)
         if reward_reader.icons:
             reward_reader.icons.recognize = vision.recognize
         vision.state_reader = BattleStateReader(state_templates, vision._read_title, vision.match_buff_templates, resource / "image")
@@ -701,9 +682,8 @@ def analyze_stream(directory, resource, database, aliases=None, *, context=None,
                         and (event["kind"] == "route_before" or event["kind"] == "move_cards_screen")
                         and event.get("operation") in {"strengthen", "delete_copy_exchange", "move_cards"}):
                     try:
-                        matches = reward_reader.icons.scan(
-                            normalized_image(supplied_image), event["operation"], allow_unverified_variant=True,
-                        )
+                        layout = "hif_exchange" if event.get("node") == "ProduceHIFChangeSource" else event["operation"]
+                        matches = reward_reader.icons.scan(normalized_image(supplied_image), layout, allow_unverified_variant=True)
                         icon_matches = matches
                         if event["kind"] == "move_cards_screen":
                             index.write(json.dumps({"event_id": event["event_id"], "icon_matches": matches,

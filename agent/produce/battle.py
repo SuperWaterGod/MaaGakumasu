@@ -60,6 +60,7 @@ class ProduceCardsAuto(CustomAction):
         self._frame_observed_at_ns = None
         self._read_ahead_enabled = False
         self._profile = None
+        self._hif_final = False
         self._last_drink_window = None
         self._failed_drink_window = None
         self._extra_drink_turn = None
@@ -68,7 +69,6 @@ class ProduceCardsAuto(CustomAction):
         self._untracked_card_uses = None
         self._wait_for_recommendation = False
         self._rules_without_profile = False
-        self._retried_hand_read = False
         self._peak_multiplier = 0
         self._policy_notice = None
 
@@ -89,6 +89,7 @@ class ProduceCardsAuto(CustomAction):
                 "coverage": "single_action_invocation", "policy": "existing_auto", "game_action_confirmation": "unknown",
             }, console=logger.info, context=context)
         self._profile = self._capture.battle_profile if session and entry != "IdolRoadAuto" else None
+        self._hif_final = bool(session and session.get("hif_exam_round") == 3)
         self._rules_without_profile = bool(not self._profile and session and entry != "IdolRoadAuto" and produce_battle_rules_enabled(context))
         self._peak_multiplier = 0
         self._last_drink_window = None
@@ -327,6 +328,8 @@ class ProduceCardsAuto(CustomAction):
             observed["peak_attribute_multiplier_percent"] = self._peak_multiplier
         window = (turns, tuple((b["slot"], (b.get("identity") or {}).get("catalog_id")) for b in drinks))
         observed["used_drink_rules"] = sorted(self._used_drink_rules)
+        if self._hif_final:
+            observed["hif_exam_round"] = 3
         observed.update(spent_item_uses=dict(self._spent_item_uses), untracked_card_uses=self._untracked_card_uses)
         # 瓶位和回合均未变化时，避免确认失败或动画延迟导致连续点同一瓶。
         choice = choose_battle_action(self._profile, {**observed, "drinks": [] if window == self._last_drink_window else drinks,
@@ -335,10 +338,6 @@ class ProduceCardsAuto(CustomAction):
         if context.tasker.stopping:
             return True
         if action == "fallback":
-            if choice.get("retry_hand_read") and not self._retried_hand_read:
-                self._retried_hand_read = True
-                wait_running(context.tasker, self.CLICK_DELAY)
-                return True
             self._notice_policy(f"{choice['reason']}，本次优先游戏推荐")
             self._wait_for_recommendation = True
             return True
@@ -433,7 +432,6 @@ class ProduceCardsAuto(CustomAction):
         """重置出牌计时窗口"""
         self.start_time = time.time()
         self._wait_for_recommendation = self._rules_without_profile
-        self._retried_hand_read = False
         self._policy_notice = None
 
     @classmethod

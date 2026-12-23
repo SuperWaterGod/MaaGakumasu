@@ -332,6 +332,9 @@ def project_events(report):
             title = "选择" if option else "选项未识别"
             if option:
                 subjects = (route_name(option),)
+            selected = detail.get("selected") or {}
+            if selected.get("reason"):
+                facts.append(("选择理由", selected["reason"]))
         elif kind == "option_choice":
             category = {"属性选择": "属性", "工作选择": "工作"}.get(detail.get("title"), "事件")
             title = detail.get("action") or "发送选择输入"
@@ -425,7 +428,15 @@ def project_events(report):
             route = kind == "produce_event_choice"
             candidates = []
             options = detail.get("candidates") or []
-            neutral_rows = sorted((c["null"] for c in options if isinstance(c, dict) and "null" in c), key=lambda box: box[1])
+            if category == "属性":
+                # 旧记录可能将同一行同时记成有属性和无属性。只保留有图标的命中。
+                icons = [box for c in options if isinstance(c, dict) for name, box in c.items() if name in ("Vo", "Da", "Vi")]
+                options = [c for c in options if not (isinstance(c, dict) and "null" in c
+                           and any(abs(box[1] - c["null"][1]) < box[3] // 2 for box in icons))]
+                if len(options) == 1 and icons and len(options) != len(detail["candidates"]):
+                    subjects = (route_name(next(iter(options[0])), course=False),)
+            rows = sorted((box for c in options if isinstance(c, dict) for name, box in c.items()
+                           if category == "属性" and name in ("Vo", "Da", "Vi", "null")), key=lambda box: box[1])
             for candidate in options:
                 if not isinstance(candidate, dict):
                     continue
@@ -434,11 +445,16 @@ def project_events(report):
                         continue
                     label = route_name(str(name), bool(candidate.get("SP")), course=route)
                     chosen = (selected_box is not None and box == selected_box) if route else label in subjects
-                    if name == "null" and len(neutral_rows) > 1:
-                        label = f"第{neutral_rows.index(box) + 1}项（无属性）"
+                    if len(rows) > 1 and box in rows:
+                        label = f"第{rows.index(box) + 1}项（{'无属性' if name == 'null' else label}）"
+                        if box in (detail.get("policy_inputs_with_fallbacks") or {}).get("trouble_boxes", []):
+                            label += " · 追加障碍牌"
                         point = detail.get("actual_point")
                         x, y, w, h = box
-                        chosen = bool(point and x <= point[0] < x + w and y <= point[1] < y + h)
+                        if point:
+                            chosen = x <= point[0] < x + w and y <= point[1] < y + h
+                            if chosen:
+                                subjects = (label,)
                     candidates.append(ReplayChoice(label, chosen))
             label = "可选项（截图复核）" if detail.get("candidate_source") == "saved_frame_reanalysis" else "可选项"
             facts.append((label, candidates or "未记录"))

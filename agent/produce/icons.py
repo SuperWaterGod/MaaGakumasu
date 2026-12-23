@@ -29,7 +29,7 @@ def icon_operation_available(status, operation):
         return True
     if operation in {"shop", "shop_confirm", "shop_unavailable", "shop_exit"}:
         return all(status.get(kind, {}).get("complete", False) for kind in ICON_FOLDERS)
-    if operation in {"strengthen", "strengthen_confirm", "delete_copy_exchange", "delete_copy_exchange_confirm", "move_cards"}:
+    if operation in {"strengthen", "strengthen_confirm", "delete_copy_exchange", "delete_copy_exchange_confirm", "move_cards", "hif_exchange"}:
         return status.get("skill_card", {}).get("complete", False)
     return True
 
@@ -231,7 +231,7 @@ class UpstreamIcons:
 
     def scan(self, image, operation, *, allow_unverified_variant=False):
         """仅观察已显示的完整图标，不增加输入，也不用 OCR 补牌名。"""
-        regions = {"strengthen": (65, 690, 600, 420), "delete_copy_exchange": (65, 390, 600, 720),
+        regions = {"strengthen": (65, 690, 600, 420), "delete_copy_exchange": (65, 390, 600, 720), "hif_exchange": (65, 625, 600, 480),
                    "move_cards": (65, 390, 600, 720), "shop": (50, 465, 620, 345)}
         if operation not in regions or not icon_operation_available(self.icon_resources, operation):
             return []
@@ -343,11 +343,11 @@ def locate_icons(image, region, sizes, operation=None):
                           area(9, 0, size-18, 1), area(9, size-1, size-18, 1)))
         quality = sides.mean(axis=0)
         valid = (sides.min(axis=0) >= .25) & (quality >= .65)
-        if operation in {"strengthen", "delete_copy_exchange"}:
+        if operation in {"strengthen", "delete_copy_exchange", "hif_exchange"}:
             # 已核验的四列列表只在格子附近找边框，避免把卡面纹理当成整张图标。
-            first_y = 697 if operation == "strengthen" else 398
+            first_y = {"strengthen": 697, "delete_copy_exchange": 398, "hif_exchange": 638}[operation]
             grid = np.zeros(valid.shape, dtype=bool)
-            for row in range(3 if operation == "strengthen" else 4):
+            for row in range(4 if operation == "delete_copy_exchange" else 3):
                 for col in range(4):
                     grid |= (np.abs(xx + x - (80 + 147 * col)) <= 4) & (np.abs(yy + y - (first_y + 147 * row)) <= 4)
             valid &= grid

@@ -1,5 +1,6 @@
 """培育事件动作；流水线注册名称与原行为保持不变。"""
 
+import re
 import json
 from typing import Any, Dict, List, Optional
 
@@ -63,6 +64,11 @@ class ProduceChooseEventBase(CustomAction):
         logger.debug(f"第一属性: {self.first}, 第二属性: {self.second}")
 
         image = self._get_screenshot(context)
+        # 休息确认后旧按钮可能在静止等待期间消失。仅按当前帧的路线按钮决策。
+        events = self._get_available_events(context, image)
+        if not events and isinstance(self, ProduceChooseNIAEventAuto):
+            logger.debug("NIA 路线按钮已消失，交回主流程识别下一画面")
+            return True
 
         suggestion = ""
         if context.get_node_data("ProduceSuggestion").get("enabled", True):
@@ -72,11 +78,19 @@ class ProduceChooseEventBase(CustomAction):
         observed_points = self._get_current_points(context, image)
         points = observed_points or 0
         score = self._get_current_score(context, image) or {"Vo": 0, "Da": 0, "Vi": 0, "max": 1}
-        events = self._get_available_events(context, image)
         if events:
             context.run_action("ProduceEventPageFocus")
 
-        best_event = self._choose_best_event(suggestion, health_data, points, score, events)
+        session = SESSIONS.get(context)
+        route = {}
+        if events and isinstance(self, ProduceChooseHIFEventAuto):
+            exam, days = self._exam_countdown(context, image)
+            policy = session["capture"].selection if session else None
+            if session and exam:
+                session["hif_exam_round"] = exam
+            route = {"days": days, "exam": exam,
+                     "sources": policy.conversion_count() if policy and policy.conversion_role else None}
+        best_event = self._choose_best_event(suggestion, health_data, points, score, events, **route)
         if not best_event:
             logger.warning("路线选择 - 未识别到可用事件")
             return True
@@ -87,7 +101,7 @@ class ProduceChooseEventBase(CustomAction):
         # 休息前检查：次数用完（检测到"あと0回"）时不可休息，改选其他事件
         if best_event.get("run_task") == "ProduceChooseRest" and not self._is_rest_available(context, image):
             logger.warning("休息次数已用完，改选其他事件")
-            best_event = self._choose_best_event(suggestion, health_data, points, score, events, allow_rest=False)
+            best_event = self._choose_best_event(suggestion, health_data, points, score, events, allow_rest=False, **route)
             if not best_event:
                 logger.warning("路线选择 - 未识别到可用事件")
                 return True
@@ -107,7 +121,8 @@ class ProduceChooseEventBase(CustomAction):
         )))
         box = best_event["box"]
         logger.debug(f"选择事件: {best_event['name']}, 坐标: ({box[0] + box[2] // 2}, {box[1] + box[3] // 2})")
-        session = SESSIONS.get(context)
+        if best_event.get("reason"):
+            logger.info("路线依据 · {}", best_event["reason"])
         choice_id = None
         if session:
             policy = session["capture"].selection
@@ -532,7 +547,7 @@ class ProduceChooseNIAEventAuto(ProduceChooseEventBase):
 
 @AgentServer.custom_action("ProduceChooseHIFEventAuto")
 class ProduceChooseHIFEventAuto(ProduceChooseEventAuto):
-    """预选拔沿用偶像偏好与资源判断，优先识别公开课，特别指导只作最后选择。"""
+    """预选拔按考试倒计时、持牌和余额规划路线，保留低体力与老师建议优先级。"""
 
     EVENT_ICON_OFFSET = (39, 36)
     EVENT_CONFIG = {
@@ -565,6 +580,65 @@ class ProduceChooseHIFEventAuto(ProduceChooseEventAuto):
         rest = context.run_recognition("ProduceChooseRest", image)
         return bool(rest and rest.hit)
 
-    def _choose_best_event(self, suggestion, health_data, points, score, events, allow_rest=True):
-        choices = [event for event in events if "指导" not in event]
-        return super()._choose_best_event(suggestion, health_data, points, score, choices or events, allow_rest)
+    @staticmethod
+    def _exam_countdown(context, image):
+        detail = context.run_recognition("ProduceRecognitionPoint", image, pipeline_override={
+            "ProduceRecognitionPoint": {"roi": [32, 25, 162, 117], "expected": ".+"},
+        })
+        exam = days = None
+        for result in detail.filtered_results if detail and detail.hit else ():
+            text = "".join(result.text.split())
+            if match := re.search(r"(?:試験|考试|試驗|考試)([123])", text):
+                exam = int(match[1])
+            if match := re.fullmatch(r"([1-6])[日天]", text):
+                days = int(match[1])
+        if exam and days is None:
+            number = context.run_recognition("ProduceRecognitionPoint", image, pipeline_override={
+                "ProduceRecognitionPoint": {"roi": [75, 79, 38, 50], "expected": "^[1-6]$", "only_rec": True},
+            })
+            if number and number.hit and number.best_result.score >= .9:
+                days = int(number.best_result.text)
+        return exam, days
+
+    def _choose_best_event(self, suggestion, health_data, points, score, events, allow_rest=True, *,
+                           days=None, exam=None, sources=None):
+        # 定制页目前只能退出，只有没有其他路线时才进入特别指导。
+        choices = [event for event in events if "指导" not in event] or events
+        available = {name: box for event in choices for name, box in event.items() if name != "SP"}
+        default_choice = super()._choose_best_event
+
+        def select(name, reason):
+            return {**self._make_event(name, available[name]), "reason": reason, "exam": exam, "days": days, "sources": sources}
+
+        low = health_data and (health_data["current"] < self.LOW_HEALTH_VALUE or health_data["ratio"] < self.LOW_HEALTH_RATIO)
+        if (low and (allow_rest or ("外出" in available and points >= 100))) or self._parse_suggestion(suggestion) in available:
+            return default_choice(suggestion, health_data, points, score, choices, allow_rest)
+        if "交谈" in available and not available.keys() & set(self.PREFERENCE_LIST):
+            if days == 1 and 70 <= points < 100:
+                return select("交谈", f"考前剩余 {points} P，尝试购买折扣商品")
+            if points >= 100:
+                if sources is not None and sources < 2:
+                    return select("交谈", f"持有 {points} P，进店补转分牌")
+                if sources is not None and days != 1 and "活动" in available:
+                    return select("活动", "已有两种转分来源，优先领取活动奖励")
+                return select("交谈", f"持有 {points} P，进店购买或调整牌组")
+            if "活动" in available:
+                return select("活动", "优先领取活动奖励并积攒 P 点")
+            if "外出" in available:
+                return select("外出", "进店预算不足，外出恢复体力")
+            if allow_rest and health_data and health_data["ratio"] < 1 and set(available) == {"交谈"}:
+                return {"name": "rest", "box": [0, 0, 0, 0], "run_task": "ProduceChooseRest",
+                        "reason": "余额不足且没有活动或外出，休息恢复体力"}
+
+        # 只调整普通主属性课程，保持原有 SP 顺序和属性上限判断。
+        original = default_choice(suggestion, health_data, points, score, choices, allow_rest)
+        if not original or original["name"] != self.first or self._find_attr_event(choices, self.first, need_sp=True):
+            return original
+        if self.first == self.second or not all(0 < score.get(k, 0) <= score.get("max", 0) for k in self.PREFERENCE_LIST):
+            return original
+        main = score[self.first]
+        third = next(k for k in self.PREFERENCE_LIST if k not in (self.first, self.second))
+        for name, ratio in ((self.second, 2), (third, 4)):
+            if name in available and main - score[name] >= 500 and main > score[name] * ratio:
+                return select(name, f"主属性 {main}，补足 {name}（{score[name]}）")
+        return original

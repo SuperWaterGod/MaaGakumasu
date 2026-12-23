@@ -120,7 +120,15 @@
       "type": "DoNothing",
       "param": {}
     },
-    "post_wait_freezes": 200,
+    "post_wait_freezes": {
+      "time": 200,
+      "target": [
+        150,
+        380,
+        420,
+        200
+      ]
+    },
     "next": [
       "ProduceWorkFlag",
       "[JumpBack]Click_1"
@@ -191,7 +199,15 @@
       "type": "DoNothing",
       "param": {}
     },
-    "post_wait_freezes": 200,
+    "post_wait_freezes": {
+      "time": 200,
+      "target": [
+        30,
+        166,
+        660,
+        288
+      ]
+    },
     "next": [
       "ProduceShoppingFlag",
       "[JumpBack]Click_1"
@@ -206,7 +222,15 @@
       "type": "DoNothing",
       "param": {}
     },
-    "post_wait_freezes": 200,
+    "post_wait_freezes": {
+      "time": 200,
+      "target": [
+        30,
+        180,
+        650,
+        400
+      ]
+    },
     "next": [
       "ProduceGuideFlag",
       "[JumpBack]ProduceGuideStart",

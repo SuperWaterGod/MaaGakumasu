@@ -249,6 +249,20 @@ def _future(phase, body, values, facts, horizon=None):
         if nested:
             if cmd.startswith("if:") and _condition(cmd[3:], values):
                 _future(phase, nested, values, facts, min(limit, future))
+            elif values.get("style") == "drive" and phase == "cardUsed" and cmd == "if:cardHasEffect(genki)":
+                # 每隔一次元气牌生成牌顶卡。只计建立后续抽牌机会的价值，不预支生成牌得分。
+                if any(c == "if:effectCounter%2==1" and any(b.startswith("addCardToTopOfDeck(") for b, _ in children)
+                       for c, children in nested):
+                    # 沿用成长估值的三回合上限，每个窗口按一张基础输出牌的收益折算。
+                    facts["future_setup"] += 9 * min(future, limit, 3)
+            elif values.get("style") == "drive" and phase == "genkiIncreased" and (
+                trigger := re.fullmatch(r"if:isDirectEffect & genkiDelta>=(\d+)", cmd)
+            ):
+                # 用触发所需的元气增量估算铺垫价值，不把未来触发记入当回合得分。
+                for effect, _ in nested:
+                    if effect.startswith("score+=genki*"):
+                        gain = _number(effect.split("=")[1], {"genki": int(trigger[1])})
+                        facts["future_setup"] += (gain or 0) * min(limit, future, 3)
             elif phase == "cardUsed[active]" and cmd.startswith("if:effectCounter%") and any(c.startswith("genki+=") for c, _ in nested):
                 facts["active_guard_setup"] = 1
             elif phase in ("cardUsed", "afterCardUsed") and cmd == "if:cardHasEffect(goodImpressionTurns)" and values.get("goodImpressionTurns"):
