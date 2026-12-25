@@ -110,7 +110,7 @@ class ProduceChooseOptionsAuto(CustomAction):
     根据当前得分自动选择属性选项：
     1. 获取第一、第二、第三属性的当前分数
     2. THIRD_ATTR_PROBABILITY 概率选择第三属性，剩余概率选择第二属性
-    3. 同一目标属性有多行时随机选择。预选拔全无属性外出仍选择最下行
+    3. 同一目标属性有多行时随机选择。HIF 全无属性外出仍选择最下行
     4. 若目标选项不可用，按优先级 fallback：null > 第二属性 > 第三属性 > 随机
     """
 
@@ -163,11 +163,11 @@ class ProduceChooseOptionsAuto(CustomAction):
         # 外出的多行按钮共用无属性模板，每次进入都从本帧的实际命中行中重选。
         target_box = None
         trouble = []
-        hif = (context.get_node_data("ProduceChooseScenario") or {}).get("attach", {}).get("hif_stage") == "预选拔"
+        hif = (context.get_node_data("ProduceChooseScenario") or {}).get("attach", {}).get("hif_stage") in {"预选拔", "本战"}
         if options and all("null" in option for option in options):
             choice = "null"
             if hif:
-                # 预选拔外出的上方选项可能因点数不足而变灰。
+                # HIF 外出的上方选项可能因点数不足而变灰。
                 target_box = max(options, key=lambda option: option[choice][1])[choice]
             else:
                 target_box = random.choice(options)[choice]
@@ -231,7 +231,7 @@ class ProduceChooseOptionsAuto(CustomAction):
             )
             if reco_detail and reco_detail.hit:
                 hits.extend((option_name, result.score, list(result.box)) for result in reco_detail.filtered_results)
-        if (context.get_node_data("ProduceChooseScenario") or {}).get("attach", {}).get("hif_stage") == "预选拔":
+        if (context.get_node_data("ProduceChooseScenario") or {}).get("attach", {}).get("hif_stage") in {"预选拔", "本战"}:
             hits.extend(self._hif_attribute_rows(image))
         rows = []
         for name, _, box in sorted(hits, key=lambda hit: (hit[0] != "null", hit[1]), reverse=True):

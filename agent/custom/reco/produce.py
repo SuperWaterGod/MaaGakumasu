@@ -15,9 +15,42 @@ from produce.state import read_produce_health
 from produce.rewards import shop_exit_visible
 from produce.sessions import SESSIONS
 from produce.selection import debug_choice
-from produce.settlement import read_hif_exam, highlighted_player_row
+from produce.settlement import HIF_FINAL_NODES, read_hif_exam, read_hif_final, highlighted_player_row
 from maa.agent.agent_server import AgentServer
 from maa.custom_recognition import CustomRecognition
+
+
+@AgentServer.custom_recognition("ProduceHideNotice")
+class ProduceHideNotice(CustomRecognition):
+    """只勾选右侧紧邻“不再显示”标签的灰色空框，不替用户决定弹窗选项。"""
+
+    def analyze(self, context, argv):
+        image = argv.image
+        marks = context.run_recognition("ProduceRecognitionUncheckedMark", image)
+        if not marks or not marks.hit:
+            return None
+        height, width = image.shape[:2]
+        for mark in marks.filtered_results:
+            x, y, w, h = mark.box
+            cx, cy = x + w // 2, y + h // 2
+            # 彩色已选框也有白色对勾，额外核对中心区域的灰色底纹。
+            patch = image[cy - 10:cy + 10, cx - 10:cx + 10, :3]
+            if patch.size == 0 or (np.ptp(patch, axis=2) > 24).mean() > 0.1:
+                continue
+            left, top = cx + 14, max(0, cy - 32)
+            if width - left < 125:
+                continue
+            roi = [left, top, min(375, width - left), min(64, height - top)]
+            text = context.run_recognition_direct(JRecognitionType.OCR, JOCR(roi=roi), image)
+            if not text or not text.all_results:
+                continue
+            for item in text.all_results:
+                label = re.sub(r"\s+", "", item.text)
+                if item.score < 0.8 or item.box[0] > left + 35 or abs(item.box[1] + item.box[3] / 2 - cy) > 15:
+                    continue
+                if label in {"次回以降表示しない", "下次起不再显示"}:
+                    return [cx - 5, cy - 5, 10, 10]
+        return None
 
 
 @AgentServer.custom_recognition("ProduceHIFPlayerResult")
@@ -29,6 +62,10 @@ class ProduceHIFPlayerResult(CustomRecognition):
         if not detail or not detail.all_results:
             return None
         tokens = [{"text": item.text, "confidence": item.score, "box": list(item.box)} for item in detail.all_results]
+        if argv.node_name in HIF_FINAL_NODES:
+            result = read_hif_final(tokens)
+            expected_outcome = HIF_FINAL_NODES[argv.node_name]
+            return result[1] if result and result[0]["outcome"] == expected_outcome else None
         result = read_hif_exam(tokens, highlighted_player_row(argv.image))
         expected = {"ProduceHIFPlayerAbove": "passed", "ProduceHIFPlayerBelow": "failed"}
         if result and result[0]["outcome"] == expected.get(argv.node_name):
@@ -115,6 +152,15 @@ class ProduceRuleChoice(CustomRecognition):
             if title_visible or exit_visible:
                 return None
             operation = pending.get("operation")
+            if (clicks < 4 and operation == "buy" and "edit_target" in pending
+                    and (capture.shop or {}).get("scope") == "hif_interval"):
+                # 换牌结果可能在「チェンジ」后折行。只收起成交浮层，回到货架后仍按余额核对。
+                receipt = context.run_recognition_direct(JRecognitionType.OCR, JOCR(roi=[40, 930, 640, 141]), argv.image)
+                if receipt and receipt.all_results:
+                    lines = sorted(receipt.all_results, key=lambda item: item.box[1])
+                    text = "".join("".join(item.text.split()) for item in lines if item.score >= .8)
+                    if "にチェンジしました" in text or "已变换为" in text:
+                        return [480, 150, 1, 1]
             if clicks < 4 and operation == "buy" and pending.get("name"):
                 # 成交浮层同时盖住货架提示和退出按钮，下方标题显示刚买的商品名。
                 node = "ProduceShopStrengthenedText"
@@ -142,6 +188,10 @@ class ProduceRuleChoice(CustomRecognition):
                 choice = self.shop(session)
             if choice:
                 session["shop_choice"] = choice
+            elif policy.scenario == "HIF" and not session.get("shop_rule_active"):
+                # 货架部分遮挡、价格未知或只剩低收益商品时，不能转去随机点折扣。
+                session["shop_rule_active"] = True
+                session["shop_stop_reason"] = "货架或余额未核实" if session.get("shop_balance") is None else "没有合适的可购商品或服务"
             elif not session.get("shop_rule_active"):
                 reason = "货架或余额未读到" if session.get("shop_balance") is None else "没有命中规则的可购商品或服务"
                 logger.info(f"商店－默认 · {reason}")
@@ -170,7 +220,11 @@ class ProduceRuleChoice(CustomRecognition):
         if not pending:
             return
         node = "ProduceRecognitionPoint"
-        detail = context.run_recognition(node, image, pipeline_override={node: {"expected": r"^[0-9]+(?:,[0-9]{3})*$"}})
+        params = {"expected": r"^[0-9]+(?:,[0-9]{3})*$"}
+        interval = (session["capture"].shop or {}).get("scope") == "hif_interval"
+        if interval:
+            params["roi"] = [320, 80, 130, 60]
+        detail = context.run_recognition(node, image, pipeline_override={node: params})
         if context.tasker.stopping:
             return
         result = detail.best_result if detail and detail.hit else None
@@ -182,11 +236,13 @@ class ProduceRuleChoice(CustomRecognition):
             session["shop_balance"] = actual
             policy = session["capture"].selection
             if pending["operation"] == "buy":
+                if target and (target.get("catalog_id") or target.get("base_name")):
+                    policy.apply_edit("exchange", target.get("catalog_id"), target.get("base_name"))
                 policy.acquired(pending["catalog_id"], pending.get("base_name"))
             elif target is not None:
                 policy.apply_edit(pending["operation"], target["catalog_id"], target["base_name"])
         elif (actual == pending["balance"] and session.get("shop_drinks_full")
-              and pending["operation"] == "buy" and pending["attempt"][1] >= 4):
+              and pending["operation"] == "buy" and pending["attempt"][1] >= (6 if interval else 4)):
             session["shop_balance"] = actual
         elif (actual == pending["balance"] and session.get("shop_drinks_full")
               and pending["operation"] == "strengthen" and not pending.get("retried_after_drink_full")
@@ -212,13 +268,18 @@ class ProduceRuleChoice(CustomRecognition):
         shelf = []
         for index, item in enumerate(shop["candidates"]):
             price = item["price"]["value"]
-            if item["available"] is not True or price is None or price > points or ("buy", index) in used:
+            if item["available"] is not True or price is None or not 0 < price <= points or ("buy", index) in used:
                 continue
             identity = item["identity"] or {}
-            if session.get("shop_drinks_full") and index >= 4:
+            if session.get("shop_drinks_full") and index >= (6 if shop.get("scope") == "hif_interval" else 4):
                 continue
             shelf.append(identity)
             grade, reason = policy.evaluate_candidate(identity, "buy")
+            if policy.scenario == "HIF" and identity.get("item_kind") == "skill_card":
+                # 中场上排右两格还要交出一张牌，只有高收益目标才值得换。
+                exchange = shop.get("scope") == "hif_interval" and index in (2, 3)
+                if grade < (75 if exchange else 50):
+                    continue
             if grade:
                 name = identity.get("display_name") or identity["database_name"]
                 choices.append({"operation": "buy", "attempt": ("buy", index), "catalog_id": identity["catalog_id"], "name": name,

@@ -107,7 +107,9 @@ class ProduceEditChoice(CustomAction):
         if clicked and operation != "strengthen_repeat":
             pending = session.get("shop_pending") if session else None
             shop_operation = "delete" if operation == "delete_copy_exchange" else operation
-            if pending and pending["operation"] == shop_operation:
+            if pending and (pending["operation"] == shop_operation or (
+                hif_exchange and pending["operation"] == "buy" and (capture.shop or {}).get("scope") == "hif_interval"
+            )):
                 # 商店选牌和付费是两步；先保存目标，回到货架核实扣款后再更新持牌。
                 target = target or {}
                 pending["edit_target"] = {key: target.get(key) for key in ("catalog_id", "base_name")}
@@ -135,9 +137,41 @@ class ProduceSettlementClick(CustomAction):
         return clicked
 
 
+def prepare_produce_routes(context):
+    """保留任务选项生效后的后继顺序，只在对应阶段补入弹窗、换牌和结算检查。"""
+    stage = (context.get_node_data("ProduceChooseScenario") or {}).get("attach", {}).get("hif_stage")
+    overrides = {}
+    for name in context.tasker.resource.node_list:
+        # 本战手动选回忆期间只等待玩家操作，不能在列表或筛选页代点。
+        if not name.startswith("Produce") or name in {"Produce", "ProduceHideNotice", "ProduceHIFChangeMemory", "ProduceHIFReturn"}:
+            continue
+        edges = (context.get_node_data(name) or {}).get("next", [])
+        if not edges or any((edge.get("name") if isinstance(edge, dict) else edge) == "ProduceHideNotice" for edge in edges):
+            continue
+        if stage == "预选拔" and name == "ProduceFinished":
+            edges = ["ProduceHIFCompleteSelection", *edges]
+        elif stage == "本战":
+            if name == "ProduceGeneration":
+                edges = ["ProduceHIFFinalHistory", "ProduceHIFFinalHistoryClose", *edges]
+            elif name in {"ProduceShoppingBuy", "ProduceShoppingDecide", "ProduceRuleShopWait", "ProduceShopByRule"}:
+                # 变换商品可能直接打开换出列表，也可能先要求确认，均须先于通用删牌分支。
+                edges = ["[JumpBack]ProduceChangeDialog", "[JumpBack]ProduceHIFChangeSource", *edges]
+                if name == "ProduceShoppingBuy":
+                    edges.extend(["ProduceRuleShopWait", "ProduceShoppingExit"])
+        overrides[name] = {"next": ["[JumpBack]ProduceHideNotice", *edges]}
+    if overrides and not context.override_pipeline(overrides):
+        if stage:
+            logger.error("未能应用 HIF 商店和结算流程，已停止培育")
+            return False
+        logger.warning("未能启用培育弹窗勾选，继续原流程")
+    return True
+
+
 @AgentServer.custom_action("ProduceResourcesReady")
 class ProduceResourcesReady(CustomAction):
     def run(self, context, argv):
+        if not prepare_produce_routes(context):
+            return False
         if produce_fast_mode(context):
             return not context.tasker.stopping
         use_rules = produce_battle_rules_enabled(context)
@@ -177,7 +211,7 @@ class ProduceResourcesReady(CustomAction):
                 warnings.append(fallback + "缺图的奖励会尝试读取详情页的文字。")
         if warnings:
             if database_error is not None or not icon_operation_available(status, "hif_exchange"):
-                warnings.append("HIF 预选拔换牌需要手动接管，无法识别牌组时不会自动换出第一张。")
+                warnings.append("HIF 换牌需要手动接管，无法识别牌组时不会自动换出第一张。")
             warnings.append("下次培育前，在「一键培育」中勾选并运行「更新数据库和素材」即可补齐。")
         if use_rules:
             try:

@@ -999,6 +999,7 @@
     },
     "next": [
       "ProduceChooseFullDrink",
+      "[JumpBack]ProduceGuideHide",
       "ProduceChooseConfirm"
     ]
   },
@@ -1037,6 +1038,7 @@
       }
     },
     "next": [
+      "[JumpBack]ProduceGuideHide",
       "ProduceChooseConfirm"
     ]
   },
@@ -1068,6 +1070,7 @@
       }
     },
     "next": [
+      "[JumpBack]ProduceGuideHide",
       "ProduceChooseConfirm"
     ]
   },
@@ -1098,6 +1101,7 @@
       }
     },
     "next": [
+      "[JumpBack]ProduceGuideHide",
       "ProduceChooseConfirm"
     ]
   },
@@ -1121,8 +1125,94 @@
       "param": {}
     },
     "next": [
+      "[JumpBack]ProduceGuideHide",
       "ProduceChooseConfirm"
     ]
+  },
+  "ProduceGuideHide": {
+    "recognition": {
+      "type": "And",
+      "param": {
+        "all_of": [
+          {
+            "recognition": "OCR",
+            "roi": [
+              30,
+              650,
+              520,
+              120
+            ],
+            "expected": [
+              "獲得ガイド表示設定",
+              "获取指南显示设置"
+            ]
+          },
+          {
+            "recognition": "OCR",
+            "roi": [
+              50,
+              916,
+              525,
+              94
+            ],
+            "expected": [
+              "獲得ガイドを表示しない",
+              "不显示获取指南"
+            ]
+          }
+        ],
+        "box_index": 1
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {}
+    },
+    "post_delay": 350,
+    "next": [
+      "ProduceGuideHideDecide"
+    ]
+  },
+  "ProduceGuideHideDecide": {
+    "recognition": {
+      "type": "And",
+      "param": {
+        "all_of": [
+          {
+            "recognition": "OCR",
+            "roi": [
+              30,
+              650,
+              520,
+              120
+            ],
+            "expected": [
+              "獲得ガイド表示設定",
+              "获取指南显示设置"
+            ]
+          },
+          {
+            "recognition": "OCR",
+            "roi": [
+              250,
+              1100,
+              230,
+              110
+            ],
+            "expected": [
+              "^決定$",
+              "^确定$"
+            ]
+          }
+        ],
+        "box_index": 1
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {}
+    },
+    "post_delay": 500
   },
   "ProduceChooseConfirm": {
     "recognition": {
@@ -1384,7 +1474,105 @@
     "focus": {
       "Node.Action.Succeeded": "卡牌调整 - 已点击删除／复制／变换按钮"
     },
-    "post_wait_freezes": 500
+    "post_wait_freezes": 500,
+    "next": [
+      "ProduceChangeDialog",
+      "ProduceEditDone"
+    ]
+  },
+  "ProduceChangeDialog": {
+    "recognition": {
+      "type": "And",
+      "param": {
+        "all_of": [
+          {
+            "recognition": "TemplateMatch",
+            "template": "produce/exchange_icon.png",
+            "roi": [
+              0,
+              28,
+              182,
+              58
+            ]
+          },
+          "ProduceChangeDecide"
+        ],
+        "box_index": 1
+      }
+    },
+    "next": [
+      "ProduceChangeDecide"
+    ]
+  },
+  "ProduceHideNotice": {
+    "recognition": {
+      "type": "And",
+      "param": {
+        "all_of": [
+          "ProduceRecognitionUncheckedMark",
+          {
+            "recognition": "Custom",
+            "custom_recognition": "ProduceHideNotice"
+          }
+        ],
+        "box_index": 1
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {}
+    },
+    "post_delay": 500,
+    "focus": {
+      "Node.Action.Succeeded": "培育弹窗－已勾选下次不再显示"
+    }
+  },
+  "ProduceChangeDecide": {
+    "recognition": {
+      "type": "And",
+      "param": {
+        "all_of": [
+          {
+            "recognition": "OCR",
+            "roi": [
+              35,
+              198,
+              540,
+              242
+            ],
+            "expected": [
+              "スキルカードチェンジ確認",
+              "技能卡变换确认"
+            ]
+          },
+          {
+            "recognition": "OCR",
+            "roi": [
+              430,
+              1100,
+              180,
+              100
+            ],
+            "expected": [
+              "^決定$",
+              "^确定$"
+            ]
+          }
+        ],
+        "box_index": 1
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {}
+    },
+    "post_delay": 700
+  },
+  "ProduceEditDone": {
+    "recognition": {
+      "type": "DirectHit",
+      "param": {}
+    }
   },
   "ProduceShoppingDeleteConfirm": {
     "recognition": {

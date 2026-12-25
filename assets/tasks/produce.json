@@ -8,12 +8,8 @@
         "培育偶像",
         "培育次数",
         "快速模式",
-        "跳过准备阶段",
-        "跳过选择偶像",
         "使用体力药",
         "使用道具",
-        "启用自动支援卡",
-        "启用自动回忆",
         "启用关注租借",
         "跟随老师的建议",
         "卡片选择优先级",
@@ -204,7 +200,11 @@
         {
           "name": "初",
           "option": [
-            "「初」难度"
+            "「初」难度",
+            "跳过准备阶段",
+            "跳过选择偶像",
+            "启用自动支援卡",
+            "启用自动回忆"
           ]
         },
         {
@@ -212,7 +212,11 @@
           "option": [
             "「NIA」难度",
             "启用试镜难度降低",
-            "试镜手动接管"
+            "试镜手动接管",
+            "跳过准备阶段",
+            "跳过选择偶像",
+            "启用自动支援卡",
+            "启用自动回忆"
           ]
         },
         {
@@ -224,8 +228,9 @@
           "pipeline_override": {
             "ProduceLoop": {
               "next": [
+                "ProduceSkipPreparation",
                 "ProduceMainPage",
-                "ProduceStart",
+                "ProduceHomeFlag",
                 "[JumpBack]ProduceStartPopUpButtons"
               ]
             },
@@ -241,6 +246,31 @@
                   "threshold": 0.84
                 }
               }
+            },
+            "ProduceRecognitionWorkOptions": {
+              "recognition": {
+                "param": {
+                  "threshold": 0.78
+                }
+              }
+            },
+            "ProduceFailedRetryConfirm": {
+              "recognition": {
+                "param": {
+                  "threshold": 0.8
+                }
+              },
+              "action": {
+                "param": {
+                  "target_offset": [
+                    10,
+                    -10,
+                    -20,
+                    -20
+                  ]
+                }
+              },
+              "next": []
             }
           }
         }
@@ -369,25 +399,10 @@
           "name": "预选拔",
           "label": "$预选拔",
           "pipeline_override": {
-            "ProduceLoop": {
-              "next": [
-                "ProduceSkipPreparation",
-                "ProduceMainPage",
-                "ProduceHomeFlag",
-                "[JumpBack]ProduceStartPopUpButtons"
-              ]
-            },
             "ProduceSkipPreparation": {
               "next": [
                 "ProduceHIFResume"
               ]
-            },
-            "ProduceRecognitionWorkOptions": {
-              "recognition": {
-                "param": {
-                  "threshold": 0.78
-                }
-              }
             },
             "ProduceChooseScenario": {
               "attach": {
@@ -405,8 +420,7 @@
                   ],
                   "expected": [
                     "選抜試験",
-                    "选拔考试",
-                    "预选拔"
+                    "选拔考试"
                   ]
                 }
               },
@@ -438,47 +452,20 @@
               "next": [
                 "ProduceEntryHIF"
               ]
-            },
-            "ProduceFailedRetryConfirm": {
-              "recognition": {
-                "param": {
-                  "threshold": 0.8
-                }
-              },
-              "action": {
-                "param": {
-                  "target_offset": [
-                    10,
-                    -10,
-                    -20,
-                    -20
-                  ]
-                }
-              },
-              "next": []
-            },
-            "ProduceFinished": {
-              "next": [
-                "ProduceHIFCompleteSelection",
-                "ProduceFinished",
-                "ProduceContinue",
-                "ProduceBackHome",
-                "[JumpBack]ProduceFollow",
-                "[JumpBack]ProduceSkipChatFlag",
-                "[JumpBack]ProduceSkip",
-                "[JumpBack]ProduceSettlementNetworkError",
-                "[JumpBack]CloseRoundButton",
-                "[JumpBack]ProduceEventResultButton",
-                "[JumpBack]Click_1"
-              ]
             }
-          }
+          },
+          "option": [
+            "跳过准备阶段",
+            "跳过选择偶像",
+            "启用自动支援卡",
+            "启用自动回忆"
+          ]
         },
         {
           "name": "本战",
           "label": "$本战",
           "option": [
-            "HIF选拔回忆"
+            "HIF本战跳过准备阶段"
           ],
           "pipeline_override": {
             "ProduceChooseScenario": {
@@ -489,20 +476,62 @@
                 "ProduceHIFFinal"
               ]
             },
-            "ProduceUseItem": {
-              "next": [],
-              "focus": {
-                "Node.Action.Succeeded": "HIF 已停在开始确认页，请核对辅助模式、编成和道具后手动开始。"
-              }
+            "ProduceSkipPreparation": {
+              "next": [
+                "ProduceHIFFinalResume"
+              ]
+            },
+            "ProduceEntryFlag": {
+              "next": [
+                "[JumpBack]ProduceHIFNormalStartPrompt",
+                "ProduceEntryHIF"
+              ]
+            },
+            "ProduceLackAPDecide": {
+              "next": [
+                "ProduceHIFFinal"
+              ]
             },
             "ProduceLauncher": {
-              "enabled": false
+              "post_delay": 1000
+            },
+            "ProduceEntryHIF": {
+              "anchor": {
+                "ProduceHIFExamResult": "ProduceHIFFinalResult"
+              }
+            },
+            "ProduceHIFStop": {
+              "next": [
+                "ProduceHIFFinalEnd"
+              ]
             }
           }
         }
       ],
       "label": "$HIF阶段",
       "description": "$HIF说明"
+    },
+    "HIF本战跳过准备阶段": {
+      "type": "switch",
+      "default_case": "No",
+      "description": "$本战跳过准备说明",
+      "cases": [
+        {
+          "name": "Yes",
+          "pipeline_override": {
+            "ProduceSkipPreparation": {
+              "enabled": true
+            }
+          }
+        },
+        {
+          "name": "No",
+          "option": [
+            "HIF选拔回忆"
+          ]
+        }
+      ],
+      "label": "$跳过准备阶段"
     },
     "HIF选拔回忆": {
       "type": "select",
@@ -512,7 +541,7 @@
           "name": "沿用当前回忆",
           "label": "$沿用当前回忆",
           "pipeline_override": {
-            "ProduceHIFFinal": {
+            "ProduceHIFFinalPage": {
               "next": [
                 "ProduceHIFFinalIdol"
               ]
@@ -523,7 +552,7 @@
           "name": "手动更换回忆",
           "label": "$手动更换回忆",
           "pipeline_override": {
-            "ProduceHIFFinal": {
+            "ProduceHIFFinalPage": {
               "next": [
                 "ProduceHIFChangeMemory"
               ]

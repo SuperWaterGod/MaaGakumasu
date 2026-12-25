@@ -158,7 +158,7 @@
         ],
         "expected": [
           "本戦",
-          "本战"
+          "正赛"
         ]
       }
     },
@@ -168,7 +168,8 @@
     },
     "post_wait_freezes": 500,
     "next": [
-      "ProduceHIFFinalIdol"
+      "ProduceLackAP",
+      "ProduceHIFFinalPage"
     ],
     "focus": {
       "Node.PipelineNode.Failed": "请检查体力、选拔回忆和游戏弹窗。"
@@ -214,7 +215,7 @@
     },
     "post_wait_freezes": 500,
     "next": [
-      "ProduceUseItem"
+      "ProduceHIFFinalConfirm"
     ]
   },
   "ProduceHIFChangeMemory": {
@@ -222,14 +223,14 @@
       "type": "OCR",
       "param": {
         "roi": [
-          539,
-          350,
-          70,
-          40
+          5,
+          710,
+          160,
+          74
         ],
         "expected": [
-          "変更",
-          "变更"
+          "一覧",
+          "概览"
         ]
       }
     },
@@ -237,10 +238,10 @@
       "type": "Click",
       "param": {
         "target": [
-          529,
-          363,
-          37,
-          15
+          60,
+          740,
+          35,
+          12
         ]
       }
     },
@@ -251,23 +252,49 @@
   },
   "ProduceHIFReturn": {
     "recognition": {
-      "type": "OCR",
+      "type": "And",
       "param": {
-        "roi": [
-          15,
-          232,
-          124,
-          50
-        ],
-        "expected": [
-          "Pアイテム",
-          "P道具"
+        "all_of": [
+          {
+            "recognition": "OCR",
+            "roi": [
+              265,
+              1045,
+              185,
+              89
+            ],
+            "expected": [
+              "^OK$",
+              "^确定$"
+            ]
+          },
+          {
+            "recognition": "OCR",
+            "roi": [
+              0,
+              218,
+              190,
+              73
+            ],
+            "expected": [
+              "Pアイテム",
+              "P道具"
+            ]
+          }
         ]
       }
     },
     "timeout": 300000,
     "focus": {
-      "Node.Action.Succeeded": "请手动选择选拔回忆并点击「确定 / OK」，返回后继续至开始确认页。"
+      "Node.Action.Succeeded": {
+        "content": "请在游戏的「一覧／概览」中选择选拔回忆，点「OK／确定」返回，再点此弹窗的「确定」继续。",
+        "display": [
+          "log",
+          "modal",
+          "notification"
+        ]
+      },
+      "Node.PipelineNode.Failed": "尚未返回偶像选择页，请检查游戏内的选拔回忆。"
     },
     "next": [
       "ProduceHIFFinalIdol"
@@ -294,10 +321,13 @@
       "type": "DirectHit",
       "param": {}
     },
+    "anchor": {
+      "ProduceHIFExamResult": "ProduceHIFResult"
+    },
     "next": [
       "ProduceHIFRetryPrompt",
       "ProduceExit",
-      "ProduceHIFResult",
+      "[Anchor]ProduceHIFExamResult",
       "ProduceGeneration",
       "[JumpBack]ProduceHIFShow",
       "[JumpBack]ProduceHIFItem",
@@ -355,6 +385,101 @@
       }
     },
     "post_delay": 0
+  },
+  "ProduceHIFNormalStartPrompt": {
+    "recognition": {
+      "type": "And",
+      "param": {
+        "all_of": [
+          {
+            "recognition": "ColorMatch",
+            "method": 4,
+            "roi": [
+              420,
+              690,
+              82,
+              35
+            ],
+            "lower": [
+              235,
+              165,
+              45
+            ],
+            "upper": [
+              255,
+              225,
+              125
+            ],
+            "count": 1200
+          },
+          {
+            "recognition": "OCR",
+            "roi": [
+              30,
+              666,
+              465,
+              100
+            ],
+            "expected": [
+              "プロデュース開始確認",
+              "开始培育确认"
+            ]
+          }
+        ],
+        "box_index": 1
+      }
+    },
+    "next": [
+      "ProduceHIFNormalStart"
+    ],
+    "timeout": 8000,
+    "focus": {
+      "Node.PipelineNode.Failed": "未确认普通本战提示或开始按钮，请手动检查。"
+    }
+  },
+  "ProduceHIFNormalStart": {
+    "recognition": {
+      "type": "And",
+      "param": {
+        "all_of": [
+          {
+            "recognition": "OCR",
+            "roi": [
+              38,
+              750,
+              650,
+              314
+            ],
+            "expected": [
+              "本戦を開始するとアシストモードではなく通常",
+              "以普通模式进行正赛培育"
+            ]
+          },
+          {
+            "recognition": "OCR",
+            "roi": [
+              409,
+              1105,
+              215,
+              102
+            ],
+            "expected": [
+              "^開始する$",
+              "^开始$"
+            ]
+          }
+        ],
+        "box_index": 1
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {}
+    },
+    "post_delay": 1000,
+    "focus": {
+      "Node.Action.Succeeded": "选拔回忆来自普通模式，已确认按普通模式开始本战。"
+    }
   },
   "ProduceHIFButton": {
     "recognition": {
@@ -555,8 +680,7 @@
         ],
         "expected": [
           "再挑戦確認",
-          "再挑战确认",
-          "重新挑战确认"
+          "再挑战确认"
         ]
       }
     }
@@ -576,8 +700,7 @@
             ],
             "expected": [
               "再挑戦確認",
-              "再挑战确认",
-              "重新挑战确认"
+              "再挑战确认"
             ]
           },
           {
@@ -661,8 +784,7 @@
         ],
         "expected": [
           "終了",
-          "结束",
-          "結束"
+          "结束"
         ]
       }
     },
@@ -687,7 +809,7 @@
       "param": {
         "expected": [
           "選抜試験ボーナス",
-          "选拔考试奖励"
+          "选拔考试加成"
         ]
       }
     },
@@ -743,11 +865,54 @@
     "next": [
       "ProduceContinue",
       "[Anchor]ProduceHIFHome",
+      "[JumpBack]ProduceHIFConfirmHome",
+      "ProduceHIFCompleteSelection",
       "[JumpBack]ProducePopup",
       "[JumpBack]ProduceHIFButton",
       "[JumpBack]ProduceSkip",
       "[JumpBack]Click_1"
     ]
+  },
+  "ProduceHIFConfirmHome": {
+    "recognition": {
+      "type": "And",
+      "param": {
+        "all_of": [
+          {
+            "recognition": "OCR",
+            "roi": [
+              37,
+              741,
+              373,
+              60
+            ],
+            "expected": [
+              "ホーム移動確認",
+              "主页移动确认"
+            ]
+          },
+          {
+            "recognition": "OCR",
+            "roi": [
+              439,
+              1124,
+              159,
+              74
+            ],
+            "expected": [
+              "^OK$",
+              "^确定$"
+            ]
+          }
+        ],
+        "box_index": 1
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {}
+    },
+    "post_delay": 1000
   },
   "ProduceHIFItem": {
     "recognition": {
@@ -1050,5 +1215,386 @@
     "focus": {
       "Node.Action.Succeeded": "HIF 预选拔完成，正在返回主页。"
     }
+  },
+  "ProduceHIFFinalResult": {
+    "recognition": {
+      "type": "And",
+      "param": {
+        "all_of": [
+          "ProduceNext",
+          {
+            "recognition": "OCR",
+            "roi": [
+              0,
+              58,
+              270,
+              164
+            ],
+            "expected": [
+              "現在順位",
+              "当前排名",
+              "ラウンド1結果",
+              "第1轮结果",
+              "敗退",
+              "败退",
+              "優勝",
+              "优胜"
+            ]
+          }
+        ]
+      }
+    },
+    "next": [
+      "ProduceHIFFirstRound",
+      "ProduceHIFFinalVictory",
+      "ProduceHIFFinalDefeat"
+    ],
+    "timeout": 8000,
+    "focus": {
+      "Node.PipelineNode.Failed": "HIF 本战未确认本人轮次或成绩，请手动检查排名。"
+    }
+  },
+  "ProduceHIFFirstRound": {
+    "recognition": {
+      "type": "Custom",
+      "param": {
+        "custom_recognition": "ProduceHIFPlayerResult"
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {
+        "target": [
+          325,
+          1125,
+          70,
+          20
+        ]
+      }
+    },
+    "post_delay": 1000,
+    "next": [
+      "ProduceEntryHIF"
+    ],
+    "timeout": 15000,
+    "focus": {
+      "Node.Action.Succeeded": "HIF 本战第一轮结束，进入中场",
+      "Node.PipelineNode.Failed": "请检查本战结果或再挑战确认页。"
+    }
+  },
+  "ProduceHIFFinalVictory": {
+    "recognition": {
+      "type": "Custom",
+      "param": {
+        "custom_recognition": "ProduceHIFPlayerResult"
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {
+        "target": [
+          325,
+          1125,
+          70,
+          20
+        ]
+      }
+    },
+    "post_delay": 1000,
+    "next": [
+      "ProduceExit",
+      "ProduceGeneration",
+      "[JumpBack]ProduceHIFShow",
+      "[JumpBack]ProduceSettlementNetworkError",
+      "[JumpBack]ProduceSkipChatFlag",
+      "[JumpBack]ProduceSkip",
+      "[JumpBack]ProduceHIFButton",
+      "[JumpBack]Click_1"
+    ],
+    "focus": {
+      "Node.Action.Succeeded": "HIF 本战优胜，进入演出与结算"
+    }
+  },
+  "ProduceHIFFinalDefeat": {
+    "recognition": {
+      "type": "Custom",
+      "param": {
+        "custom_recognition": "ProduceHIFPlayerResult"
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {
+        "target": [
+          325,
+          1125,
+          70,
+          20
+        ]
+      }
+    },
+    "post_delay": 1000,
+    "next": [
+      "ProduceHIFRetryPrompt",
+      "ProduceHIFFinalBonus",
+      "ProduceGeneration",
+      "ProduceContinue",
+      "ProduceBackHome"
+    ],
+    "timeout": 15000,
+    "focus": {
+      "Node.Recognition.Succeeded": {
+        "content": "[color:OrangeRed]❌ 考试失败[/color]",
+        "display": [
+          "log",
+          "notification"
+        ]
+      },
+      "Node.PipelineNode.Failed": "HIF 未确认重试或结算页面，请手动检查。"
+    }
+  },
+  "ProduceHIFFinalBonus": {
+    "recognition": {
+      "type": "OCR",
+      "param": {
+        "roi": [
+          120,
+          310,
+          485,
+          155
+        ],
+        "expected": [
+          "スター性獲得",
+          "获得星耀值"
+        ]
+      }
+    },
+    "next": [
+      "ProduceHIFFinalEnd"
+    ]
+  },
+  "ProduceHIFFinalHistory": {
+    "recognition": {
+      "type": "OCR",
+      "param": {
+        "roi": [
+          490,
+          1100,
+          230,
+          110
+        ],
+        "expected": [
+          "プロデュース履歴",
+          "培育记录"
+        ]
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {}
+    },
+    "max_hit": 1,
+    "next": [
+      "ProduceHIFFinalHistoryClose"
+    ],
+    "timeout": 8000
+  },
+  "ProduceHIFFinalHistoryClose": {
+    "recognition": {
+      "type": "And",
+      "param": {
+        "all_of": [
+          {
+            "recognition": "OCR",
+            "roi": [
+              18,
+              15,
+              345,
+              83
+            ],
+            "expected": [
+              "プロデュース履歴",
+              "培育记录"
+            ]
+          },
+          {
+            "recognition": "OCR",
+            "roi": [
+              345,
+              90,
+              180,
+              90
+            ],
+            "expected": [
+              "本戦",
+              "正赛"
+            ]
+          }
+        ]
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {
+        "target": [
+          348,
+          1170,
+          24,
+          28
+        ]
+      }
+    },
+    "pre_wait_freezes": 400,
+    "post_delay": 500,
+    "next": [
+      "ProduceHIFFinalComplete"
+    ]
+  },
+  "ProduceHIFFinalComplete": {
+    "recognition": {
+      "type": "DirectHit",
+      "param": {}
+    },
+    "next": [
+      "ProduceContinue",
+      "ProduceBackHome",
+      "ProduceFinished",
+      "[JumpBack]ProduceEndNext",
+      "[JumpBack]ProduceSettlementNetworkError",
+      "[JumpBack]CloseRoundButton",
+      "[JumpBack]ProduceSkip",
+      "[JumpBack]Click_1"
+    ]
+  },
+  "ProduceHIFFinalPage": {
+    "recognition": {
+      "type": "And",
+      "param": {
+        "all_of": [
+          {
+            "recognition": "OCR",
+            "roi": [
+              0,
+              14,
+              240,
+              75
+            ],
+            "expected": [
+              "アイドル選択",
+              "选择偶像"
+            ]
+          },
+          {
+            "recognition": "OCR",
+            "roi": [
+              5,
+              710,
+              160,
+              74
+            ],
+            "expected": [
+              "一覧",
+              "概览"
+            ]
+          }
+        ]
+      }
+    },
+    "pre_wait_freezes": 500,
+    "post_wait_freezes": 500,
+    "next": [
+      "ProduceHIFFinalIdol"
+    ],
+    "timeout": 8000
+  },
+  "ProduceHIFFinalConfirm": {
+    "recognition": {
+      "type": "And",
+      "param": {
+        "all_of": [
+          "ProduceUseItem",
+          {
+            "recognition": "OCR",
+            "roi": [
+              10,
+              550,
+              380,
+              60
+            ],
+            "expected": [
+              "選択中の選抜試験メモリー",
+              "已选择的选拔考试回忆"
+            ]
+          },
+          {
+            "recognition": "OCR",
+            "roi": [
+              273,
+              95,
+              447,
+              60
+            ],
+            "expected": [
+              "[\\[【].+[\\]】]"
+            ]
+          },
+          {
+            "recognition": "OCR",
+            "roi": [
+              255,
+              150,
+              465,
+              65
+            ],
+            "expected": [
+              ".{2,}"
+            ]
+          }
+        ]
+      }
+    },
+    "next": [
+      "ProduceUseItem"
+    ],
+    "focus": {
+      "Node.Action.Succeeded": "HIF 本战已确认当前选拔回忆。"
+    }
+  },
+  "ProduceHIFFinalResume": {
+    "recognition": {
+      "type": "DirectHit",
+      "param": {}
+    },
+    "next": [
+      "ProduceHIFRetryPrompt",
+      "ProduceHIFRetryConfirmResume",
+      "ProduceHIFFinalResult",
+      "ProduceHIFFinalHistoryClose",
+      "ProduceHIFFinalHistory",
+      "ProduceFinished",
+      "ProduceMainPage",
+      "ProduceHomeFlag",
+      "ProduceEntryFlag"
+    ]
+  },
+  "ProduceHIFFinalEnd": {
+    "recognition": {
+      "type": "DirectHit",
+      "param": {}
+    },
+    "next": [
+      "ProduceHIFRetryPrompt",
+      "ProduceGeneration",
+      "ProduceHIFFinalHistory",
+      "ProduceHIFFinalHistoryClose",
+      "ProduceContinue",
+      "ProduceBackHome",
+      "[JumpBack]ProduceSettlementNetworkError",
+      "[JumpBack]ProducePopup",
+      "[JumpBack]ProduceHIFButton",
+      "[JumpBack]ProduceSkipChatFlag",
+      "[JumpBack]ProduceSkip",
+      "[JumpBack]Click_1"
+    ]
   }
 }

@@ -174,7 +174,9 @@ class DecisionCapture:
             params = settings.get("action", {}).get("param", {}).get("custom_action_param", {})
             idols_path = database.with_name("idols_cards.json")
             pid = song_id(json.loads(idols_path.read_bytes()), idol.get("idol_name", ""), idol.get("song_name", "")) if idols_path.is_file() else None
-            if bindings.get("difficulty") == "预选拔" and not bindings.get("idol_selection_enabled"):
+            if bindings.get("difficulty") == "本战":
+                params = {"effect": idol.get("effect")} if pid else {}
+            elif bindings.get("difficulty") == "预选拔" and not bindings.get("idol_selection_enabled"):
                 pid = None
                 params = {}
             self.selection = SelectionPolicy(reader.catalog, params.get("effect", ""), pid, bindings.get("scenario"))
@@ -186,7 +188,7 @@ class DecisionCapture:
                 try:
                     config = load_battle_rules(database.with_name(BATTLE_RULES_NAME))
                     verified = (bindings.get("idol_selection_enabled") and not skip) or self._manifest["metadata"].get("resumed_verified_idol")
-                    verified_song = pid if verified else None
+                    verified_song = pid if verified or bindings.get("difficulty") == "本战" else None
                     self.battle_profile = choose_profile(config, verified_song, params.get("effect"), bindings.get("scenario"), difficulty[0])
                     if self.battle_profile:
                         self._intrinsic_items = intrinsic_battle_items(self.selection.rows, self.battle_profile["idol_id"])

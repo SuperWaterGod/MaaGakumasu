@@ -168,7 +168,7 @@ def selection_evidence(observation, action):
     }
 
 
-def shop_observation(image, icons, read_text):
+def shop_observation(image, icons, read_text, *, interval=False, drink_reader=None):
     """读取入口可见商品及独立价格区域；不点击、不滚动，也不推断特别强化。"""
     from produce.icons import GRAY_BRIGHTNESS, gray
 
@@ -179,9 +179,12 @@ def shop_observation(image, icons, read_text):
         return {"value": next(iter(values)) if len(values) == 1 else None,
                 "status": "read" if len(values) == 1 else "unknown", "evidence": evidence}
 
-    points = number(read_text(image, [320, 100, 130, 54]))
+    points = number(read_text(image, [320, 80, 130, 60] if interval else [320, 100, 130, 54]))
     # 商店固定四列两行；按格子匹配本体，避免卡面纹理和饮料内框产生重复候选。
     boxes = [[x, y, 126, 126] for y in (481, 668) for x in (66, 220, 374, 529)]
+    if interval:
+        # 中场上排右侧为变换商品，下排前两格仍为技能卡。
+        boxes = [[x, y, 126, 126] for y in (499, 694) for x in (54, 214, 374, 534)]
     candidates = []
     for index, box in enumerate(boxes):
         x, y, width, height = box
@@ -189,7 +192,7 @@ def shop_observation(image, icons, read_text):
         sale = any(re.search(r"SALE", token["text"], re.I) and token.get("confidence", 0) >= .8 for token in badge_tokens)
         # P 图标不属于数字；折扣商品只读右侧现价，避免将划线原价与现价拼接成大整数。
         tokens = read_text(image, [x + (68 if sale else 24), y + 132, 60 if sale else 104, 35])
-        kind = "skill_card" if index < 4 else "drink"
+        kind = "skill_card" if index < (6 if interval else 4) else "drink"
         identity = icons.lookup(image, box, kind, allow_unverified_variant=True) if icons else None
         price = number(tokens)
         disabled = gray(image[y:y + height, x:x + width]).mean() < GRAY_BRIGHTNESS
@@ -197,6 +200,8 @@ def shop_observation(image, icons, read_text):
         sold_tokens = read_text(image, [x + 6, y + 48, width - 12, 62]) if not (identity or {}).get("catalog_id") else []
         sold = any(re.search(r"SOLD\s*OUT|売り切れ|售罄|已购买|已兑换|購入済|交換済", token["text"], re.I)
                    for token in tokens + badge_tokens + sold_tokens)
+        if kind == "drink" and not identity and not sold and not disabled and icons and drink_reader:
+            identity = drink_reader.read_juice_label(image[y:y + height, x:x + width])
         available = (False if disabled or sold else
                      points["value"] >= price["value"] if points["value"] is not None and price["value"] is not None else None)
         if identity is None and available is True:
@@ -204,6 +209,8 @@ def shop_observation(image, icons, read_text):
         candidates.append({"box": box, "identity": identity, "price": price, "sale": sale, "available": available,
                            "unavailable_reason": "sold_out" if sold else "disabled" if disabled else
                            "insufficient_points" if available is False else None})
+    if interval:
+        return {"points": points, "candidates": candidates, "services": [], "scope": "hif_interval", "candidates_complete": False}
     services = []
     for kind, x, words in (("strengthen", 48, ("強化", "强化")), ("delete", 365, ("削除", "删除", "刪除"))):
         # 只读普通服务按钮。灰色按钮即使保留文字和价格也不能使用。
@@ -613,7 +620,7 @@ def analyze_stream(directory, resource, database, aliases=None, *, context=None,
     try:
         save_status()
         vision = OfflineVision(resource, context)
-        vision.drink_reader = BattleDrinkReader(vision.recognize, database.parent, reward_reader.catalog, icon_resources)
+        vision.drink_reader = BattleDrinkReader(vision.recognize, database.parent, reward_reader.catalog, icon_resources, read_text=vision._read_title)
         decision_frame = None
 
         def observe(image, candidates):
@@ -751,8 +758,26 @@ def analyze_stream(directory, resource, database, aliases=None, *, context=None,
                             status["settlement_frames" if event["kind"] == "settlement_observation" else "exam_result_frames"] += 1
                         else:
                             result = route_observation(tokens, catalog, event)
+                        if (event["kind"] == "preparation_observation" and event.get("node") == "ProduceUseItem"
+                                and bindings.get("difficulty") == "本战" and policy and reward_reader.icons):
+                            # 仅登记确认页可见的技能卡，同名但强化等级不明时只记卡名。
+                            inherited = []
+                            for y in (684, 798):
+                                for x in range(27, 630, 90):
+                                    box = [x, y, 82, 82]
+                                    match = reward_reader.icons.lookup(array, box, "skill_card", allow_unverified_variant=True)
+                                    if match:
+                                        inherited.append({**match, "box": box})
+                            policy.observe_card_list((m.get("catalog_id") for m in inherited),
+                                                     (m.get("base_name") for m in inherited if not m.get("catalog_id")))
+                            result["icon_matches"] = inherited
                         if event["kind"] == "shop_entry_observation":
-                            result["shop"] = shop_observation(array, reward_reader.icons, vision._read_title)
+                            interval = bindings.get("difficulty") == "本战" and any(
+                                t["box"][1] < 100 and t["text"].strip() in {"インターバル", "幕间休息"}
+                                for t in tokens
+                            )
+                            result["shop"] = shop_observation(array, reward_reader.icons, vision._read_title, interval=interval,
+                                                              drink_reader=vision.drink_reader)
                             result["icon_matches"] = [{**item["identity"], "box": item["box"]}
                                                       for item in result["shop"]["candidates"] if item["identity"]]
                             notice("商店入口识别", scope="shop", event_id=event["event_id"], shop=result["shop"])

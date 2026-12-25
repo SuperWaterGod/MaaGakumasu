@@ -5,6 +5,7 @@ import json
 import uuid
 import atexit
 import hashlib
+import unicodedata
 from pathlib import Path
 from datetime import datetime, timezone
 
@@ -15,6 +16,7 @@ from maa.event_sink import NotificationType
 
 from .capture import ROOT, DecisionCapture, produce_fast_mode
 from .resources import BATTLE_RULES_NAME, REWARD_RULES_NAME, data_directory, produce_resources_status
+from .settlement import HIF_FINAL_NODES
 
 # 记录流水线的动作和对应画面。
 ROUTE_NODES = {
@@ -48,18 +50,22 @@ ROUTE_SCREENSHOT_NODES = {
 }
 PREPARATION_NODES = {
     "ProduceChooseDifficulty",
+    "ProduceHIFFinalIdol",
+    "ProduceUseItem",
     "ProduceChooseIdol",
     "ProduceChooseIdolNext",
     "ProduceChooseSupportNext",
     "ProduceChooseMemoryNext",
 }
-SETTLEMENT_NODES = {"ProduceGeneration", "ProduceFinished", "ProduceHIFExamBonus"}
+SETTLEMENT_NODES = {"ProduceHIFFinalHistoryClose", "ProduceGeneration", "ProduceFinished", "ProduceHIFExamBonus"}
 SETTLEMENT_ENTRIES = SETTLEMENT_NODES | {"ProduceEnd"}
 SETTLEMENT_SCREENSHOT_NODES = SETTLEMENT_NODES | {
     "ProduceNext", "ProduceEndNext", "ProduceButton", "ProduceNIAButton", "ProduceHIFButton", "ProduceHIFPassed", "ProduceHIFFailed",
+    *HIF_FINAL_NODES,
 }
 SETTLEMENT_NAVIGATION = {
     "ProduceNext", "ProduceEndNext", "ProduceButton", "ProduceNIAButton", "ProduceHIFButton", "ProduceHIFPassed", "ProduceHIFFailed",
+    *HIF_FINAL_NODES, "ProduceHIFFinalHistoryClose",
     "ProduceDecide", "DecideButton",
     "CloseRoundButton", "ProduceEventResultButton", "ProduceSkip", "ProduceSkipED",
     "ProduceSkipChatFlag", "ProduceYes", "ProduceFollow", "Click_1",
@@ -68,7 +74,11 @@ PROCESS_NODES = {'ProduceHIFRetry', 'ProduceHIFStop', 'ProduceShoppingFlag', 'Pr
 ENTRY_NODES = {"ProduceStart", "ProduceContinue", "ProduceSkipPreparation", "ProduceEntryFlag"}
 GAMEPLAY_NODES = {"ProduceEntry", "ProduceEntryNIA", "ProduceEntryHIF"}
 # 跳过准备时可能直接命中重试或结算页，路由入口本身不能证明已进入培育。
-RESUME_PAGE_NODES = {"ProduceHIFRetryPrompt", "ProduceHIFRetryConfirmResume", "ProduceHIFCompleteSelection", "ProduceFinished"}
+RESUME_PAGE_NODES = {
+    "ProduceHIFFinalResult",
+    "ProduceHIFFinalHistory", "ProduceHIFFinalHistoryClose", "ProduceHIFRetryPrompt",
+    "ProduceHIFRetryConfirmResume", "ProduceHIFCompleteSelection", "ProduceFinished",
+}
 EVENT_NODES = {"ProduceChooseEventFlag", "ProduceChooseNIAEventFlag", "ProduceChooseHIFEventFlag"}
 
 
@@ -96,6 +106,61 @@ def save_json(path, value):
     atomic_json(path, value)
 
 
+def final_card_key(text):
+    return "".join(unicodedata.normalize("NFKC", text).split())
+
+
+def final_card_labels(context, image):
+    """本战只取姓名上方括号中的卡名，忽略服装后缀和下方音符栏。"""
+    if image is None:
+        return set(), set()
+    from maa.pipeline import JOCR, JRecognitionType
+
+    detail = context.run_recognition_direct(JRecognitionType.OCR, JOCR(roi=[273, 55, 447, 155]), image)
+    names, titles = set(), set()
+    for hit in detail.all_results if detail and detail.hit else ():
+        if hit.score < .9:
+            continue
+        text = final_card_key(hit.text)
+        if match := re.search(r"[\[【]([^\]】]+)[\]】]", text):
+            titles.add(match[1])
+        elif hit.box[1] >= 115:
+            names.add(text)
+    return names, titles
+
+
+def final_memory_identity(context, image, cards_path):
+    """按开始确认页的姓名与卡面标题核对身份，不用普通培育的配置兜底。"""
+    names, titles = final_card_labels(context, image)
+    if not names or not titles or not cards_path.is_file():
+        return {}
+    try:
+        data = json.loads(cards_path.read_bytes())
+    except (OSError, ValueError):
+        logger.warning("本战回忆身份未核实，无法读取偶像卡片数据")
+        return {}
+    matches = [row for rarity in ("SSR", "SR", "R") for row in data.get(rarity, [])
+               if any(final_card_key(row[k]) in names for k in ("偶像名称", "偶像中文"))
+               and any(final_card_key(row[k]) in titles for k in ("歌曲名称", "歌曲中文"))]
+    if len(matches) != 1:
+        return {}
+    row = matches[0]
+    identity = {"idol_name": row["偶像名称"], "song_name": row["歌曲名称"], "effect": row["推荐效果"]}
+    # 复用同一卡片的课程优先级，避免本战正常开局时误用手选偶像的配置。
+    try:
+        options = json.loads((cards_path.parent.parent / "tasks/produce.json").read_bytes())["option"]
+        for case in options[row["偶像名称"] + "卡片"]["cases"]:
+            override = case.get("pipeline_override", {})
+            target = override.get("ProduceChooseIdol", {}).get("custom_recognition_param", {})
+            if target.get("idol_name") == identity["idol_name"] and target.get("song_name") == identity["song_name"]:
+                params = override["ProduceChooseNIAEventFlag"]["custom_action_param"]
+                identity.update(first=params["first"], second=params["second"])
+                break
+    except (OSError, ValueError, KeyError):
+        logger.warning("未读到本战卡片的课程偏好")
+    return identity
+
+
 def configured_bindings(context):
     def node(name):
         return context.get_node_data(name) or {}
@@ -108,10 +173,19 @@ def configured_bindings(context):
     entry_names = [item.get("name") if isinstance(item, dict) else item for item in entry]
     hif_stage = node("ProduceChooseScenario").get("attach", {}).get("hif_stage")
     difficulty_next = node("ProduceChooseDifficulty").get("next", [])
-    skipped = hif_stage == "预选拔" and any(
+    skipped = hif_stage == "本战" or (hif_stage == "预选拔" and any(
         (edge.get("name") if isinstance(edge, dict) else edge) == "ProduceChooseIdolNext" for edge in difficulty_next
-    )
+    ))
     scenario = "NIA" if "ProduceEntryNIA" in entry_names else "初"
+    if hif_stage == "本战":
+        confirmed = SESSIONS.final_idols.get(context.get_task_job().job_id)
+        if confirmed is not None:
+            idol = confirmed
+        elif node("ProduceSkipPreparation").get("enabled"):
+            params = node("ProduceChooseNIAEventFlag").get("action", {}).get("param", {}).get("custom_action_param", {})
+            idol = {**idol, "effect": params.get("effect", "")}
+        else:
+            idol = {}
     return {
         "configured_idol": idol,
         "idol_selection_enabled": idol_node.get("enabled", True) and not skipped,
@@ -144,6 +218,7 @@ class ProduceSessions:
         self.task_origins = {}
         self.task_entry_times = {}
         self.reward_choices = {}
+        self.final_idols = {}
         self.reports_recovered = False
 
     def prepare_reports(self):
@@ -261,9 +336,16 @@ class ProduceSessions:
                 logger.warning("培育续跑索引不可读，将创建部分会话")
             # 继续培育只证明进入了续跑路线，不能独立证明是同一游戏存档。
             # 配置不一致时分别记录，不能静默合并会话。
-            if previous and previous.get("bindings", {}).get("configured_idol") != bindings["configured_idol"]:
+            if previous and any(previous["bindings"].get(field) != bindings[field] for field in ("scenario", "difficulty")):
                 previous = None
-            elif previous and any(previous.get("bindings", {}).get(field) != bindings[field] for field in ("scenario", "difficulty")):
+            elif previous and bindings["difficulty"] == "本战":
+                saved = previous["bindings"].get("configured_idol") or {}
+                selected = bindings["configured_idol"]
+                if selected and any(selected.get(k) != saved.get(k) for k in ("idol_name", "song_name")):
+                    previous = None
+                else:
+                    bindings["configured_idol"] = saved
+            elif previous and previous["bindings"].get("configured_idol") != bindings["configured_idol"]:
                 previous = None
         session_id = previous["session_id"] if previous else uuid.uuid4().hex
         bindings["deck"]["deck_id"] = f"{session_id}:deck"
@@ -437,17 +519,24 @@ class ProduceContextSink(ContextEventSink):
                 if session and not session["capture"]._analyzing:
                     if session["capture"].shop is not None:
                         return
-                    from .rewards import shop_exit_visible
+                    from .rewards import wait_hif_shelf, shop_exit_visible
 
                     image = safe_image(context)
                     session["shop_shelf_blocked"] = image is None or not shop_exit_visible(context, image)
                     if session["shop_shelf_blocked"]:
                         return
                     session.pop("shop_exit_observed", None)
-                    # 入口识别时仍可能淡入；沿用流水线已有等待，完成后才读最新缓存。
+                    source = "controller_cached_after_post_wait_freezes"
+                    if session["state"]["bindings"].get("scenario") == "HIF":
+                        image = wait_hif_shelf(context, image)
+                        if image is None or not shop_exit_visible(context, image):
+                            session["shop_rule_active"] = True
+                            session["shop_stop_reason"] = "货架或点数未稳定，跳过购买"
+                            return
+                        source = "controller_after_hif_shop_bonus"
                     session["capture"].record(
                         "shop_entry_observation", image=image, save_frame=True, node=detail.name, operation="shop",
-                        frame_source="controller_cached_after_post_wait_freezes",
+                        frame_source=source,
                         wait_freezes={"succeeded": True, "elapsed_ms": detail.elapsed, "roi": list(detail.roi), "parameters": detail.param},
                         game_action_confirmed=None, context=context,
                     )
@@ -510,7 +599,7 @@ class ProduceContextSink(ContextEventSink):
                     session["capture"].selection.acquired(receipt["selected"], receipt.get("base_name"))
                 session.pop("await_reward_transition")
             # 从考试结果页直接续跑时，没有此前的战斗退出事件开启采集窗口。
-            if session and detail.name in {"ProduceHIFPassed", "ProduceHIFFailed"}:
+            if session and detail.name in {"ProduceHIFPassed", "ProduceHIFFailed", *HIF_FINAL_NODES}:
                 session["post_battle_window"] = True
             if session and (detail.name in (set(ROUTE_NODES) | PREPARATION_NODES | SETTLEMENT_ENTRIES)
                             or (capture_window(session) and detail.name in SETTLEMENT_NAVIGATION)):
@@ -542,7 +631,8 @@ class ProduceContextSink(ContextEventSink):
             logger.exception("培育后续观测记录失败，继续任务")
 
     def on_node_action(self, context, noti_type, detail):
-        if detail.name in SETTLEMENT_NAVIGATION and not any(capture_window(item) for item in list(SESSIONS.active.values())):
+        if (detail.name in SETTLEMENT_NAVIGATION and detail.name not in RESUME_PAGE_NODES
+                and not any(capture_window(item) for item in list(SESSIONS.active.values()))):
             return
         watched = (
             PROCESS_NODES
@@ -554,6 +644,7 @@ class ProduceContextSink(ContextEventSink):
             | SETTLEMENT_ENTRIES
             | SETTLEMENT_NAVIGATION
             | {
+                "ProduceHIFFinalConfirm",
                 "ProduceShopByRule",
                 "ProduceRuleShopDismiss",
                 "ProduceShoppingEntry",
@@ -585,10 +676,20 @@ class ProduceContextSink(ContextEventSink):
         if name == "Produce" and noti_type == NotificationType.Starting:
             SESSIONS.begin(context)
             return
-        # 预选拔每局重新计算剧本翻页次数，精简模式也生效。
+        if name == "ProduceHIFFinalConfirm" and noti_type == NotificationType.Starting:
+            identity = final_memory_identity(context, safe_image(context), data_directory(ROOT) / "idols_cards.json")
+            SESSIONS.final_idols[detail.task_id] = identity
+            if identity:
+                logger.info("本战选拔回忆 · {}「{}」", identity["idol_name"], identity["song_name"])
+            else:
+                logger.warning("未匹配到本战卡面，将沿用游戏当前回忆并使用通用策略")
+            return
+        # HIF 每局重新计算剧本翻页次数，精简模式也生效。
         if name == "ProduceLoop" and noti_type == NotificationType.Starting:
-            if (context.get_node_data("ProduceChooseScenario") or {}).get("attach", {}).get("hif_stage") == "预选拔":
+            SESSIONS.final_idols.pop(detail.task_id, None)
+            if (context.get_node_data("ProduceChooseScenario") or {}).get("attach", {}).get("hif_stage") in {"预选拔", "本战"}:
                 context.clear_hit_count("ProduceNextPage")
+                context.clear_hit_count("ProduceHIFFinalHistory")
         # 选择依据只保留轻量节点名，精简模式也需要它；不读取画面或创建会话。
         if name in {"ProduceChooseFirst", "ProduceChooseRecommend", "ProduceChooseEventRecommend", "ProduceChooseSkip"}:
             if noti_type == NotificationType.Succeeded:
@@ -605,7 +706,7 @@ class ProduceContextSink(ContextEventSink):
         if noti_type == NotificationType.Starting:
             # 选择难度是实际新开局证据；同偶像同歌曲也不能沿用上一局。
             # 从结算返回主页先收尾，避免后续准备阶段写进旧局。
-            if name in {"ProduceStart", "ProduceChooseDifficulty"} or (
+            if name in {"ProduceStart", "ProduceChooseDifficulty", "ProduceHIFFinalIdol"} or (
                 name in {"ProduceLoop", "ProduceHomeFlag"} and session and session["state"].get("ending_phase_started")
             ):
                 if session:
@@ -616,8 +717,13 @@ class ProduceContextSink(ContextEventSink):
                     "task_started_at": None, "root_task_id": context.get_task_job().job_id,
                     "preparations": {}, "recognitions": {},
                 })
-                origin.update(entry_mode="fresh", preparations={}, recognitions={},
+                saved = origin.get("recognitions", {}).get(name)
+                origin.update(entry_mode="fresh", preparations={}, recognitions={name: saved} if saved else {},
                               preparation_started_at=datetime.now(timezone.utc).isoformat())
+            if session and name in HIF_FINAL_NODES:
+                session["state"]["hif_final_outcome"] = HIF_FINAL_NODES[name]
+                session["state"]["hif_exam_round"] = 2
+                SESSIONS.persist(session)
             if name in EVENT_NODES | {"ProduceCardsFlag", "ProduceChooseGetFlag"}:
                 session = SESSIONS.get(context)
                 if session:
@@ -670,6 +776,8 @@ class ProduceContextSink(ContextEventSink):
                     origin = SESSIONS.task_origins.get(key)
                     if origin:
                         reco = origin["recognitions"].pop(name, None)
+                        if name == "ProduceUseItem" and "ProduceHIFFinalIdol" not in origin["preparations"]:
+                            return
                         raw = getattr(reco, "raw_image", None)
                         image = raw if raw is not None and raw.size else safe_image(context)
                         origin["preparations"][name] = {
@@ -815,7 +923,7 @@ class ProduceContextSink(ContextEventSink):
                 session["state"]["failure_stop_observed"] = True
                 SESSIONS.persist(session)
             elif name in {"ProduceBackHome", "ProduceHIFFailedHome"}:
-                if name == "ProduceHIFFailedHome":
+                if name == "ProduceHIFFailedHome" or session["state"].get("hif_final_outcome") == "failed":
                     session["state"]["failure_stop_observed"] = True
                 if session.get("settlement_window") and session["state"]["bindings"].get("scenario") == "HIF":
                     session["state"]["settlement_observed"] = True
@@ -891,6 +999,7 @@ class ProduceTaskSink(TaskerEventSink):
                     SESSIONS.task_origins.pop(key, None)
             SESSIONS.task_entry_times.pop(detail.task_id, None)
             SESSIONS.reward_choices.pop(detail.task_id, None)
+            SESSIONS.final_idols.pop(detail.task_id, None)
         except Exception:
             logger.exception("培育会话收尾失败，继续任务")
 

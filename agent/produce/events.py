@@ -547,7 +547,7 @@ class ProduceChooseNIAEventAuto(ProduceChooseEventBase):
 
 @AgentServer.custom_action("ProduceChooseHIFEventAuto")
 class ProduceChooseHIFEventAuto(ProduceChooseEventAuto):
-    """预选拔按考试倒计时、持牌和余额规划路线，保留低体力与老师建议优先级。"""
+    """HIF 按考试倒计时、持牌和余额规划路线，保留低体力与老师建议优先级。"""
 
     EVENT_ICON_OFFSET = (39, 36)
     EVENT_CONFIG = {
@@ -560,6 +560,12 @@ class ProduceChooseHIFEventAuto(ProduceChooseEventAuto):
         "指导": "produce/NIA/guide.png",
     }
     RUN_TASK_MAP = {"交谈": "ProduceShoppingEntry", "指导": "ProduceGuideEntry"}
+
+    def _get_preference(self, context, argv):
+        identity = SESSIONS.final_idols.get(context.get_task_job().job_id)
+        if identity is None:
+            return super()._get_preference(context, argv)
+        return {"first": identity.get("first", "Vi"), "second": identity.get("second", "Da")}
 
     def _get_available_events(self, context, image):
         events = super()._get_available_events(context, image)
@@ -592,7 +598,7 @@ class ProduceChooseHIFEventAuto(ProduceChooseEventAuto):
                 exam = int(match[1])
             if match := re.fullmatch(r"([1-6])[日天]", text):
                 days = int(match[1])
-        if exam and days is None:
+        if days is None and (exam or (context.get_node_data("ProduceChooseScenario") or {}).get("attach", {}).get("hif_stage") == "本战"):
             number = context.run_recognition("ProduceRecognitionPoint", image, pipeline_override={
                 "ProduceRecognitionPoint": {"roi": [75, 79, 38, 50], "expected": "^[1-6]$", "only_rec": True},
             })
