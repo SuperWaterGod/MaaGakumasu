@@ -19,7 +19,7 @@ MaaGakumasu 是基于 MaaFramework 的《学園アイドルマスター》自动
 - 社团互动，支持自动或指定请求。
 - 安排工作，支持领取奖励、自动或指定偶像、自动或指定时长。
 - 商店购买：金币扭蛋按各类型硬币数量判定（仅勾选且数量 ≥ 10 才购买），金币兑换与 AP 兑换支持按列表勾选，免费刷新自动识别并使用。
-- 自动培育处于测试阶段，支持初 `REGULAR/PRO/MASTER`、NIA `PRO/MASTER`、指定偶像、自动选择、自动支援卡选择、体力药、道具、卡片选择优先级、跟随老师建议、培育失败重试（初 + NIA）、试镜难度降低、试镜手动接管和中断继续。
+- 自动培育处于测试阶段，支持初 `REGULAR/PRO/MASTER`、NIA `PRO/MASTER` 和 HIF 预选拔／本战。支持指定偶像、自动选择、自动支援卡选择、体力药、道具、卡片选择优先级、跟随老师建议、培育失败重试、中断继续，以及 NIA 试镜难度降低和手动接管。
 - 培育完整模式支持流派奖励选择、培育商店规划、过程记录与离线回放。
 - 偶像之路自动挑战，支持自动编队、自动战斗与失败重试（暂未适配汉化版，仅官服/DMM）。
 - Mirror 酱更新、插件版汉化、DMM 版适配、支援卡库存识别、i18n 繁体适配。
@@ -27,7 +27,7 @@ MaaGakumasu 是基于 MaaFramework 的《学園アイドルマスター》自动
 待实现或未完全完成的内容包括：
 
 - 初 `LEGEND` 培育适配。
-- HIF 培育适配：由于暂时借不到 HIF 高等级账号，开发暂缓。剧本模板识别不代表完整培育流程已适配。
+- HIF 以日服辅助模式为主要验证环境，汉化版和中场变换商品仍需更多样本。
 - 更多语言与更多自动培育样本覆盖。
 
 每次开始工作都先执行 `git status --short`、检查相关 diff，不依赖文档中的历史工作区快照；不要覆盖或回退已有修改，也不要把未跟踪文件当成可删除的临时文件，除非用户明确要求。
@@ -40,7 +40,7 @@ MaaGakumasu 是基于 MaaFramework 的《学園アイドルマスター》自动
 - 培育回放由 `reporting.py` 生成和收尾，`audit.py` 审计证据，`replay.py` 聚合事件并使用 `replay.html` 渲染离线 `report.html`。战斗按场、商店按次聚合，截图按需加载并支持缺图降级。
 - `agent/utils/`：仅放通用日志、MaaFramework 图像接口和任务停止检查等基础设施；培育专用业务归入 `agent/produce/`。
 - `agent/produce/settlement.py`：统一结算页的最终评价分数、评级及 Vo/Da/Vi 读取；按文字标签或核验后的属性图标定位及 OCR，不按评级各建模板；初 REGULAR/PRO/MASTER 与 NIA 的公式值、实测值分开保存并作一致性校验，控制台按段输出一条折叠结算日志；考前倒推暂不接入。翻页证据由 `sessions.py` 监听结束阶段的现有输入保存，同步识别接入 `analysis.py`。
-- `assets/resource/base/pipeline/`：MaaFramework 任务流水线。自动培育通用核心逻辑在 `Produce.json`，NIA 相关流程在 `ProduceNIA.json`，共用节点在 `ProduceUtils.json`。
+- `assets/resource/base/pipeline/`：MaaFramework 任务流水线。自动培育通用核心逻辑在 `Produce.json`，NIA 和 HIF 分别在 `ProduceNIA.json` 和 `ProduceHIF.json`，共用节点在 `ProduceUtils.json`。
 - `assets/resource/base/image/` 或相邻资源目录：模板匹配、图像识别所需素材。
 - `assets/data/`：结构化数据，例如偶像卡片数据 `idols_cards.json`。
 - `assets/tasks/`：MFA/MaaFramework 任务入口与选项定义。培育任务入口在 `assets/tasks/produce.json`，中文任务配置在 `produce_cn.json`。
@@ -132,7 +132,7 @@ git diff --check
 - 两套任务共用 `produce.json` 中的「精简模式」「出牌策略」和「开启截图记录」。「精简模式」沿用配置键 `快速模式` 和 `Produce.attach.fast_mode`，默认开启并采用游戏推荐。关闭后启用完整记录与回放，可通过 `Produce.attach.battle_strategy` 选择出牌策略，默认 `rules`。截图记录在完整模式下可单独开启，默认关闭。
 - 完整模式的奖励规则使用歌曲的推荐效果判断流派，自定义歌曲沿用同一规则。
 - 当前培育选项包括 `培育难度`、`培育偶像`、`培育次数`、`使用体力药`、`使用道具`、`跳过选择偶像`、`启用自动支援卡`、`启用自动回忆`、`启用关注租借`、`启用培育失败重试`、`跳过准备阶段`、`卡片选择优先级`、`跟随老师的建议`；`NIA` 难度下另有 `启用试镜难度降低` 与 `试镜手动接管`。
-- `培育难度` 下 `初` 支持 `REGULAR/PRO/MASTER`，`NIA` 支持 `PRO/MASTER`。
+- 原版和汉化版共用 `培育难度` 和 `HIF阶段`，各自引用对应语言的培育偶像列表。初支持 REGULAR/PRO/MASTER，NIA 支持 PRO/MASTER。HIF 预选拔最终败退后停止。
 - 任务选项通过 `pipeline_override` 调整节点属性；改选项时必须检查被覆盖节点在 `Produce.json`、`ProduceNIA.json` 或 `ProduceUtils.json` 中是否存在且语义匹配。
 - `assets/tasks/preset.json` 的一键培育默认选择初 `PRO`。普通培育与一键培育默认关闭关注租借和老师建议，奖励默认活动卡优先。预设中的选项键使用 `跟随老师的建议`。新增默认项前核对误触及长流程失败风险。
 
