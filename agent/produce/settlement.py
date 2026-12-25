@@ -1,7 +1,9 @@
-"""通过页面标签和 OCR 读取最终培育结算，不为评级逐个建立模板。"""
+"""通过页面标签、评级图标和 OCR 读取最终培育结算。"""
 
 import re
 import unicodedata
+from pathlib import Path
+from functools import lru_cache
 
 ATTRIBUTES = ("Vo", "Da", "Vi")
 FIELDS = ("score", "rank", *ATTRIBUTES)
@@ -10,7 +12,12 @@ EXAM_FIELD = re.compile(rf"({FINAL_EXAM})?(?:(?P<score>スコア|得点|得分|�
 HIF_EXAM_LABEL = r"(?:选拔考试|選拔考試|選抜試験)"
 HIF_OUTCOMES = {"突破": "passed", "通过": "passed", "通過": "passed", "敗退": "failed", "败退": "failed"}
 LOG_LABELS = {"ログ", "日志", "日誌"}
-HIF_RESULT_NODES = {"ProduceHIFPassed", "ProduceHIFFailed", "ProduceHIFButton"}
+HIF_FINAL_NODES = {
+    "ProduceHIFFirstRound": "intermediate",
+    "ProduceHIFFinalVictory": "passed",
+    "ProduceHIFFinalDefeat": "failed",
+}
+HIF_RESULT_NODES = set(HIF_FINAL_NODES) | {"ProduceHIFPassed", "ProduceHIFFailed", "ProduceHIFButton"}
 LABELS = {
     "score": r"(?:プロデュース評価(?:値|点)?|育成評価(?:値|点)?|最終評価(?:値|点)?|評価値|評価点|総合評価|最终评价(?:分数|分|点)?|最終評價(?:分數|分|點)?|培育评[价分]|培育評[價分]|最终得分|最終得点|总得分|總得分)",
     "rank": r"(?:プロデュース評価|育成評価|評価ランク|最終評価|総合評価|最终评级|最終評級|评价等级|評價等級|最终评价|最終評價|培育评价|培育評價)",
@@ -51,6 +58,70 @@ VOTE_RATING = ((140000, 5200, 30), (120000, 3800, 40), (100000, 2600, 50), (8000
 def rank_for_score(score):
     """按培育评价分数查评级门槛。"""
     return next((rank for rank, bound in RANK_THRESHOLDS if score >= bound), None)
+
+
+_ROOT = Path(__file__).resolve().parents[2]
+_RANK_DIR = (_ROOT if (_ROOT / "resource/base").is_dir() else _ROOT / "assets") / "resource/base/image/produce/settlement/ranks"
+_RANK_NAMES = frozenset(rank for rank, _ in RANK_THRESHOLDS) | {"D", "E"}
+
+
+@lru_cache(maxsize=18)
+def rank_icon(rank):
+    """识别和回放共用原图，只接受已知评级文件名。"""
+    if rank in _RANK_NAMES:
+        try:
+            return (_RANK_DIR / f"{rank}.png").read_bytes()
+        except OSError:
+            return None
+    return None
+
+
+def _rank_feature(image):
+    import numpy as np
+    from utils.image_io import resize_image
+
+    # 履历白底图标约 92 像素。按块平均减小缩放锯齿影响，保留右下方加号的区分度。
+    ink = 255 - resize_image(image, 92, 92).astype(np.float32)
+    ink[54:76, 62:90] *= 1.6
+    blocks = ink.reshape(23, 4, 23, 4, 3).mean((1, 3)).ravel()
+    return blocks / max(1, np.linalg.norm(blocks))
+
+
+@lru_cache(maxsize=1)
+def _rank_templates():
+    from utils.image_io import decode_image
+
+    templates = {}
+    for rank in sorted(_RANK_NAMES):
+        if data := rank_icon(rank):
+            try:
+                templates[rank] = _rank_feature(decode_image(data))
+            except (ValueError, RuntimeError):
+                continue
+    return templates
+
+
+def history_rank(image, score):
+    """在已确认的本战履历上比对图标，评分仅用于排除误识别。"""
+    if image is None or image.shape != (1280, 720, 3):
+        return None
+    import numpy as np
+
+    templates = _rank_templates()
+    if len(templates) < 2:
+        return None
+    boxes = [(x, y) for y in (221, 223, 225) for x in (48, 49, 50)]
+    crops = np.stack([_rank_feature(image[y:y + 92, x:x + 92]) for x, y in boxes])
+    scores = np.stack(list(templates.values())) @ crops.T
+    best, second = scores.max(axis=1).argsort()[-2:][::-1]
+    rank = list(templates)[best]
+    similarity = float(scores[best].max())
+    if similarity < .83 or similarity - scores[second].max() < .012:
+        return None
+    if score is None or rank_for_score(score) != rank:
+        return None
+    x, y = boxes[int(scores[best].argmax())]
+    return {"value": rank, "status": "observed", "evidence": [{"template": f"{rank}.png", "box": [x, y, 92, 92], "score": similarity}]}
 
 
 def nia_evaluation(parameters, votes):
@@ -95,13 +166,17 @@ def evaluation_check(scenario, final_settlement, fan_votes, final_exam=None, dif
     result = {"status": "unavailable", "source": FORMULA_SOURCE, "inputs": inputs,
               "calculated": None, "observed_score": final_settlement["score"]["value"],
               "observed_rank": final_settlement["rank"]["value"], "game_action_confirmed": None}
-    if scenario not in ("NIA", "初") or (scenario == "初" and difficulty not in ("REGULAR", "PRO", "MASTER")):
+    hif_final = scenario == "HIF" and difficulty == "本战"
+    if not hif_final and (scenario not in ("NIA", "初") or (scenario == "初" and difficulty not in ("REGULAR", "PRO", "MASTER"))):
         result["reason"] = "unsupported_scenario_or_difficulty"
         return result
-    if scenario == "初":
+    if scenario == "初" or hif_final:
         result["source"] = {**FORMULA_SOURCE, "path": FORMULA_SOURCE["rank_path"]}
     if result["observed_rank"] is None and not final_settlement["rank"].get("conflict") and type(result["observed_score"]) is int:
         result["rank_from_observed_score"] = rank_for_score(result["observed_score"])
+    if hif_final:
+        result["reason"] = "unsupported_scenario_or_difficulty"
+        return result
     if any(value is None for value in inputs.values()):
         result["reason"] = "missing_formula_inputs"
         return result
@@ -142,6 +217,15 @@ class SettlementReadings:
             values = {item["value"] for item in items}
             fields[key] = {"value": next(iter(values)) if len(values) == 1 else None,
                            "conflict": len(values) > 1, "observations": items}
+        # 动画 OCR 可能漏掉加号。仅当履历图标与唯一实测分数相互印证时消解这一种冲突。
+        rank = fields["rank"]
+        if bindings.get("difficulty") == "本战" and rank["conflict"] and fields["score"]["value"] is not None:
+            expected = rank_for_score(fields["score"]["value"])
+            observed = {item["value"] for item in rank["observations"]}
+            if expected and observed == {expected, expected.removesuffix("+")} and any(
+                item.get("template") == f"{expected}.png" for reading in rank["observations"] for item in reading.get("evidence", [])
+            ):
+                rank.update(value=expected, conflict=False, resolution="history_icon_and_score")
         votes = fields.pop("fan_votes")
         exam = {"score": fields.pop("exam_score"), "place": fields.pop("place")}
         check = evaluation_check(bindings.get("scenario"), fields, votes, exam, bindings.get("difficulty"))
@@ -481,10 +565,40 @@ def highlighted_player_row(image):
     return rows[0] if len(rows) == 1 else None
 
 
+def read_hif_final(raw_ocr):
+    """本战首轮只记排名。末轮要求胜负标题和本人名次一致，合计和本轮加分分开读取。"""
+    tokens = eligible(raw_ocr)
+    heading = {re.sub(r"\s+", "", text_value(t["text"])) for t in tokens if t["box"][0] < 270 and t["box"][1] < 220}
+    row = player_row(tokens)
+    if not row or not heading.intersection({"現在順位", "当前排名"}):
+        return None
+    y, logs, _ = row
+    first = bool(heading.intersection({"ラウンド1結果", "第1轮结果"}))
+    failed = bool(heading.intersection({"敗退", "败退"}))
+    won = bool(heading.intersection({"優勝", "优胜"}))
+    if sum((first, failed, won)) != 1:
+        return None
+    # 日服三行排名的「ログ」位于本人得分右侧；排除相邻行及右侧按钮。
+    scores = sorted((t for t in tokens if 195 <= t["box"][0] < 550 and abs(t["box"][1] + t["box"][3] / 2 - y) < 32),
+                    key=lambda t: t["box"][0])
+    parts = re.sub(r"\s+", "", "".join(text_value(t["text"]) for t in scores)).split("+")
+    values = [parsed_value(part, "score") for part in parts]
+    if None in values or len(values) != (1 if first else 2) or values[0] < values[-1]:
+        return None
+    place = next((i for i, center in enumerate((310, 490, 670), 1) if abs(y - center) < 48), None)
+    if not place or (failed and place == 1) or (won and place != 1):
+        return None
+    return {"stage": "本战", "round": 1 if first else 2, "place": place, "score": values[-1],
+            "total": values[0], "outcome": "intermediate" if first else "passed" if won else "failed"}, logs[0]["box"]
+
+
 def hif_exam_result(event, observation):
     """同一行读取本人分数，优先按晋级线区分胜负，不能按触发节点推断。"""
     if event.get("node") not in HIF_RESULT_NODES:
         return None
+    if event["node"] in HIF_FINAL_NODES:
+        result = read_hif_final(observation.get("raw_ocr") or [])
+        return {"event_id": event["event_id"], **result[0]} if result else None
     result = read_hif_exam(observation.get("raw_ocr") or [], observation.get("hif_player_row"),
                            require_heading=event["node"] == "ProduceHIFButton")
     return {"event_id": event["event_id"], **result[0]} if result else None
@@ -502,7 +616,7 @@ def read_hif_exam(raw_ocr, border=None, *, require_heading=True):
     for token in tokens:
         text = re.sub(r"\s+", "", text_value(token["text"]))
         x, top, _, h = token["box"]
-        if match := re.fullmatch(HIF_EXAM_LABEL + r"([1-3])(?:突破ライン|晋级分数线|晉級分數線)", text):
+        if match := re.fullmatch(HIF_EXAM_LABEL + r"([1-3])(?:突破ライン|通过线|晋级分数线|晉級分數線)", text):
             rounds.add(int(match[1]))
             cutoffs.append(top + h / 2)
         elif x < 290 and top < 245:
@@ -589,9 +703,23 @@ class FinalExamTracker:
 
 
 def settlement_observation(tokens, read_ocr=None, match_templates=None, *, hif_event=None, image=None):
-    fields = parameter_panel(tokens, read_ocr, match_templates) or read_fields(tokens, read_ocr)
-    fan_votes = unknown("final_fan_vote_label_missing")
     visible = eligible(tokens)
+    if hif_event and hif_event.get("node") == "ProduceHIFFinalHistoryClose" and any(
+        text_value(t["text"]) in {"本戦", "正赛"} and inside(t, [345, 90, 180, 90]) for t in visible
+    ):
+        # 本战结束后从履历读取最终评价，不能用两轮合计替代。
+        fields = {k: region_reading(visible, roi, k, read_ocr) for k, roi in {
+            "Vo": [220, 473, 103, 38], "Da": [362, 473, 91, 38], "Vi": [496, 473, 98, 38],
+        }.items()}
+        fields["score"] = region_reading(visible, [139, 233, 195, 72], "score", read_ocr,
+                                         lambda text, field: parsed_value(re.sub(r"(?i)pt$", "", text), field))
+        score = fields["score"]["value"]
+        fields["rank"] = history_rank(image, score) or region_reading(visible, [38, 225, 101, 80], "rank", read_ocr)
+        if fields["rank"]["value"] is None:
+            fields["rank"] = region_reading(visible, [54, 226, 82, 85], "rank", read_ocr)
+    else:
+        fields = parameter_panel(tokens, read_ocr, match_templates) or read_fields(tokens, read_ocr)
+    fan_votes = unknown("final_fan_vote_label_missing")
     if any(PAGE_LABEL.search(text_value(item["text"])) for item in visible):
         labels = [item for item in visible if re.fullmatch(r"ファン投票数|粉丝投票数|粉絲投票數", text_value(item["text"]))]
         if len(labels) == 1:

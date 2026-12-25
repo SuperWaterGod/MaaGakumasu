@@ -1,6 +1,7 @@
 """将单轮证据转换成可直接打开的培育回放。"""
 
 import os
+import base64
 from html import escape
 from string import Template
 from pathlib import Path
@@ -11,6 +12,7 @@ from urllib.parse import quote
 
 from .state import selected_card
 from .console import drink_names, reward_reason, hif_exam_summary, final_exam_summary
+from .settlement import rank_icon
 
 # 与渲染代码一起加载，避免长时间运行时读到更新后的模板。
 REPLAY_TEMPLATE = Path(__file__).with_name("replay.html").read_text(encoding="utf-8")
@@ -321,7 +323,7 @@ def project_events(report):
             category, title = "考试", hif_exam_summary(exam)
             if (exam.get("attempt") or 0) > 1:
                 facts.append(("本轮重试", f"第 {exam['attempt'] - 1} 次"))
-            pictures = [("选拔考试结果", evidence)]
+            pictures = [("本战结果" if exam.get("stage") == "本战" else "选拔考试结果", evidence)]
         elif kind == "exam_result_observation" and evidence["event_id"] == ranking_id:
             category, title = "考试", "最终试镜成绩"
             facts.extend([("本人得分", display(audition["score"]["value"]) + " Pt"), ("名次", display(audition["place"]["value"]))])
@@ -612,7 +614,7 @@ def render_replay(report):
     exam_summary = final_exam_summary(exam) if exam else ""
     if report.get("hif_exams"):
         exam_summary = hif_exam_summary(report["hif_exams"][-1])
-        if outcome is True:
+        if outcome is True and report["hif_exams"][-1].get("stage") != "本战":
             exam_summary = "预选通过 · " + exam_summary
     audition_summary = f'<p class="audition">{escape(exam_summary)}</p>' if exam_summary else ""
     notes = ""
@@ -625,9 +627,14 @@ def render_replay(report):
     if hide_attributes:
         before, _, rest = template.partition("<!-- attributes:start -->")
         template = before + rest.partition("<!-- attributes:end -->")[2]
+    rank = inferred_rank or final["rank"]["value"]
+    badge = escape(inferred_rank) if inferred_rank else metric("rank")
+    if data := rank_icon(rank):
+        encoded = base64.b64encode(data).decode("ascii")
+        badge = f'<img src="data:image/png;base64,{encoded}" alt="{escape(rank)}">'
     renderer = Template(template)
     html = renderer.substitute(context=escape(context), session=escape(f"{scenario} / {difficulty} · {status}"),
-                               rank=escape(inferred_rank) if inferred_rank else metric("rank"),
+                               rank=escape(rank) if rank else metric("rank"), rank_badge=badge,
                                rank_note="按评分推算" if inferred_rank else "", score=metric("score"),
                                vo=metric("Vo"), da=metric("Da"), vi=metric("Vi"),
                                audition=audition_summary, overview=overview,

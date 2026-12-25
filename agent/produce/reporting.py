@@ -252,7 +252,7 @@ def build_report(session_directory: Path, output_directory: Path | None = None, 
     # 返回主页只说明自动化结束。败退仍可能重试，必须看到结算才算本局失败。
     success = False if session.get("failure_stop_observed") else None
     last_exam = hif_exams.get(len(battles))
-    if last_exam and last_exam["round"] == 3 and last_exam["outcome"] == "passed":
+    if last_exam and last_exam["outcome"] == "passed" and last_exam["round"] == (2 if last_exam.get("stage") == "本战" else 3):
         success = True
     elif last_exam and last_exam["outcome"] == "failed" and final_settlement["score"]["value"] is not None:
         success = False

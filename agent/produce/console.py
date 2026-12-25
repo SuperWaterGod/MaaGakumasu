@@ -70,8 +70,11 @@ def final_exam_summary(result):
 
 def hif_exam_summary(exam):
     number = f"第 {exam['round']} 轮" if exam["round"] else "轮次未知"
-    outcome = "突破" if exam["outcome"] == "passed" else "败退"
+    final = exam.get("stage") == "本战"
+    outcome = {"intermediate": "进入中场", "passed": "优胜" if final else "突破", "failed": "失败"}[exam["outcome"]]
     score = f"{exam['score']:,} Pt" if exam["score"] is not None else "得分未读到"
+    if final:
+        return f"本战 {number}｜第 {exam['place']} 名｜{score}｜合计 {exam['total']:,} Pt｜{outcome}"
     return f"选拔考试 {number}｜{outcome}｜{score}"
 
 
