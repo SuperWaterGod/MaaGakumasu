@@ -5,13 +5,16 @@ on:
 
 jobs:
   mirrorchyan:
-    runs-on: macos-latest
+    runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
         os: [win, macos, linux]
         arch: [aarch64, x86_64]
     steps:
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
       - uses: MirrorChyan/uploading-action@v1
         with:
           filetype: latest-release

@@ -2,7 +2,7 @@
 # macOS 嵌入式 Python 安装脚本
 # 使用 python-build-standalone 提供的独立 Python 环境
 
-set -e
+set -euo pipefail
 
 # 基本变量
 PYTHON_VERSION="3.12.9"
@@ -46,13 +46,13 @@ else
     # 下载 Python
     PYTHON_TAR="python-standalone.tar.gz"
     echo "Downloading Python from: $PYTHON_URL"
-    curl -L -o "$PYTHON_TAR" "$PYTHON_URL"
+    curl -fL --retry 3 -o "$PYTHON_TAR" "$PYTHON_URL"
 
     # 解压 Python
     echo "Extracting Python to: $DEST_DIR"
     tar -xzf "$PYTHON_TAR" -C "install"
     rm "$PYTHON_TAR"
-    
+
     echo "Python extracted successfully."
 fi
 
@@ -68,16 +68,7 @@ else
     exit 1
 fi
 
-# 检查并安装 pip
-echo "Checking pip installation..."
-cd "$DEST_DIR"
-
-if ./bin/python3 -m pip --version > /dev/null 2>&1; then
-    echo "pip is already installed."
-else
-    echo "Installing pip..."
-    ./bin/python3 setup_pip.py
-    echo "pip installed successfully."
-fi
-
+# Ubuntu 无法执行 Darwin 解释器，检查独立发行包内置的 pip 和解释器。
+test -x "$PYTHON_EXE"
+test -s "$DEST_DIR/lib/python${PYTHON_VERSION%.*}/site-packages/pip/__main__.py"
 echo "=== macOS Embedded Python Setup Complete ==="
