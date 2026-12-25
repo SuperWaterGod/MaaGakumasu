@@ -482,6 +482,15 @@ class SelectionPolicy:
             hp = re.search(r"fixedStamina-=(\d+)", row["actions"])
             if hp and self.health and self.health["current"] <= int(hp[1]):
                 return NO_MATCH
+            if self.scenario == "HIF":
+                # 云端更新后库 ID 可能改变，只按当前库实际效果匹配。付费购买与免费领取分开判断。
+                grades = rules().get("hif_drinks", {})
+                for scope in (self.effect, self.effect.partition("·")[0], "common"):
+                    match = grades.get(scope, {}).get(row["actions"])
+                    if match:
+                        return tuple(match)
+                if operation == "buy":
+                    return NO_MATCH
             case = rules()["drink_cases"].get(key, {}) if self.snapshot_matches else {}
             effect_grades = self.build.get("drink_grades", {})
             for role in case.get("roles", ()):

@@ -252,8 +252,9 @@ class UpstreamIcons:
 class BattleDrinkReader:
     """定位战斗圆形瓶位，用圆框内的彩色瓶身与本次会话的饮料图库核对。"""
 
-    def __init__(self, recognize, directory, catalog, icon_resources):
+    def __init__(self, recognize, directory, catalog, icon_resources, *, read_text=None):
         self.recognize = recognize
+        self.read_text = read_text
         self.directory = directory
         self.catalog = catalog
         self.ids = []
@@ -261,6 +262,20 @@ class BattleDrinkReader:
         self.gallery_pending = icon_resources is None or icon_resources.get("drink", {}).get("complete", False)
         y, x = np.ogrid[:32, :32]
         self.mask = (x - 15.5) ** 2 + (y - 15.5) ** 2 < 14 ** 2
+
+    def read_juice_label(self, crop):
+        """深色罐身与图库不同，限定在已定位的饮料格内核对罐身文字和库效果。"""
+        if not self.read_text:
+            return None
+        tokens = self.read_text(resize_image(crop, 126, 126), [38, 43, 49, 47])
+        if not any(t["text"].strip() == "青汁" and t["confidence"] >= .9 for t in tokens):
+            return None
+        matches = [(key, row) for key, (kind, row) in self.catalog.ids.items() if kind == "drink" and "青汁" in row["name"]]
+        if len(matches) != 1 or matches[0][1]["actions"] != "addRandomUpgradedSSRCardToHand":
+            return None
+        key, row = matches[0]
+        return {"catalog_id": key, "database_name": row["name"], "display_name": self.catalog.display_name(key),
+                "item_kind": "drink", "reference_effect_dsl": self.catalog.dsl("drink", row), "method": "drink_label_ocr"}
 
     def _feature(self, image):
         return normalized(resize_image(image, 32, 32)[self.mask].ravel())
@@ -292,7 +307,7 @@ class BattleDrinkReader:
         order = np.argsort(scores)
         best = order[-1]
         if scores[best] < .80 or len(order) > 1 and scores[best] - scores[order[-2]] < MATCH_MARGIN:
-            return None
+            return self.read_juice_label(crop)
         catalog_id = self.ids[best]
         kind, row = self.catalog.ids[catalog_id]
         return {"catalog_id": catalog_id, "database_name": row["name"], "display_name": self.catalog.display_name(catalog_id),
