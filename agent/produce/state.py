@@ -477,13 +477,15 @@ class BattleStateReader:
         lesson = layout_hint == "lesson"
         present = False
         if not lesson:
-            fields["turns_remaining"] = number_views(
-                [number_field(self._ocr(array, roi, errors), roi, maximum=99) for roi in ([14, 64, 88, 64], [32, 69, 60, 46])]
-            )
-            for key, roi, maximum in [
-                ("stamina", [563, 207, 86, 40], 999),
-            ]:
-                fields[key] = number_field(self._ocr(array, roi, errors), roi, maximum=maximum)
+            views = [number_field(self._ocr(array, roi, errors), roi, maximum=99) for roi in ([14, 64, 88, 64], [32, 69, 60, 46])]
+            if all(view["value"] is None for view in views):
+                # 回合数字贴边时补读留白较均匀的区域，已有读数冲突时仍保留未知。
+                roi = [24, 61, 76, 60]
+                views.append(number_field(self._ocr(array, roi, errors), roi, maximum=99))
+            fields["turns_remaining"] = number_views(views)
+            # 排除左侧爱心，避免零体力时把图标右半边连读为十位数。
+            roi = [580, 206, 62, 44]
+            fields["stamina"] = number_field(self._ocr(array, roi, errors), roi, maximum=999)
             fields["genki"] = number_views(
                 [number_field(self._ocr(array, roi, errors), roi, maximum=99999) for roi in ([643, 170, 72, 43], [648, 172, 67, 40])]
             )

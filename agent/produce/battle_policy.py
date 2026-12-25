@@ -55,10 +55,10 @@ def load_battle_rules(path):
 
 def choose_profile(config, song_id, effect, scenario, difficulty):
     """流派决定规则，已核实的歌曲身份只用于检索初始道具。"""
-    levels = {"初": ("REGULAR", "PRO", "MASTER"), "NIA": ("PRO", "MASTER"), "HIF": ("预选拔",)}
+    levels = {"初": ("REGULAR", "PRO", "MASTER"), "NIA": ("PRO", "MASTER"), "HIF": ("预选拔", "本战")}
     if difficulty not in levels.get(scenario, ()):
         return None
-    return next(({**p, "idol_id": song_id}
+    return next(({**p, "idol_id": song_id, "scenario": scenario}
                  for p in config["profiles"] if p["effect"] == effect), None)
 
 
@@ -76,6 +76,8 @@ def _card_roles(identity, state_values, profile, item_thresholds, item_triggers=
         for key in ("concentrationMultiplier", "goodConditionTurnsMultiplier", "motivationMultiplier", "enthusiasmMultiplier"):
             values.pop(key, None)
     cost = face.get("cost", "")
+    # HIF 体力为零仍能出免费牌，或用元气全额抵消普通费用。不能透支体力。
+    stamina_floor = 0 if profile.get("scenario") == "HIF" and values.get("stamina") == 0 else 1
     actions = direct_actions(face.get("actions", ""))
     base_id = identity.get("base_source_id")
     if base_id is None and identity.get("upgraded", face.get("upgraded")) is False:
@@ -107,6 +109,8 @@ def _card_roles(identity, state_values, profile, item_thresholds, item_triggers=
         elif name in ("concentration", "goodConditionTurns", "motivation", "fullPowerCharge", "goodImpressionTurns"):
             amount *= 2 if values.get("doubleBuffCostTurns") else 1
             buff_costs[name] += amount
+        if name == "cost" and amount and stamina_floor == 0 and values.get("genki") is None:
+            return {}
         if name == "cost" and values.get("genki") is not None:
             absorbed = min(values["genki"], amount)
             values["genki"] -= absorbed
@@ -114,7 +118,7 @@ def _card_roles(identity, state_values, profile, item_thresholds, item_triggers=
             name = "stamina"
         if values.get(name) is not None:
             values[name] -= amount
-            if values[name] < 0 or name == "stamina" and values[name] == 0:
+            if values[name] < (stamina_floor if name == "stamina" else 0):
                 return {}
     condition = face.get("conditions", "").removeprefix("if:")
     if values.get("style") and state_values.get("stance") is not None and condition in ("isFullPower", "isStrength", "isPreservation", "stance!=none"):
@@ -170,7 +174,7 @@ def _card_roles(identity, state_values, profile, item_thresholds, item_triggers=
     projected = any(v > 0 for v in item_bonus.values())
     if profile.get("style") and values.get("stance") == "strength2" and values.get("stamina") is not None:
         values["stamina"] -= 1
-    if (spent or profile.get("style")) and values.get("stamina") is not None and values["stamina"] <= 0:
+    if (spent or profile.get("style")) and values.get("stamina") is not None and values["stamina"] < stamina_floor:
         return {}
     growth = facts["goodImpressionTurns"] - growth_cost
     has_extra = facts["cardUsesRemaining"] > 0
@@ -398,10 +402,12 @@ def choose_battle_action(profile, observation):
     values = _battle_values(observation)
     turns = values["turnsRemaining"]
     layout = state.get("layout")
-    if not profile or not state.get("hud_present") or layout not in profile["layouts"] or type(turns) is not int or turns < 1:
-        return {"action": "fallback", "reason": "配置范围或战斗回合未确认"}
+    if not profile or layout not in profile["layouts"] or not state.get("hud_present"):
+        return {"action": "fallback", "reason": "战斗界面未确认"}
+    if type(turns) is not int or turns < 1:
+        return {"action": "fallback", "reason": "剩余回合未读清"}
 
-    final_drive = layout == "exam" and observation.get("hif_exam_round") == 3 and profile.get("style") == "drive"
+    final_drive = layout == "exam" and (observation.get("hif_last_round") or observation.get("hif_exam_round") == 3) and profile.get("style") == "drive"
     if final_drive:
         values["hif_final_drive"] = True
     relative = values.get("relativeMultiplier")
@@ -509,6 +515,12 @@ def choose_battle_action(profile, observation):
         if any(limits[k[4:]] is None or (limits[k[4:]] < n if k.startswith("min_") else limits[k[4:]] > n)
                for k, n in rule.items() if k.startswith(("min_", "max_"))):
             continue
+        if rule["role"] == "random_draw" and profile.get("scenario") == "HIF":
+            # 末回合还有手牌空间时，先生成再比较。满手或牌名未读清时不消耗青汁。
+            if not visible or unknown or len(visible) >= 5:
+                continue
+            if turns == 1:
+                rule = {**rule, "hand": None, "reason": "末回合有空位，先用青汁生成强化 SSR 再比较得分"}
         if rule.get("hand") and not hand_tests[rule["hand"]]:
             continue
         if "remaining_card_uses" in rule and state.get("card_uses_remaining") != rule["remaining_card_uses"]:
@@ -581,7 +593,12 @@ def choose_battle_action(profile, observation):
             reason += f"（{identities[target]['observed_name']}，按卡库强化牌面估算）"
         return {**tracking, "action": rule["action"], "candidate_id" if rule["action"] == "play_card" else "slot": target,
                 "rule_id": rule["id"], "reason": reason}
-    reason = "本帧无匹配规则"
     if unknown:
-        reason += "，以下可用牌的身份或效果未核实：" + "、".join(unknown)
+        reason = "可用牌的身份或效果未核实：" + "、".join(unknown)
+    elif not hand:
+        reason = "未检测到可用手牌"
+    elif not any(roles for _, roles, _ in hand):
+        reason = "可用牌的费用、条件或二次选牌不满足策略要求"
+    else:
+        reason = "已识别手牌，当前没有命中出牌规则"
     return {"action": "fallback", "reason": reason}
