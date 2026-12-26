@@ -85,6 +85,24 @@ class ProduceRuleChoice(CustomRecognition):
         policy = capture.selection
         if not policy:
             return None
+        if argv.node_name == "ProduceHIFChangeTarget":
+            icons = capture.reward_reader.icons if capture.reward_reader else None
+            if not icons or not policy.effect:
+                return None
+            # 三选一的换入页。未确认全部候选时保留游戏推荐，不把候选计入持牌。
+            candidates = []
+            for x in (158, 296, 434):
+                box = [x, 837, 128, 128]
+                match = icons.lookup(argv.image, box, "skill_card", allow_unverified_variant=True)
+                if not match:
+                    return None
+                candidates.append({**match, "box": box})
+            choice = policy.choose(candidates, "receive")
+            if not choice:
+                return None
+            name = choice.get("display_name") or choice["database_name"]
+            logger.info(f"HIF 换入 · {name}，{choice['reason']}")
+            return choice["box"]
         if argv.node_name == "ProduceRuleShopDone":
             if session.get("shop_rule_active"):
                 points = session.get("shop_balance")
