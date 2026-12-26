@@ -2302,10 +2302,12 @@
       }
     },
     "next": [
-      "ProduceFailedRetry"
+      "ProduceFailedRetry",
+      "ProduceFailedStop"
     ]
   },
   "ProduceFailedStop": {
+    "enabled": false,
     "recognition": {
       "type": "TemplateMatch",
       "param": {

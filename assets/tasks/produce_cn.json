@@ -4,8 +4,7 @@
       "name": "开始培育-zh_CN",
       "entry": "Produce",
       "option": [
-        "培育难度",
-        "培育偶像-zh_CN",
+        "培育难度-zh_CN",
         "培育次数",
         "快速模式",
         "使用体力药",
@@ -13,7 +12,8 @@
         "启用关注租借",
         "跟随老师的建议",
         "卡片选择优先级",
-        "启用培育失败重试"
+        "启用培育失败重试",
+        "培育失败后继续"
       ],
       "resource": [
         "插件版汉化",
@@ -25,6 +25,238 @@
     }
   ],
   "option": {
+    "培育难度-zh_CN": {
+      "type": "select",
+      "default_case": "初",
+      "cases": [
+        {
+          "name": "初",
+          "option": [
+            "「初」难度",
+            "培育偶像-zh_CN",
+            "跳过准备阶段",
+            "跳过选择偶像",
+            "启用自动支援卡",
+            "启用自动回忆"
+          ]
+        },
+        {
+          "name": "NIA",
+          "option": [
+            "「NIA」难度",
+            "培育偶像-zh_CN",
+            "启用试镜难度降低",
+            "试镜手动接管",
+            "跳过准备阶段",
+            "跳过选择偶像",
+            "启用自动支援卡",
+            "启用自动回忆"
+          ]
+        },
+        {
+          "name": "HIF",
+          "label": "$HIF",
+          "option": [
+            "HIF阶段-zh_CN"
+          ],
+          "pipeline_override": {
+            "ProduceLoop": {
+              "next": [
+                "ProduceSkipPreparation",
+                "ProduceMainPage",
+                "ProduceHomeFlag",
+                "[JumpBack]ProduceStartPopUpButtons"
+              ]
+            },
+            "ProduceLastPage": {
+              "enabled": false
+            },
+            "ProduceChooseScenario": {
+              "recognition": {
+                "param": {
+                  "template": [
+                    "produce/produce_mainpage_hif.png"
+                  ],
+                  "threshold": 0.84
+                }
+              }
+            },
+            "ProduceRecognitionWorkOptions": {
+              "recognition": {
+                "param": {
+                  "threshold": 0.78
+                }
+              }
+            },
+            "ProduceFailedRetryConfirm": {
+              "recognition": {
+                "param": {
+                  "threshold": 0.8
+                }
+              },
+              "action": {
+                "param": {
+                  "target_offset": [
+                    10,
+                    -10,
+                    -20,
+                    -20
+                  ]
+                }
+              },
+              "next": []
+            }
+          }
+        }
+      ],
+      "label": "$培育难度"
+    },
+    "HIF阶段-zh_CN": {
+      "type": "select",
+      "default_case": "预选拔",
+      "cases": [
+        {
+          "name": "预选拔",
+          "label": "$预选拔",
+          "pipeline_override": {
+            "ProduceSkipPreparation": {
+              "next": [
+                "ProduceHIFResume"
+              ]
+            },
+            "ProduceChooseScenario": {
+              "attach": {
+                "hif_stage": "预选拔"
+              }
+            },
+            "ProduceChooseDifficulty": {
+              "recognition": {
+                "param": {
+                  "roi": [
+                    138,
+                    865,
+                    142,
+                    53
+                  ],
+                  "expected": [
+                    "選抜試験",
+                    "选拔考试"
+                  ]
+                }
+              },
+              "post_wait_freezes": 500
+            },
+            "ProduceChooseIdolNext": {
+              "recognition": {
+                "param": {
+                  "method": 10001,
+                  "threshold": 0.97
+                }
+              },
+              "post_wait_freezes": 500
+            },
+            "ProduceChooseMemory": {
+              "pre_wait_freezes": 500,
+              "next": [
+                "ProduceHIFMemoryDecide"
+              ]
+            },
+            "ProduceChooseMemoryNext": {
+              "next": [
+                "ProduceUseItem",
+                "ProduceHIFRentalPrompt",
+                "ProduceHIFIncomplete"
+              ]
+            },
+            "ProduceEntryFlag": {
+              "next": [
+                "ProduceEntryHIF"
+              ]
+            }
+          },
+          "option": [
+            "培育偶像-zh_CN",
+            "跳过准备阶段",
+            "跳过选择偶像",
+            "启用自动支援卡",
+            "启用自动回忆"
+          ]
+        },
+        {
+          "name": "本战",
+          "label": "$本战",
+          "option": [
+            "HIF本战跳过准备阶段-zh_CN"
+          ],
+          "pipeline_override": {
+            "ProduceChooseScenario": {
+              "attach": {
+                "hif_stage": "本战"
+              },
+              "next": [
+                "ProduceHIFFinal"
+              ]
+            },
+            "ProduceSkipPreparation": {
+              "next": [
+                "ProduceHIFFinalResume"
+              ]
+            },
+            "ProduceEntryFlag": {
+              "next": [
+                "[JumpBack]ProduceHIFNormalStartPrompt",
+                "ProduceEntryHIF"
+              ]
+            },
+            "ProduceLackAPDecide": {
+              "next": [
+                "ProduceHIFFinal"
+              ]
+            },
+            "ProduceLauncher": {
+              "post_delay": 1000
+            },
+            "ProduceEntryHIF": {
+              "anchor": {
+                "ProduceHIFExamResult": "ProduceHIFFinalResult"
+              }
+            },
+            "ProduceHIFStop": {
+              "next": [
+                "ProduceHIFFinalEnd"
+              ]
+            }
+          }
+        }
+      ],
+      "label": "$HIF阶段",
+      "description": "$HIF说明"
+    },
+    "HIF本战跳过准备阶段-zh_CN": {
+      "type": "switch",
+      "default_case": "No",
+      "description": "$本战跳过准备说明",
+      "cases": [
+        {
+          "name": "Yes",
+          "option": [
+            "培育偶像-zh_CN"
+          ],
+          "pipeline_override": {
+            "ProduceSkipPreparation": {
+              "enabled": true
+            }
+          }
+        },
+        {
+          "name": "No",
+          "option": [
+            "HIF选拔回忆"
+          ]
+        }
+      ],
+      "label": "$跳过准备阶段"
+    },
     "培育偶像-zh_CN": {
       "type": "select",
       "default_case": "紫云清夏",

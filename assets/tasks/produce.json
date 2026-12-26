@@ -5,7 +5,6 @@
       "entry": "Produce",
       "option": [
         "培育难度",
-        "培育偶像",
         "培育次数",
         "快速模式",
         "使用体力药",
@@ -13,7 +12,8 @@
         "启用关注租借",
         "跟随老师的建议",
         "卡片选择优先级",
-        "启用培育失败重试"
+        "启用培育失败重试",
+        "培育失败后继续"
       ],
       "resource": [
         "官服",
@@ -201,6 +201,7 @@
           "name": "初",
           "option": [
             "「初」难度",
+            "培育偶像",
             "跳过准备阶段",
             "跳过选择偶像",
             "启用自动支援卡",
@@ -211,6 +212,7 @@
           "name": "NIA",
           "option": [
             "「NIA」难度",
+            "培育偶像",
             "启用试镜难度降低",
             "试镜手动接管",
             "跳过准备阶段",
@@ -455,6 +457,7 @@
             }
           },
           "option": [
+            "培育偶像",
             "跳过准备阶段",
             "跳过选择偶像",
             "启用自动支援卡",
@@ -518,6 +521,9 @@
       "cases": [
         {
           "name": "Yes",
+          "option": [
+            "培育偶像"
+          ],
           "pipeline_override": {
             "ProduceSkipPreparation": {
               "enabled": true
@@ -919,34 +925,18 @@
       "default_case": "Yes",
       "cases": [
         {
-          "name": "Yes",
-          "pipeline_override": {
-            "ProduceHIFRetryPrompt": {
-              "next": [
-                "ProduceHIFRetry"
-              ]
-            },
-            "ProduceFailedFlag": {
-              "next": [
-                "ProduceFailedRetry"
-              ]
-            },
-            "ProduceNIAFailedFlag": {
-              "next": [
-                "ProduceNIAFailedRetry",
-                "ProduceNIAFailedRetryLastChallenge",
-                "ProduceNIAFailedRetryConfirm"
-              ]
-            }
-          }
+          "name": "Yes"
         },
         {
           "name": "No",
           "pipeline_override": {
+            "ProduceFailedStop": {
+              "enabled": true
+            },
             "ProduceHIFRetryConfirmResume": {
               "next": [],
               "focus": {
-                "Node.Action.Succeeded": "已关闭培育失败重试，请手动处理当前再挑战确认。"
+                "Node.Action.Succeeded": "已关闭「考试失败时自动再挑战」，请手动处理当前再挑战确认。"
               }
             },
             "ProduceHIFRetryPrompt": {
@@ -969,6 +959,31 @@
         }
       ],
       "label": "$启用培育失败重试"
+    },
+    "培育失败后继续": {
+      "type": "switch",
+      "default_case": "No",
+      "label": "$培育失败后继续",
+      "description": "$培育失败后继续说明",
+      "cases": [
+        {
+          "name": "Yes",
+          "pipeline_override": {
+            "ProduceFailedStop": {
+              "enabled": true
+            },
+            "ProduceHIFFailedHome": {
+              "next": [
+                "ProduceLoop",
+                "ProduceComplete"
+              ]
+            }
+          }
+        },
+        {
+          "name": "No"
+        }
+      ]
     },
     "启用试镜难度降低": {
       "type": "select",

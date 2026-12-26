@@ -366,7 +366,8 @@
     "next": [
       "ProduceNIAFailedRetry",
       "ProduceNIAFailedRetryLastChallenge",
-      "ProduceNIAFailedRetryConfirm"
+      "ProduceNIAFailedRetryConfirm",
+      "ProduceFailedStop"
     ]
   },
   "ProduceNIAFailedRetry": {
