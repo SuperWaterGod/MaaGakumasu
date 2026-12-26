@@ -1320,8 +1320,26 @@
     },
     "藤田ことね卡片": {
       "type": "select",
-      "default_case": "藤田ことね(GO MY WAY!!)",
+      "default_case": "藤田ことね(ガラクタロード)",
       "cases": [
+        {
+          "name": "藤田ことね(ガラクタロード)",
+          "pipeline_override": {
+            "ProduceChooseIdol": {
+              "custom_recognition_param": {
+                "idol_name": "藤田ことね",
+                "song_name": "ガラクタロード"
+              }
+            },
+            "ProduceChooseNIAEventFlag": {
+              "custom_action_param": {
+                "effect": "理性·干劲",
+                "first": "Da",
+                "second": "Vi"
+              }
+            }
+          }
+        },
         {
           "name": "藤田ことね(GO MY WAY!!)",
           "pipeline_override": {
@@ -2103,8 +2121,26 @@
     },
     "花海佑芽卡片": {
       "type": "select",
-      "default_case": "花海佑芽(Agitato)",
+      "default_case": "花海佑芽(ガラクタロード)",
       "cases": [
+        {
+          "name": "花海佑芽(ガラクタロード)",
+          "pipeline_override": {
+            "ProduceChooseIdol": {
+              "custom_recognition_param": {
+                "idol_name": "花海佑芽",
+                "song_name": "ガラクタロード"
+              }
+            },
+            "ProduceChooseNIAEventFlag": {
+              "custom_action_param": {
+                "effect": "感性·好调",
+                "first": "Da",
+                "second": "Vo"
+              }
+            }
+          }
+        },
         {
           "name": "花海佑芽(Agitato)",
           "pipeline_override": {
