@@ -143,6 +143,8 @@ jobs:
     runs-on: windows-latest
     env:
       FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+      # Windows 运行器将日志重定向到管道时，默认的 CP1252 无法输出中文。
+      PYTHONIOENCODING: "utf-8"
     strategy:
       matrix:
         arch: [aarch64, x86_64]
