@@ -121,6 +121,47 @@ def song_identity(data, idol, song):
     return matches[0] if len(matches) == 1 else (None, {})
 
 
+# ProduceCustomizeItem 同名动物的触发条件随颜色变化。按颜色和父形态核对，不能只看动物名。
+HIF_BRANCHES = {
+    "赤": {"くま": "课程", "人形": "商店", "ロボ": "差し入れ", "もじゃ": "外出"},
+    "緑": {"インコ": "课程", "うさぎ": "商店", "くま": "差し入れ", "人形": "外出"},
+    "黄": {"ロボ": "课程", "もじゃ": "商店", "インコ": "差し入れ", "うさぎ": "外出"},
+}
+HIF_UPGRADES = {
+    "课程": {"花": "自选饮料", "リボン": "换牌", "羽": "高稀有度选牌"},
+    "商店": {"花": "饮料折扣", "リボン": "强化折扣", "メダル": "删牌折扣", "羽": "购卡折扣"},
+    "差し入れ": {"花": "换牌", "リボン": "高稀有度选牌", "メダル": "全牌组换牌", "羽": "强化选牌"},
+    "外出": {"花": "换牌", "リボン": "复制", "メダル": "强化", "羽": "删牌"},
+}
+
+
+def hif_item_options(current, upgrade):
+    """按父形态生成本次可选名称。仅用于比较面板候选，不推断未出现的选项。"""
+    if not upgrade:
+        return {"ポーチ(赤)": "回复体力", "ポーチ(緑)": "P 点", "ポーチ(黄)": "饮料"}
+    match = re.fullmatch(r"(.+)\(([赤緑黄])\)", current)
+    if not match:
+        return {}
+    shape, color = match.groups()
+    branches = HIF_BRANCHES[color]
+    if shape == "ポーチ":
+        return {f"{animal}({color})": action for animal, action in branches.items()}
+    if shape not in branches:
+        return {}
+    return {prefix + current: benefit for prefix, benefit in HIF_UPGRADES[branches[shape]].items()}
+
+
+def choose_hif_item(current, candidates):
+    """精简模式与无法确定流派或候选时的固定偏好。"""
+    if not current:
+        preferred = ("ポーチ(赤)", "痛包(红)", "痛包(紅)")
+    elif current.startswith(("ポーチ", "痛包")):
+        preferred = ("くま(", "熊(")
+    else:
+        preferred = ("羽くま(", "羽熊(")
+    return next((i for i, name in enumerate(candidates) if name.startswith(preferred)), 0)
+
+
 class SelectionPolicy:
     def __init__(self, catalog, effect, idol_id, scenario):
         self.catalog = catalog
@@ -161,6 +202,66 @@ class SelectionPolicy:
             if len(versions.get(1, ())) == 1:
                 for key in versions.get(0, ()):
                     self.upgrades[key] = next(iter(versions[1]))
+
+        # HIF 的转分来源按永久牌统计。生成牌只用于判断母牌的用途，不计入持有张数。
+        self.conversion_role = {"理性·干劲": "guard_score", "理性·好印象": "impression_score"}.get(effect) if scenario == "HIF" else None
+        self.conversion_cards = set()
+        self.conversion_generators = set()
+        if self.conversion_role:
+            skills = {k: self.rows[k] for versions in self.skill_versions.values() for k in versions}
+            # 基础牌和低于一倍的附带转分不占主力名额。生成牌可反复入手，单独评估。
+            outputs = {row["id"] for k, row in skills.items() if self.conversion_role in self.roles[k] and "id" in row}
+            self.conversion_cards = {k for k, row in skills.items() if row.get("sourceType") != "default"
+                                     and self.roles[k].get(self.conversion_role, 0) >= 1}
+            for key, row in skills.items():
+                if any(int(n) in outputs for n in re.findall(r"addCardToTopOfDeck\((\d+)\)", row.get("actions", ""))):
+                    self.conversion_generators.add(key)
+
+    def conversion_count(self):
+        """只统计永久牌，同名算一种，未核验版本时要求全版本都符合条件。"""
+        sources = self.conversion_cards | self.conversion_generators
+        return sum(1 for name, count in self.deck_families.items()
+                   if count and self.skill_versions.get(name) and sources.issuperset(self.skill_versions[name]))
+
+    def choose_hif_item(self, current, candidates, upgrade):
+        """沿用流派奖励的目标和持有记录，按缺牌、强化、补给需求排列预选拔道具。"""
+        goals = rules()["profiles"].get(self.effect)
+        if not goals:
+            return None
+        # 名称 OCR 已做 NFKC。基础形态的汉化别名来自奖励库，未知动物名不猜测。
+        aliases = {"痛包(红)": "ポーチ(赤)", "痛包(绿)": "ポーチ(緑)", "痛包(黄)": "ポーチ(黄)"}
+        options = hif_item_options(aliases.get(current, current), upgrade)
+        candidates = [aliases.get(name, name) for name in candidates]
+        choices = {options[name]: i for i, name in enumerate(candidates) if name in options and candidates.count(name) == 1}
+        if not choices:
+            return None
+
+        core = self.build.get("cards", {})
+        needs_upgrade = any(count and key in self.upgrades and core.get(self.rows[key]["name"].rstrip("+"), {}).get("upgrade")
+                            for key, count in self.deck_copies.items())
+        target = max(goals, key=lambda goal: goal["grade"])["role"]
+        if target not in LABELS:
+            return None
+        # 专门的转分牌缺失时优先增加选牌机会。通用增益流派优先补给，避免把随机饮料当作必得核心牌。
+        missing = target.endswith("_score") and not any(
+            target in self.roles[key] for key in self.owned if self.catalog.ids[key][0] == "skill_card"
+        )
+        if target == self.conversion_role:
+            missing = not self.conversion_count()
+        if needs_upgrade:
+            reason = "已有待强化的流派核心牌"
+            order = ("P 点", "回复体力", "饮料", "商店", "外出", "课程", "差し入れ",
+                     "强化折扣", "强化", "强化选牌", "复制", "自选饮料", "删牌折扣", "删牌")
+        elif missing:
+            reason = f"尚未识别到{LABELS[target]}牌"
+            order = ("P 点", "饮料", "回复体力", "差し入れ", "商店", "课程", "外出",
+                     "购卡折扣", "强化选牌", "高稀有度选牌", "全牌组换牌", "换牌", "强化折扣", "强化")
+        else:
+            reason = f"围绕{LABELS[target]}补充饮料或优化现有牌组"
+            order = ("饮料", "P 点", "回复体力", "课程", "商店", "外出", "差し入れ",
+                     "自选饮料", "饮料折扣", "复制", "删牌", "删牌折扣", "强化选牌", "高稀有度选牌")
+        benefit = next((item for item in order if item in choices), next(iter(choices)))
+        return choices[benefit], f"{self.effect} · {reason}，优先{benefit}"
 
     def observe(self, ids):
         for key in set(ids).intersection(self.rows) - self.owned:
@@ -314,6 +415,33 @@ class SelectionPolicy:
             return True
         return bool(threshold and reachable(RESOURCES.get(threshold[1])) >= int(threshold[2]))
 
+    def hif_exchange_score(self, key):
+        """换牌必须选出一张时，优先舍弃障碍、基础牌及偏离流派的低收益牌。"""
+        row = self.rows[key]
+        name = row["name"].rstrip("+")
+        roles = self.roles[key]
+        if (key in self.conversion_generators or name in self.build.get("cards", {})
+                or row.get("sourceType") in {"pIdol", "support"} or row.get("rarity") == "SSR"
+                or roles.keys() & {"guard_score", "impression_score"}
+                or roles.keys() & {"extra", "extend", "draw", "full_score", "charge_score", "focus_score", "switch_score"}):
+            return NO_MATCH
+        grade, reason = self.removal_score(key)
+        if grade:
+            return grade, reason
+        if row.get("sourceType") == "default":
+            return (40 if row.get("upgraded") else 45), "优先换出基础牌"
+        if row.get("sourceType") != "produce" or row.get("rarity") not in {"R", "SR"}:
+            return NO_MATCH
+        goals = {goal["role"] for goal in rules()["profiles"].get(self.effect, ())}
+        if not goals:
+            return NO_MATCH
+        value, _ = self.evaluate(key, "receive")
+        if roles and not roles.keys() & goals and not value:
+            return 35, "换出非本流派的牌"
+        if self.deck_families[name] > self.copy_target(name):
+            return 30, "换出多余副本"
+        return max(1, 20 - value // 5 - (5 if row.get("upgraded") else 0)), "保留核心牌，换出较低收益牌"
+
     def removal_score(self, key):
         row = self.rows[key]
         if row.get("type") == "trouble" and not row.get("actions") and not row.get("effects"):
@@ -346,6 +474,8 @@ class SelectionPolicy:
         if key not in self.rows:
             return NO_MATCH
         row = self.rows[key]
+        if operation == "exchange" and self.scenario == "HIF":
+            return self.hif_exchange_score(key)
         if operation in {"delete", "exchange"}:
             return self.removal_score(key)
         if operation == "copy" and row.get("unique"):
@@ -370,6 +500,15 @@ class SelectionPolicy:
             hp = re.search(r"fixedStamina-=(\d+)", row["actions"])
             if hp and self.health and self.health["current"] <= int(hp[1]):
                 return NO_MATCH
+            if self.scenario == "HIF":
+                # 云端更新后库 ID 可能改变，只按当前库实际效果匹配。付费购买与免费领取分开判断。
+                grades = rules().get("hif_drinks", {})
+                for scope in (self.effect, self.effect.partition("·")[0], "common"):
+                    match = grades.get(scope, {}).get(row["actions"])
+                    if match:
+                        return tuple(match)
+                if operation == "buy":
+                    return NO_MATCH
             case = rules()["drink_cases"].get(key, {}) if self.snapshot_matches else {}
             effect_grades = self.build.get("drink_grades", {})
             for role in case.get("roles", ()):
@@ -442,6 +581,12 @@ class SelectionPolicy:
                 ranked.append((89, "补固有卡的" + LABELS[role] + "费用"))
         if self.snapshot_matches and self.idol_id:
             ranked.extend(self.song_matches(key, offers, operation))
+        if operation in {"buy", "receive"} and (key in self.conversion_cards or key in self.conversion_generators):
+            held = self.conversion_count()
+            generated = key in self.conversion_generators
+            if (held < 2 or generated) and not self.at_copy_target(key):
+                grade = 89 if generated else (88 if not held else 79)
+                ranked.append((grade, f"补{LABELS[self.conversion_role]}{'生成牌' if generated else '牌'}（已有 {held} 种）"))
         grade, reason = max(ranked, key=lambda match: match[0])
         if kind == "skill_card" and self.build and grade and operation == "receive" and self.at_copy_target(key):
             return min(grade, 25), "同名牌已够，优先补其他缺口"

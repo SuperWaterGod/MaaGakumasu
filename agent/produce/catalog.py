@@ -51,6 +51,7 @@ class SkillCardCatalog:
         self.sha256 = hashlib.sha256(raw).hexdigest() if raw is not None else None
         self.source = database["source"]
         self.cards = database["cards"]
+        self.by_id = {card["id"]: card for card in self.cards}
         self.localized_names = localized_names
         self.entries = []
         self.exact_names = set()
@@ -107,11 +108,14 @@ class SkillCardCatalog:
             "ambiguous": len(ranked) > 1,
         }
 
-    def match(self, text, ocr_confidence=1.0, *, allow_overlap=False):
+    def match(self, text, ocr_confidence=1.0, *, allow_overlap=False, hand_title=False):
         normalized = normalize_name(text)
         recognized = normalized
         prefix = None
-        if allow_overlap and normalized not in self.exact_names:
+        # 额外强化仍是完整牌名，不能将母牌的双加号识别成同前缀衍生卡。
+        base, markers = split_variant(normalized)
+        complete_upgrade = markers > 1 and base + "+" in self.exact_names
+        if allow_overlap and normalized not in self.exact_names and not complete_upgrade:
             corrected = self._overlap_name(normalized)
             if corrected:
                 recognized = corrected
@@ -173,9 +177,19 @@ class SkillCardCatalog:
         if prefix and prefix["ambiguous"]:
             result.update(match_method="prefix_candidates", unknown_reason="shared_visible_prefix")
             return result
-        if not name_match_allowed(recognized, matched_name, ocr_confidence, best, margin):
-            result["unknown_reason"] = "low_confidence_or_ambiguous_name"
-            return result
+        # 手牌末尾可能被遮挡或与强化符号粘连。只确认明显领先的牌名，不推断强化层数。
+        name_only = not name_match_allowed(recognized, matched_name, ocr_confidence, best, margin)
+        if name_only:
+            target, _ = split_variant(matched_name)
+            shared = len(base) - 1 if allow_overlap else 3
+            if not (
+                hand_title and not plus and not prefix and ocr_confidence >= .85 and margin >= .20
+                and len(base) >= (4 if allow_overlap else 6) and best >= (.70 if allow_overlap else .80)
+                and base[:shared] == target[:shared]
+            ):
+                result["unknown_reason"] = "low_confidence_or_ambiguous_name"
+                return result
+            result.update(recognized_name=card["name"], match_method="hand_title_only")
         if prefix:
             result.update(
                 recognized_name=card["name"],
@@ -201,7 +215,17 @@ class SkillCardCatalog:
         result["base_name"] = card["name"].rstrip("+")
         if self.localized_names and (name := translated_name(card)):
             result["display_name"] = name
-        if plus > 1 or prefix or (allow_overlap and plus == 0):
+        # 额外强化与本条卡牌一同安装。裁切补全、模糊命中或加号不明时不能推断具体强化层数。
+        extra = card.get("extra_upgrades", {}).get(str(plus)) if plus > 1 and card.get("upgraded") else None
+        if extra and result["match_method"] == "exact" and margin > 0 and not prefix and "overlap_correction" not in result:
+            result.update(
+                status="matched", card_id=result["database_card_id"], upgrade_status="visible_catalog_variant",
+                effect_resolution="catalog_extra_upgrade",
+                effective_effect_dsl={**result["reference_effect_dsl"], "cost": extra["cost"], "actions": extra["actions"]},
+            )
+        elif name_only:
+            result.update(status="base_match_variant_unresolved", unknown_reason="uncertain_title_variant", upgrade_status="unresolved", upgraded=None)
+        elif plus > 1 or prefix or (allow_overlap and plus == 0):
             reason = "extra_upgrade_markers" if plus > 1 else "upgrade_not_visible_in_overlap"
             result.update(status="base_match_variant_unresolved", unknown_reason=reason, upgrade_status="unresolved", upgraded=None)
         else:
@@ -209,6 +233,11 @@ class SkillCardCatalog:
             result.update(
                 status="matched", card_id=result["database_card_id"], upgrade_status="visible_catalog_variant", effect_resolution="catalog_reference_only"
             )
+        # 额外强化可能只能查到强化版。按游戏主表关联普通版，不能把强化版的费用当成普通费用。
+        if result["upgraded"] is None and card.get("upgraded"):
+            ordinary = self.by_id.get(result["base_source_id"])
+            if ordinary and not ordinary.get("upgraded") and ordinary["name"] == result["base_name"]:
+                result["base_effect_dsl"] = {key: ordinary.get(key, "") for key in result["reference_effect_dsl"]}
         return result
 
 

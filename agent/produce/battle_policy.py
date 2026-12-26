@@ -55,10 +55,10 @@ def load_battle_rules(path):
 
 def choose_profile(config, song_id, effect, scenario, difficulty):
     """流派决定规则，已核实的歌曲身份只用于检索初始道具。"""
-    levels = {"初": ("REGULAR", "PRO", "MASTER"), "NIA": ("PRO", "MASTER")}
+    levels = {"初": ("REGULAR", "PRO", "MASTER"), "NIA": ("PRO", "MASTER"), "HIF": ("预选拔", "本战")}
     if difficulty not in levels.get(scenario, ()):
         return None
-    return next(({**p, "idol_id": song_id, "verified_upgrades": config.get("verified_upgrades", {})}
+    return next(({**p, "idol_id": song_id, "scenario": scenario}
                  for p in config["profiles"] if p["effect"] == effect), None)
 
 
@@ -76,6 +76,8 @@ def _card_roles(identity, state_values, profile, item_thresholds, item_triggers=
         for key in ("concentrationMultiplier", "goodConditionTurnsMultiplier", "motivationMultiplier", "enthusiasmMultiplier"):
             values.pop(key, None)
     cost = face.get("cost", "")
+    # HIF 体力为零仍能出免费牌，或用元气全额抵消普通费用。不能透支体力。
+    stamina_floor = 0 if profile.get("scenario") == "HIF" and values.get("stamina") == 0 else 1
     actions = direct_actions(face.get("actions", ""))
     base_id = identity.get("base_source_id")
     if base_id is None and identity.get("upgraded", face.get("upgraded")) is False:
@@ -107,6 +109,8 @@ def _card_roles(identity, state_values, profile, item_thresholds, item_triggers=
         elif name in ("concentration", "goodConditionTurns", "motivation", "fullPowerCharge", "goodImpressionTurns"):
             amount *= 2 if values.get("doubleBuffCostTurns") else 1
             buff_costs[name] += amount
+        if name == "cost" and amount and stamina_floor == 0 and values.get("genki") is None:
+            return {}
         if name == "cost" and values.get("genki") is not None:
             absorbed = min(values["genki"], amount)
             values["genki"] -= absorbed
@@ -114,7 +118,7 @@ def _card_roles(identity, state_values, profile, item_thresholds, item_triggers=
             name = "stamina"
         if values.get(name) is not None:
             values[name] -= amount
-            if values[name] < 0 or name == "stamina" and values[name] == 0:
+            if values[name] < (stamina_floor if name == "stamina" else 0):
                 return {}
     condition = face.get("conditions", "").removeprefix("if:")
     if values.get("style") and state_values.get("stance") is not None and condition in ("isFullPower", "isStrength", "isPreservation", "stance!=none"):
@@ -170,7 +174,7 @@ def _card_roles(identity, state_values, profile, item_thresholds, item_triggers=
     projected = any(v > 0 for v in item_bonus.values())
     if profile.get("style") and values.get("stance") == "strength2" and values.get("stamina") is not None:
         values["stamina"] -= 1
-    if (spent or profile.get("style")) and values.get("stamina") is not None and values["stamina"] <= 0:
+    if (spent or profile.get("style")) and values.get("stamina") is not None and values["stamina"] < stamina_floor:
         return {}
     growth = facts["goodImpressionTurns"] - growth_cost
     has_extra = facts["cardUsesRemaining"] > 0
@@ -200,6 +204,9 @@ def _card_roles(identity, state_values, profile, item_thresholds, item_triggers=
         roles["uses_guard"] = facts["uses_guard"]
         roles["adds_guard"] = facts["genki"] > 0
         roles["style_play"] = growth_value(profile["style"], state_values, values, facts, roles)
+        if state_values.get("hif_final_drive") and state_values["turnsRemaining"] == 1:
+            # 末回合好印象仍会结算。没有元气转分牌时也可利用返还行动的叠层牌。
+            roles["style_play"] += growth * state_values.get("relativeMultiplier", 1)
         if roles["style_play"] > 0 and identity.get("upgraded", face.get("upgraded")) is False:
             roles["upgradable"] = 1
     if impression is not None and any(impression < threshold <= impression + growth for threshold in item_thresholds):
@@ -337,20 +344,20 @@ def _battle_values(observation):
     return values
 
 
-def _policy_identity(profile, observation, card):
-    """只在相同库指纹、精确名称和核验过的强化层数下还原费用，原始识别仍保留。"""
+def _policy_identity(card):
+    """牌名已确认但强化不明时，只在出牌估值中使用普通版，保留原始观测。"""
     identity = (card or {}).get("identity") or {}
-    table = profile.get("verified_upgrades", {})
-    if (identity.get("unknown_reason") != "extra_upgrade_markers" or identity.get("match_method") != "exact"
-            or identity.get("similarity_margin", 0) <= 0 or identity.get("prefix_evidence") or identity.get("overlap_correction")
-            or not observation.get("catalog_sha256") or table.get("catalog_sha256") != observation["catalog_sha256"]):
+    if identity.get("status") != "base_match_variant_unresolved":
         return identity
-    cost = table.get("costs", {}).get(f"{identity.get('source_id')}:{identity.get('observed_plus_count')}")
-    face = identity.get("reference_effect_dsl")
-    if type(cost) is not int or cost < 0 or not face:
+    source = identity.get("base_source_id")
+    face = identity.get("base_effect_dsl")
+    if identity.get("database_name") == identity.get("base_name") and identity.get("database_name"):
+        source = identity.get("source_id")
+        face = identity.get("reference_effect_dsl")
+    if source is None or not face:
         return identity
-    return {**identity, "status": "matched", "card_id": identity["database_card_id"],
-            "effective_effect_dsl": {**face, "cost": f"cost-={cost}"}, "verified_upgrade_cost": cost}
+    return {**identity, "status": "matched", "card_id": f"skill_card_{source:04d}", "source_id": source,
+            "effective_effect_dsl": face, "estimated_base": True}
 
 
 def choose_retrieved_card(candidates, selection, profile, observation):
@@ -385,7 +392,7 @@ def possible_item_uses(profile, observation, card):
     """推荐或兜底出牌同样记账。无法识别时，所有可能触发的限次道具均保留一次不确定性。"""
     items = available_battle_items(observation)
     values = _battle_values(observation)
-    roles = _card_roles(_policy_identity(profile, observation, card), values, profile, (), items=items) if values["turnsRemaining"] else None
+    roles = _card_roles(_policy_identity(card), values, profile, (), items=items) if values["turnsRemaining"] else None
     return roles["item_uses"] if roles else None
 
 
@@ -395,9 +402,16 @@ def choose_battle_action(profile, observation):
     values = _battle_values(observation)
     turns = values["turnsRemaining"]
     layout = state.get("layout")
-    if not profile or not state.get("hud_present") or layout not in profile["layouts"] or type(turns) is not int or turns < 1:
-        return {"action": "fallback", "reason": "配置范围或战斗回合未确认"}
+    if not profile or layout not in profile["layouts"] or not state.get("hud_present"):
+        return {"action": "fallback", "reason": "战斗界面未确认"}
+    if type(turns) is not int or turns < 1:
+        return {"action": "fallback", "reason": "剩余回合未读清"}
 
+    final_drive = layout == "exam" and (observation.get("hif_last_round") or observation.get("hif_exam_round") == 3) and profile.get("style") == "drive"
+    if final_drive:
+        values["hif_final_drive"] = True
+    relative = values.get("relativeMultiplier")
+    peak_window = final_drive and relative is not None and relative >= .85
     hand = []
     identities = {}
     items = available_battle_items(observation)
@@ -405,7 +419,7 @@ def choose_battle_action(profile, observation):
     drive_requirements = []
     visible = [c for c in observation.get("cards") or () if c.get("in_hand_region")]
     for card in visible:
-        identity = _policy_identity(profile, observation, card)
+        identity = _policy_identity(card)
         roles = _card_roles(identity, values, profile, observation.get("item_impression_thresholds", []),
                             observation.get("item_card_triggers", []), items)
         face = identity.get("effective_effect_dsl") or identity.get("reference_effect_dsl") or {}
@@ -426,6 +440,11 @@ def choose_battle_action(profile, observation):
     if profile.get("style"):
         # 尚可行动时只比较本手另一张已识别牌；新抽到的牌在执行后重新识别。
         for key, roles, _ in hand:
+            if (peak_window and 2 <= turns <= 3 and roles.get("uses_guard") and not roles.get("returns_use")
+                    and values["genki"] is not None and roles["after"].get("genki") is not None):
+                # 临近结束时按剩余回合减半预留元气，避免假定此后每回合都能再抽到转分牌。
+                loss = max(0, values["genki"] - roles["after"]["genki"])
+                roles["style_play"] += loss * (turns - 1) / 2
             if not roles or roles["changes_hand"]:
                 continue
             if not roles["returns_use"] and (state.get("card_uses_remaining") or 0) < 2:
@@ -489,11 +508,19 @@ def choose_battle_action(profile, observation):
     next_card = None
     next_candidate = None
     for rule in profile["rules"]:
+        if peak_window and rule["role"] == "double_active" and rule.get("next_card") == "repeatable_score" and 2 <= turns <= 3:
+            rule = {**rule, "max_turns": 3, "reason": "末段高倍率，重复发动不消耗元气的转分牌"}
         if rule.get("once_per_battle") and rule["id"] in observation.get("used_drink_rules", ()):
             continue
         if any(limits[k[4:]] is None or (limits[k[4:]] < n if k.startswith("min_") else limits[k[4:]] > n)
                for k, n in rule.items() if k.startswith(("min_", "max_"))):
             continue
+        if rule["role"] == "random_draw" and profile.get("scenario") == "HIF":
+            # 末回合还有手牌空间时，先生成再比较。满手或牌名未读清时不消耗青汁。
+            if not visible or unknown or len(visible) >= 5:
+                continue
+            if turns == 1:
+                rule = {**rule, "hand": None, "reason": "末回合有空位，先用青汁生成强化 SSR 再比较得分"}
         if rule.get("hand") and not hand_tests[rule["hand"]]:
             continue
         if "remaining_card_uses" in rule and state.get("card_uses_remaining") != rule["remaining_card_uses"]:
@@ -537,6 +564,14 @@ def choose_battle_action(profile, observation):
                 continue
         if rule.get("next_card") and (next_card or {}).get(rule["next_card"], 0) <= 0:
             continue
+        if final_drive and next_card and rule["action"] == "use_drink":
+            if rule["role"] == "double_active" and turns > 1:
+                if (not next_card.get("uses_guard") or not values["genki"]
+                        or (next_card["after"].get("genki") or 0) < values["genki"]):
+                    continue
+            if (rule["role"] == "shield_drink" and rule.get("next_card") == "uses_guard"
+                    and turns > 2 and relative is not None and not peak_window and (values["stamina"] or 0) > 10):
+                continue
         if next_card and rule["action"] == "use_drink" and rule["role"] in {"boost", "double_active"}:
             # 两种饮料都固定扣二体力；按用瓶后的费用复算，避免把计划中的得分牌卡成不可用。
             if values["stamina"] is None:
@@ -552,12 +587,18 @@ def choose_battle_action(profile, observation):
         reason = rule["reason"]
         if rule["role"] == "style_play":
             reason = f"{profile['effect']}，剩余 {turns} 回合，{reason}"
-        if rule["action"] == "play_card" and "verified_upgrade_cost" in identities[target]:
-            face = identities[target]
-            reason += f"（{face['observed_name']}，已核对普通费用 {face['verified_upgrade_cost']}）"
+        if rule["action"] == "play_card" and identities[target].get("estimated_base"):
+            reason += f"（{identities[target]['base_name']}，强化未知，按普通版估算）"
+        elif rule["action"] == "play_card" and identities[target].get("effect_resolution") == "catalog_extra_upgrade":
+            reason += f"（{identities[target]['observed_name']}，按卡库强化牌面估算）"
         return {**tracking, "action": rule["action"], "candidate_id" if rule["action"] == "play_card" else "slot": target,
                 "rule_id": rule["id"], "reason": reason}
-    reason = "本帧无匹配规则"
     if unknown:
-        reason += "，以下可用牌的身份或效果未核实：" + "、".join(unknown)
-    return {"action": "fallback", "reason": reason, "retry_hand_read": bool(unknown)}
+        reason = "可用牌的身份或效果未核实：" + "、".join(unknown)
+    elif not hand:
+        reason = "未检测到可用手牌"
+    elif not any(roles for _, roles, _ in hand):
+        reason = "可用牌的费用、条件或二次选牌不满足策略要求"
+    else:
+        reason = "已识别手牌，当前没有命中出牌规则"
+    return {"action": "fallback", "reason": reason}

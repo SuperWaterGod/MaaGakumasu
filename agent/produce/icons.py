@@ -29,7 +29,7 @@ def icon_operation_available(status, operation):
         return True
     if operation in {"shop", "shop_confirm", "shop_unavailable", "shop_exit"}:
         return all(status.get(kind, {}).get("complete", False) for kind in ICON_FOLDERS)
-    if operation in {"strengthen", "strengthen_confirm", "delete_copy_exchange", "delete_copy_exchange_confirm", "move_cards"}:
+    if operation in {"strengthen", "strengthen_confirm", "delete_copy_exchange", "delete_copy_exchange_confirm", "move_cards", "hif_exchange"}:
         return status.get("skill_card", {}).get("complete", False)
     return True
 
@@ -321,7 +321,7 @@ class UpstreamIcons:
 
     def scan(self, image, operation, *, allow_unverified_variant=False):
         """仅观察已显示的完整图标，不增加输入，也不用 OCR 补牌名。"""
-        regions = {"strengthen": (65, 690, 600, 420), "delete_copy_exchange": (65, 390, 600, 720),
+        regions = {"strengthen": (65, 690, 600, 420), "delete_copy_exchange": (65, 390, 600, 720), "hif_exchange": (65, 625, 600, 480),
                    "move_cards": (65, 390, 600, 720), "shop": (50, 465, 620, 345)}
         if operation not in regions or not icon_operation_available(self.icon_resources, operation):
             return []
@@ -342,8 +342,9 @@ class UpstreamIcons:
 class BattleDrinkReader:
     """定位战斗圆形瓶位，用圆框内的彩色瓶身与本次会话的饮料图库核对。"""
 
-    def __init__(self, recognize, directory, catalog, icon_resources):
+    def __init__(self, recognize, directory, catalog, icon_resources, *, read_text=None):
         self.recognize = recognize
+        self.read_text = read_text
         self.directory = directory
         self.catalog = catalog
         self.ids = []
@@ -351,6 +352,20 @@ class BattleDrinkReader:
         self.gallery_pending = icon_resources is None or icon_resources.get("drink", {}).get("complete", False)
         y, x = np.ogrid[:32, :32]
         self.mask = (x - 15.5) ** 2 + (y - 15.5) ** 2 < 14 ** 2
+
+    def read_juice_label(self, crop):
+        """深色罐身与图库不同，限定在已定位的饮料格内核对罐身文字和库效果。"""
+        if not self.read_text:
+            return None
+        tokens = self.read_text(resize_image(crop, 126, 126), [38, 43, 49, 47])
+        if not any(t["text"].strip() == "青汁" and t["confidence"] >= .9 for t in tokens):
+            return None
+        matches = [(key, row) for key, (kind, row) in self.catalog.ids.items() if kind == "drink" and "青汁" in row["name"]]
+        if len(matches) != 1 or matches[0][1]["actions"] != "addRandomUpgradedSSRCardToHand":
+            return None
+        key, row = matches[0]
+        return {"catalog_id": key, "database_name": row["name"], "display_name": self.catalog.display_name(key),
+                "item_kind": "drink", "reference_effect_dsl": self.catalog.dsl("drink", row), "method": "drink_label_ocr"}
 
     def _feature(self, image):
         return normalized(resize_image(image, 32, 32)[self.mask].ravel())
@@ -382,7 +397,7 @@ class BattleDrinkReader:
         order = np.argsort(scores)
         best = order[-1]
         if scores[best] < .80 or len(order) > 1 and scores[best] - scores[order[-2]] < MATCH_MARGIN:
-            return None
+            return self.read_juice_label(crop)
         catalog_id = self.ids[best]
         kind, row = self.catalog.ids[catalog_id]
         return {"catalog_id": catalog_id, "database_name": row["name"], "display_name": self.catalog.display_name(catalog_id),
@@ -517,11 +532,11 @@ def locate_icons(image, region, sizes, operation=None):
                           area(9, 0, size-18, 1), area(9, size-1, size-18, 1)))
         quality = sides.mean(axis=0)
         valid = (sides.min(axis=0) >= .25) & (quality >= .65)
-        if operation in {"strengthen", "delete_copy_exchange"}:
+        if operation in {"strengthen", "delete_copy_exchange", "hif_exchange"}:
             # 已核验的四列列表只在格子附近找边框，避免把卡面纹理当成整张图标。
-            first_y = 697 if operation == "strengthen" else 398
+            first_y = {"strengthen": 697, "delete_copy_exchange": 398, "hif_exchange": 638}[operation]
             grid = np.zeros(valid.shape, dtype=bool)
-            for row in range(3 if operation == "strengthen" else 4):
+            for row in range(4 if operation == "delete_copy_exchange" else 3):
                 for col in range(4):
                     grid |= (np.abs(xx + x - (80 + 147 * col)) <= 4) & (np.abs(yy + y - (first_y + 147 * row)) <= 4)
             valid &= grid

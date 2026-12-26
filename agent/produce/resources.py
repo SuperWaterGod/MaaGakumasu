@@ -164,6 +164,16 @@ def validate_catalogs(directory):
                     or any(not isinstance(row.get(field, ""), str) for field in fields)):
                 raise ValueError("数据库条目格式错误或 ID 重复")
             ids.add(row["id"])
+    for card in skills["cards"]:
+        if "extra_upgrades" not in card:
+            continue
+        upgrades = card["extra_upgrades"]
+        if not isinstance(upgrades, dict) or not card.get("upgraded"):
+            raise ValueError("技能卡额外强化表无效")
+        for level, face in upgrades.items():
+            if (not re.fullmatch(r"[2-9]|[1-9][0-9]+", level) or not isinstance(face, dict)
+                    or not isinstance(face.get("cost"), str) or not isinstance(face.get("actions"), str)):
+                raise ValueError(f"技能卡额外强化牌面无效: {card['id']} / {level}")
 
 
 class ResourceUpdater:

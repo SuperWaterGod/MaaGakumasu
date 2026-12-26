@@ -1,8 +1,6 @@
 """从固定上游检出生成培育资源，并发布到 R2；客户端不依赖此维护工具。"""
 
-import io
 import os
-import csv
 import sys
 import json
 import shutil
@@ -19,6 +17,7 @@ from PIL import Image
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "agent"))
 
+from sync_skill_cards import read_table, add_upgrades
 from sync_skill_cards import build_database as build_skills
 from produce.resources import PNG_PATH, PROTOCOL, STATE_NAME, file_hash, atomic_json, validate_catalogs, validate_manifest
 from sync_reward_items import build_database as build_items
@@ -27,20 +26,6 @@ from produce_translations import selected_sources as translation_sources
 
 REPOSITORY = "https://github.com/gakumas-tools/gakumas-tools"
 TABLES = {"cards": "skill_cards.csv", "drinks": "p_drinks.csv", "p_items": "p_items.csv"}
-
-
-def read_table(raw):
-    """按上游 utils/csv.js 的规则转换布尔值和纯数字，其余字段保留字符串。"""
-    reader = csv.DictReader(io.StringIO(raw.decode("utf-8"), newline=""), strict=True)
-    if not reader.fieldnames or len(set(reader.fieldnames)) != len(reader.fieldnames):
-        raise ValueError("CSV 表头缺失或重复")
-    rows = []
-    for record in reader:
-        if None in record or any(value is None for value in record.values()):
-            raise ValueError("CSV 行的字段数与表头不一致")
-        rows.append({key: True if value == "TRUE" else False if value == "FALSE"
-                     else int(value) if value.isascii() and value.isdecimal() else value for key, value in record.items()})
-    return rows
 
 
 def selected_sources(source, *, include_images=True):
@@ -96,6 +81,7 @@ def build(source, output, previous=None, *, game_source=None, translation_source
     translations = None
     if game_source:
         translations = enrich(skills, items, game_source, translation_source)
+        add_upgrades(skills, game_source)
         timestamp = max((timestamp, translations["game"]["timestamp"], translations["translation"]["timestamp"]),
                         key=datetime.fromisoformat)
     # 固定为提交时间，使同一来源可以重复生成相同内容。

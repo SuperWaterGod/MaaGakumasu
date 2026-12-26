@@ -27,7 +27,7 @@ def observation(entry):
 def card_adjustment(event, obs):
     """按页面标题和按钮细分共用节点；预览名称不视为操作成功证据。"""
     node = event.get("node", "")
-    if node not in {"ProduceChooseDeleteFlag", "ProduceChooseDeleteClick", "ProduceChooseStrengthenFlag",
+    if node not in {"ProduceHIFChangeSource", "ProduceChooseDeleteFlag", "ProduceChooseDeleteClick", "ProduceChooseStrengthenFlag",
                     "ProduceChooseStrengthenClick", "ProduceChooseStrengthen"}:
         return None
     strengthen = "Strengthen" in node
@@ -49,13 +49,19 @@ def card_adjustment(event, obs):
     operation = "strengthen" if strengthen else next(iter(kinds)) if len(kinds) == 1 and "strengthen" not in kinds else None
     previews = {}
     if confirm:
+        rows = []
+        for candidate in obs.get("candidates", []):
+            x, y = candidate.get("name_box", [0, 0])[:2]
+            identity = candidate.get("identity") or {}
+            name = identity.get("display_name") or identity.get("database_name")
+            if name and 170 <= x < 500:
+                rows.append((y, name))
         for key, top, bottom in (("target", 90, 200), ("upgraded_preview", 390, 500)):
             if key == "upgraded_preview" and not strengthen:
                 continue
-            names = {identity.get("display_name") or identity.get("database_name") for c in obs.get("candidates", [])
-                     for identity in [c.get("identity", {})]
-                     if 170 <= c.get("name_box", [0, 0])[0] < 500 and top <= c.get("name_box", [0, 0])[1] < bottom}
-            names.discard(None)
+            names = {name for y, name in rows if top <= y < bottom}
+            if not names and operation == "exchange":
+                names = {name for y, name in rows if 245 <= y < 305}
             previews[key] = next(iter(names)) if len(names) == 1 else None
     return {"operation": operation, "stage": "confirm" if confirm else "select", "evidence": evidence, **previews}
 
@@ -309,9 +315,9 @@ def enrich_report(report, records, directory, capture_root):
                                     "inventory_change_confirmed": None}
 
     terminal_events = [e["event"] for e in valid if e["event"]["kind"] == "produce_session_end"]
-    normal = bool(session.get("status") == "ended" and session.get("stop_reason") == "returned_home"
+    normal = bool(session.get("status") == "ended" and session.get("stop_reason") in {"returned_home", "hif_selection_complete"}
                   and not session.get("failure_stop_observed") and terminal_events
-                  and terminal_events[-1].get("terminal") and terminal_events[-1].get("reason") == "returned_home")
+                  and terminal_events[-1].get("terminal") and terminal_events[-1].get("reason") == session["stop_reason"])
     gameplay_observed = bool(any(e["event"]["kind"] in ("produce_gameplay_entry", "produce_event_choice", "battle_entry") for e in valid))
     eligible = gameplay_observed
     entry_modes = [b["entry"] for b in boundaries]

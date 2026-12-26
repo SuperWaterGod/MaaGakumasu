@@ -5,19 +5,15 @@
       "entry": "Produce",
       "option": [
         "培育难度",
-        "培育偶像",
         "培育次数",
         "快速模式",
-        "跳过准备阶段",
-        "跳过选择偶像",
         "使用体力药",
         "使用道具",
-        "启用自动支援卡",
-        "启用自动回忆",
         "启用关注租借",
         "跟随老师的建议",
         "卡片选择优先级",
-        "启用培育失败重试"
+        "启用培育失败重试",
+        "培育失败后继续"
       ],
       "resource": [
         "官服",
@@ -215,16 +211,81 @@
         {
           "name": "初",
           "option": [
-            "「初」难度"
+            "「初」难度",
+            "培育偶像",
+            "跳过准备阶段",
+            "跳过选择偶像",
+            "启用自动支援卡",
+            "启用自动回忆"
           ]
         },
         {
           "name": "NIA",
           "option": [
             "「NIA」难度",
+            "培育偶像",
             "启用试镜难度降低",
-            "试镜手动接管"
+            "试镜手动接管",
+            "跳过准备阶段",
+            "跳过选择偶像",
+            "启用自动支援卡",
+            "启用自动回忆"
           ]
+        },
+        {
+          "name": "HIF",
+          "label": "$HIF",
+          "option": [
+            "HIF阶段"
+          ],
+          "pipeline_override": {
+            "ProduceLoop": {
+              "next": [
+                "ProduceSkipPreparation",
+                "ProduceMainPage",
+                "ProduceHomeFlag",
+                "[JumpBack]ProduceStartPopUpButtons"
+              ]
+            },
+            "ProduceLastPage": {
+              "enabled": false
+            },
+            "ProduceChooseScenario": {
+              "recognition": {
+                "param": {
+                  "template": [
+                    "produce/produce_mainpage_hif.png"
+                  ],
+                  "threshold": 0.84
+                }
+              }
+            },
+            "ProduceRecognitionWorkOptions": {
+              "recognition": {
+                "param": {
+                  "threshold": 0.78
+                }
+              }
+            },
+            "ProduceFailedRetryConfirm": {
+              "recognition": {
+                "param": {
+                  "threshold": 0.8
+                }
+              },
+              "action": {
+                "param": {
+                  "target_offset": [
+                    10,
+                    -10,
+                    -20,
+                    -20
+                  ]
+                }
+              },
+              "next": []
+            }
+          }
         }
       ],
       "label": "$培育难度"
@@ -343,6 +404,181 @@
       ],
       "label": "$「NIA」难度"
     },
+    "HIF阶段": {
+      "type": "select",
+      "default_case": "预选拔",
+      "cases": [
+        {
+          "name": "预选拔",
+          "label": "$预选拔",
+          "pipeline_override": {
+            "ProduceSkipPreparation": {
+              "next": [
+                "ProduceHIFResume"
+              ]
+            },
+            "ProduceChooseScenario": {
+              "attach": {
+                "hif_stage": "预选拔"
+              }
+            },
+            "ProduceChooseDifficulty": {
+              "recognition": {
+                "param": {
+                  "roi": [
+                    138,
+                    865,
+                    142,
+                    53
+                  ],
+                  "expected": [
+                    "選抜試験",
+                    "选拔考试"
+                  ]
+                }
+              },
+              "post_wait_freezes": 500
+            },
+            "ProduceChooseIdolNext": {
+              "recognition": {
+                "param": {
+                  "method": 10001,
+                  "threshold": 0.97
+                }
+              },
+              "post_wait_freezes": 500
+            },
+            "ProduceChooseMemory": {
+              "pre_wait_freezes": 500,
+              "next": [
+                "ProduceHIFMemoryDecide"
+              ]
+            },
+            "ProduceChooseMemoryNext": {
+              "next": [
+                "ProduceUseItem",
+                "ProduceHIFRentalPrompt",
+                "ProduceHIFIncomplete"
+              ]
+            },
+            "ProduceEntryFlag": {
+              "next": [
+                "ProduceEntryHIF"
+              ]
+            }
+          },
+          "option": [
+            "培育偶像",
+            "跳过准备阶段",
+            "跳过选择偶像",
+            "启用自动支援卡",
+            "启用自动回忆"
+          ]
+        },
+        {
+          "name": "本战",
+          "label": "$本战",
+          "option": [
+            "HIF本战跳过准备阶段"
+          ],
+          "pipeline_override": {
+            "ProduceChooseScenario": {
+              "attach": {
+                "hif_stage": "本战"
+              },
+              "next": [
+                "ProduceHIFFinal"
+              ]
+            },
+            "ProduceSkipPreparation": {
+              "next": [
+                "ProduceHIFFinalResume"
+              ]
+            },
+            "ProduceEntryFlag": {
+              "next": [
+                "[JumpBack]ProduceHIFNormalStartPrompt",
+                "ProduceEntryHIF"
+              ]
+            },
+            "ProduceLackAPDecide": {
+              "next": [
+                "ProduceHIFFinal"
+              ]
+            },
+            "ProduceLauncher": {
+              "post_delay": 1000
+            },
+            "ProduceEntryHIF": {
+              "anchor": {
+                "ProduceHIFExamResult": "ProduceHIFFinalResult"
+              }
+            },
+            "ProduceHIFStop": {
+              "next": [
+                "ProduceHIFFinalEnd"
+              ]
+            }
+          }
+        }
+      ],
+      "label": "$HIF阶段",
+      "description": "$HIF说明"
+    },
+    "HIF本战跳过准备阶段": {
+      "type": "switch",
+      "default_case": "No",
+      "description": "$本战跳过准备说明",
+      "cases": [
+        {
+          "name": "Yes",
+          "option": [
+            "培育偶像"
+          ],
+          "pipeline_override": {
+            "ProduceSkipPreparation": {
+              "enabled": true
+            }
+          }
+        },
+        {
+          "name": "No",
+          "option": [
+            "HIF选拔回忆"
+          ]
+        }
+      ],
+      "label": "$跳过准备阶段"
+    },
+    "HIF选拔回忆": {
+      "type": "select",
+      "default_case": "沿用当前回忆",
+      "cases": [
+        {
+          "name": "沿用当前回忆",
+          "label": "$沿用当前回忆",
+          "pipeline_override": {
+            "ProduceHIFFinalPage": {
+              "next": [
+                "ProduceHIFFinalIdol"
+              ]
+            }
+          }
+        },
+        {
+          "name": "手动更换回忆",
+          "label": "$手动更换回忆",
+          "pipeline_override": {
+            "ProduceHIFFinalPage": {
+              "next": [
+                "ProduceHIFChangeMemory"
+              ]
+            }
+          }
+        }
+      ],
+      "label": "$HIF选拔回忆"
+    },
     "使用体力药": {
       "type": "switch",
       "default_case": "Yes",
@@ -375,7 +611,7 @@
           "name": "支援强化Pt提升",
           "description": "![](resource/base/image/items/support_point_increased.png)",
           "pipeline_override": {
-            "ProduceUseNote": {
+            "ProduceUsePt": {
               "enabled": true
             }
           },
@@ -385,7 +621,7 @@
           "name": "笔记数量提升",
           "description": "![](resource/base/image/items/note_increased.png)",
           "pipeline_override": {
-            "ProduceUsePt": {
+            "ProduceUseNote": {
               "enabled": true
             }
           },
@@ -700,25 +936,25 @@
       "default_case": "Yes",
       "cases": [
         {
-          "name": "Yes",
-          "pipeline_override": {
-            "ProduceFailedFlag": {
-              "next": [
-                "ProduceFailedRetry"
-              ]
-            },
-            "ProduceNIAFailedFlag": {
-              "next": [
-                "ProduceNIAFailedRetry",
-                "ProduceNIAFailedRetryLastChallenge",
-                "ProduceNIAFailedRetryConfirm"
-              ]
-            }
-          }
+          "name": "Yes"
         },
         {
           "name": "No",
           "pipeline_override": {
+            "ProduceFailedStop": {
+              "enabled": true
+            },
+            "ProduceHIFRetryConfirmResume": {
+              "next": [],
+              "focus": {
+                "Node.Action.Succeeded": "已关闭「考试失败时自动再挑战」，请手动处理当前再挑战确认。"
+              }
+            },
+            "ProduceHIFRetryPrompt": {
+              "next": [
+                "ProduceHIFStop"
+              ]
+            },
             "ProduceFailedFlag": {
               "next": [
                 "ProduceFailedStop"
@@ -734,6 +970,31 @@
         }
       ],
       "label": "$启用培育失败重试"
+    },
+    "培育失败后继续": {
+      "type": "switch",
+      "default_case": "No",
+      "label": "$培育失败后继续",
+      "description": "$培育失败后继续说明",
+      "cases": [
+        {
+          "name": "Yes",
+          "pipeline_override": {
+            "ProduceFailedStop": {
+              "enabled": true
+            },
+            "ProduceHIFFailedHome": {
+              "next": [
+                "ProduceLoop",
+                "ProduceComplete"
+              ]
+            }
+          }
+        },
+        {
+          "name": "No"
+        }
+      ]
     },
     "启用试镜难度降低": {
       "type": "select",
@@ -929,8 +1190,26 @@
     },
     "雨夜燕卡片": {
       "type": "select",
-      "default_case": "雨夜燕(ガラクタロード)",
+      "default_case": "雨夜燕(アンバランス)",
       "cases": [
+        {
+          "name": "雨夜燕(アンバランス)",
+          "pipeline_override": {
+            "ProduceChooseIdol": {
+              "custom_recognition_param": {
+                "idol_name": "雨夜燕",
+                "song_name": "アンバランス"
+              }
+            },
+            "ProduceChooseNIAEventFlag": {
+              "custom_action_param": {
+                "effect": "感性·集中",
+                "first": "Da",
+                "second": "Vo"
+              }
+            }
+          }
+        },
         {
           "name": "雨夜燕(ガラクタロード)",
           "pipeline_override": {
@@ -1052,8 +1331,26 @@
     },
     "藤田ことね卡片": {
       "type": "select",
-      "default_case": "藤田ことね(GO MY WAY!!)",
+      "default_case": "藤田ことね(ガラクタロード)",
       "cases": [
+        {
+          "name": "藤田ことね(ガラクタロード)",
+          "pipeline_override": {
+            "ProduceChooseIdol": {
+              "custom_recognition_param": {
+                "idol_name": "藤田ことね",
+                "song_name": "ガラクタロード"
+              }
+            },
+            "ProduceChooseNIAEventFlag": {
+              "custom_action_param": {
+                "effect": "理性·干劲",
+                "first": "Da",
+                "second": "Vi"
+              }
+            }
+          }
+        },
         {
           "name": "藤田ことね(GO MY WAY!!)",
           "pipeline_override": {
@@ -1835,8 +2132,26 @@
     },
     "花海佑芽卡片": {
       "type": "select",
-      "default_case": "花海佑芽(Agitato)",
+      "default_case": "花海佑芽(ガラクタロード)",
       "cases": [
+        {
+          "name": "花海佑芽(ガラクタロード)",
+          "pipeline_override": {
+            "ProduceChooseIdol": {
+              "custom_recognition_param": {
+                "idol_name": "花海佑芽",
+                "song_name": "ガラクタロード"
+              }
+            },
+            "ProduceChooseNIAEventFlag": {
+              "custom_action_param": {
+                "effect": "感性·好调",
+                "first": "Da",
+                "second": "Vo"
+              }
+            }
+          }
+        },
         {
           "name": "花海佑芽(Agitato)",
           "pipeline_override": {
@@ -2546,8 +2861,26 @@
     },
     "秦谷美鈴卡片": {
       "type": "select",
-      "default_case": "秦谷美鈴(ガラクタロード)",
+      "default_case": "秦谷美鈴(海奏ララバイ)",
       "cases": [
+        {
+          "name": "秦谷美鈴(海奏ララバイ)",
+          "pipeline_override": {
+            "ProduceChooseIdol": {
+              "custom_recognition_param": {
+                "idol_name": "秦谷美鈴",
+                "song_name": "海奏ララバイ"
+              }
+            },
+            "ProduceChooseNIAEventFlag": {
+              "custom_action_param": {
+                "effect": "理性·干劲",
+                "first": "Vo",
+                "second": "Vi"
+              }
+            }
+          }
+        },
         {
           "name": "秦谷美鈴(ガラクタロード)",
           "pipeline_override": {
@@ -2828,8 +3161,26 @@
     },
     "有村麻央卡片": {
       "type": "select",
-      "default_case": "有村麻央(標)",
+      "default_case": "有村麻央(アンバランス)",
       "cases": [
+        {
+          "name": "有村麻央(アンバランス)",
+          "pipeline_override": {
+            "ProduceChooseIdol": {
+              "custom_recognition_param": {
+                "idol_name": "有村麻央",
+                "song_name": "アンバランス"
+              }
+            },
+            "ProduceChooseNIAEventFlag": {
+              "custom_action_param": {
+                "effect": "非凡·强气",
+                "first": "Vo",
+                "second": "Vi"
+              }
+            }
+          }
+        },
         {
           "name": "有村麻央(標)",
           "pipeline_override": {
@@ -3059,8 +3410,26 @@
     },
     "月村手毬卡片": {
       "type": "select",
-      "default_case": "月村手毬(「ねえ、言っちゃうよ。」)",
+      "default_case": "月村手毬(標)",
       "cases": [
+        {
+          "name": "月村手毬(標)",
+          "pipeline_override": {
+            "ProduceChooseIdol": {
+              "custom_recognition_param": {
+                "idol_name": "月村手毬",
+                "song_name": "標"
+              }
+            },
+            "ProduceChooseNIAEventFlag": {
+              "custom_action_param": {
+                "effect": "感性·集中",
+                "first": "Vo",
+                "second": "Da"
+              }
+            }
+          }
+        },
         {
           "name": "月村手毬(「ねえ、言っちゃうよ。」)",
           "pipeline_override": {
@@ -3308,8 +3677,26 @@
     },
     "姫崎莉波卡片": {
       "type": "select",
-      "default_case": "姫崎莉波(SUGAR FLAVOR)",
+      "default_case": "姫崎莉波(標)",
       "cases": [
+        {
+          "name": "姫崎莉波(標)",
+          "pipeline_override": {
+            "ProduceChooseIdol": {
+              "custom_recognition_param": {
+                "idol_name": "姫崎莉波",
+                "song_name": "標"
+              }
+            },
+            "ProduceChooseNIAEventFlag": {
+              "custom_action_param": {
+                "effect": "感性·集中",
+                "first": "Vi",
+                "second": "Da"
+              }
+            }
+          }
+        },
         {
           "name": "姫崎莉波(SUGAR FLAVOR)",
           "pipeline_override": {

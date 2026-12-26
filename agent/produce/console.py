@@ -3,7 +3,7 @@
 import re
 
 from .state import STANCE_NAMES, selected_card, state_changes
-from .settlement import FIELDS, evaluation_check
+from .settlement import SettlementReadings
 
 POLICY_NAMES = {
     "ProduceChooseFirst": "第一项",
@@ -68,46 +68,37 @@ def final_exam_summary(result):
     return title
 
 
-class SettlementConsole:
-    """每个采集分段在结束画面处理完成后输出一条折叠结算摘要。"""
+def hif_exam_summary(exam):
+    number = f"第 {exam['round']} 轮" if exam["round"] else "轮次未知"
+    final = exam.get("stage") == "本战"
+    outcome = {"intermediate": "进入中场", "passed": "优胜" if final else "突破", "failed": "失败"}[exam["outcome"]]
+    score = f"{exam['score']:,} Pt" if exam["score"] is not None else "得分未读到"
+    if final:
+        return f"本战 {number}｜第 {exam['place']} 名｜{score}｜合计 {exam['total']:,} Pt｜{outcome}"
+    return f"选拔考试 {number}｜{outcome}｜{score}"
+
+
+class SettlementConsole(SettlementReadings):
+    """当前分段沿用整局的读数汇总规则，只在结束时输出一次。"""
 
     def __init__(self, bindings):
+        super().__init__()
         self.bindings = bindings
-        self.readings = {key: [] for key in (*FIELDS, "fan_votes", "exam_score", "place")}
-        self.frames = 0
-        self.sent = False
-        self.ending_observed = False
-        self.final_audition = None
+        self.hif_exam = self.final_audition = None
+        self.ending = False
 
     def observe(self, event, observation):
-        self.frames += 1
-        if observation.get("final_audition"):
-            self.final_audition = observation["final_audition"]
-            self.ending_observed = True
-        self.ending_observed |= (event.get("kind") == "settlement_observation" or
-                                 any(reading.get("value") is not None for reading in (observation.get("final_exam") or {}).values()))
-        fields = {**(observation.get("settlement") or {}), "fan_votes": observation.get("fan_votes") or {},
-                  "exam_score": (observation.get("final_exam") or {}).get("score") or {},
-                  "place": (observation.get("final_exam") or {}).get("place") or {}}
-        for key, reading in fields.items():
-            # 试镜途中也有同布局属性面板；其读数保留在事件内，不参与最终三维汇总。
-            if key in ("Vo", "Da", "Vi") and event.get("kind") == "exam_result_observation":
-                continue
-            if key in self.readings and reading.get("value") is not None:
-                self.readings[key].append({**reading, "event_id": event.get("event_id")})
+        super().observe(event, observation)
+        self.hif_exam = observation.get("hif_exam") or self.hif_exam
+        self.final_audition = observation.get("final_audition") or self.final_audition
+        self.ending |= event["kind"] == "settlement_observation"
 
     def finish(self, event_id=None):
-        if self.sent or not self.frames or not self.ending_observed:
+        values = self.observations
+        if not (self.ending or self.final_audition or values["exam_score"] or values["place"]
+                or (self.bindings.get("scenario") == "HIF" and values["score"])):
             return None
-        self.sent = True
-        fields = {}
-        for key, readings in self.readings.items():
-            values = {reading["value"] for reading in readings}
-            fields[key] = {"value": next(iter(values)) if len(values) == 1 else None,
-                           "conflict": len(values) > 1, "observations": readings}
-        final_exam = {"score": fields["exam_score"], "place": fields["place"]}
-        check = evaluation_check(self.bindings.get("scenario"), fields, fields["fan_votes"], final_exam,
-                                 self.bindings.get("difficulty"))
+        fields, votes, final_exam, check = self.summarize(self.bindings)
         scenario = self.bindings.get("scenario")
         difficulty = self.bindings.get("difficulty")
         if isinstance(difficulty, list):
@@ -124,6 +115,8 @@ class SettlementConsole:
         if len(headline) == 1:
             headline.append("评价未读到")
         lines = ["｜".join(headline)]
+        if self.hif_exam:
+            lines.append(hif_exam_summary(self.hif_exam))
         attributes = [f"{label} {fields[key]['value']:,}" for key, label in (("Vo", "声乐"), ("Da", "舞蹈"), ("Vi", "形象"))
                       if fields[key]["value"] is not None]
         if attributes:
@@ -132,11 +125,11 @@ class SettlementConsole:
         if result:
             if exam := final_exam_summary(result):
                 lines.append(exam)
-        if scenario == "NIA" and (votes := fields["fan_votes"]["value"]) is not None:
-            lines.append(f"粉丝投票 {votes:,}")
+        if scenario == "NIA" and votes["value"] is not None:
+            lines.append(f"粉丝投票 {votes['value']:,}")
         if check["status"] == "mismatch":
             lines.append("公式校验不一致")
-        if any(reading["conflict"] for reading in fields.values()):
+        if any(reading["conflict"] for reading in (*fields.values(), votes, *final_exam.values())):
             lines.append("部分画面读数冲突")
         return {"message": "\n".join(lines), "scope": "settlement", "event_id": event_id, "evaluation_check": check}
 

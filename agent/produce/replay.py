@@ -2,6 +2,7 @@
 
 import os
 import math
+import base64
 from html import escape
 from string import Template
 from pathlib import Path
@@ -11,7 +12,11 @@ from dataclasses import field, dataclass
 from urllib.parse import quote
 
 from .state import selected_card
-from .console import drink_names, reward_reason, final_exam_summary
+from .console import drink_names, reward_reason, hif_exam_summary, final_exam_summary
+from .settlement import rank_icon
+
+# 与渲染代码一起加载，避免长时间运行时读到更新后的模板。
+REPLAY_TEMPLATE = Path(__file__).with_name("replay.html").read_text(encoding="utf-8")
 
 LABELS = {"score": "分数", "rank": "评级", "stamina": "体力", "genki": "元气", "turns_remaining": "剩余回合",
           "attribute": "属性", "attribute_multiplier_percent": "属性倍率", "health": "体力", "points": "P 点",
@@ -25,10 +30,11 @@ SHOP_STEPS = {"ProduceShoppingBuySale": "选择折扣商品", "ProduceShoppingBu
               "ProduceShoppingDecide": "确认购物", "ProduceShoppingDrinkFull": "饮料已满", "ProduceShoppingExit": "离开商店",
               "ProduceChooseStrengthenFlag": "打开强化选牌", "ProduceChooseStrengthenClick": "选择强化对象",
               "ProduceChooseStrengthen": "点击强化", "ProduceChooseStrengthenConfirm": "确认付费强化",
+              "ProduceHIFChangeSource": "选择变换对象",
               "ProduceChooseDeleteFlag": "选择删除对象",
               "ProduceChooseDeleteClick": "点击删除", "ProduceShoppingDeleteConfirm": "确认付费删除"}
 EXAM_FAILURES = {"ProduceFailedFlag": "考试未通过", "ProduceNIAFailedFlag": "试镜未通过"}
-EXAM_RETRIES = {"ProduceFailedRetryConfirm": "重试考试", "ProduceNIAFailedRetryConfirm": "重试试镜"}
+EXAM_RETRIES = {"ProduceHIFRetry": "重试考试", "ProduceFailedRetryConfirm": "重试考试", "ProduceNIAFailedRetryConfirm": "重试试镜"}
 LIFECYCLE = {"produce_session_start": ("开始", "开始记录"), "produce_session_resume": ("继续", "继续培育")}
 FLOW_ICONS = {
     "开始": '<path d="M5 21V4m0 1c5-4 9 4 15 0v10c-6 4-10-4-15 0"/>',
@@ -258,6 +264,7 @@ def project_events(report):
     settlement_rows = []
     final = report["final_settlement"]
     audition = report.get("final_audition") or {}
+    hif_exams = {exam["event_id"]: exam for exam in report.get("hif_exams", [])}
     ranking_id = (audition.get("score") or {}).get("source_event_id")
     final_sources = {item["event_id"] for field in final.values() for item in field.get("observations", []) if item.get("event_id")}
     battle = battle_key = None
@@ -350,6 +357,11 @@ def project_events(report):
         in_shop = False
         if kind in LIFECYCLE:
             category, title = LIFECYCLE[kind]
+        elif exam := hif_exams.get(evidence["event_id"]):
+            category, title = "考试", hif_exam_summary(exam)
+            if (exam.get("attempt") or 0) > 1:
+                facts.append(("本轮重试", f"第 {exam['attempt'] - 1} 次"))
+            pictures = [("本战结果" if exam.get("stage") == "本战" else "选拔考试结果", evidence)]
         elif kind == "exam_result_observation" and evidence["event_id"] == ranking_id:
             category, title = "考试", "最终试镜成绩"
             facts.extend([("本人得分", display(audition["score"]["value"]) + " Pt"), ("名次", display(audition["place"]["value"]))])
@@ -360,12 +372,20 @@ def project_events(report):
             title = "选择" if option else "选项未识别"
             if option:
                 subjects = (route_name(option),)
+            selected = detail.get("selected") or {}
+            if selected.get("reason"):
+                facts.append(("选择理由", selected["reason"]))
         elif kind == "option_choice":
             category = {"属性选择": "属性", "工作选择": "工作"}.get(detail.get("title"), "事件")
             title = detail.get("action") or "发送选择输入"
             if category == "属性" and title.startswith("点击 "):
                 subjects = (route_name(title.removeprefix("点击 "), course=False),)
                 title = "选择"
+            elif detail.get("title") == "HIF 道具":
+                subjects = (title.removeprefix("选择 "),)
+                title = "选择 P 道具"
+                if detail.get("reason"):
+                    facts.append(("选择理由", detail["reason"]))
             elif detail.get("title") == "试镜选择" and title.startswith("点击门槛 "):
                 subjects = (title.removeprefix("点击门槛 "),)
                 title = "选择门槛"
@@ -399,7 +419,7 @@ def project_events(report):
                 finish_shop()
             if adjustment.get("stage") != "confirm":
                 last_adjustment = None
-                if node in {"ProduceChooseStrengthenFlag", "ProduceChooseDeleteFlag"} or detail.get("icon_matches"):
+                if node in {"ProduceChooseStrengthenFlag", "ProduceChooseDeleteFlag", "ProduceHIFChangeSource"} or detail.get("icon_matches"):
                     adjustment_source = row
                 continue
             category = ADJUSTMENTS.get(adjustment.get("operation"), "卡牌调整")
@@ -448,7 +468,15 @@ def project_events(report):
             route = kind == "produce_event_choice"
             candidates = []
             options = detail.get("candidates") or []
-            neutral_rows = sorted((c["null"] for c in options if isinstance(c, dict) and "null" in c), key=lambda box: box[1])
+            if category == "属性":
+                # 旧记录可能将同一行同时记成有属性和无属性。只保留有图标的命中。
+                icons = [box for c in options if isinstance(c, dict) for name, box in c.items() if name in ("Vo", "Da", "Vi")]
+                options = [c for c in options if not (isinstance(c, dict) and "null" in c
+                           and any(abs(box[1] - c["null"][1]) < box[3] // 2 for box in icons))]
+                if len(options) == 1 and icons and len(options) != len(detail["candidates"]):
+                    subjects = (route_name(next(iter(options[0])), course=False),)
+            rows = sorted((box for c in options if isinstance(c, dict) for name, box in c.items()
+                           if category == "属性" and name in ("Vo", "Da", "Vi", "null")), key=lambda box: box[1])
             for candidate in options:
                 if not isinstance(candidate, dict):
                     continue
@@ -457,11 +485,16 @@ def project_events(report):
                         continue
                     label = route_name(str(name), bool(candidate.get("SP")), course=route)
                     chosen = (selected_box is not None and box == selected_box) if route else label in subjects
-                    if name == "null" and len(neutral_rows) > 1:
-                        label = f"第{neutral_rows.index(box) + 1}项（无属性）"
+                    if len(rows) > 1 and box in rows:
+                        label = f"第{rows.index(box) + 1}项（{'无属性' if name == 'null' else label}）"
+                        if box in (detail.get("policy_inputs_with_fallbacks") or {}).get("trouble_boxes", []):
+                            label += " · 追加障碍牌"
                         point = detail.get("actual_point")
                         x, y, w, h = box
-                        chosen = bool(point and x <= point[0] < x + w and y <= point[1] < y + h)
+                        if point:
+                            chosen = x <= point[0] < x + w and y <= point[1] < y + h
+                            if chosen:
+                                subjects = (label,)
                     candidates.append(ReplayChoice(label, chosen))
             label = "可选项（截图复核）" if detail.get("candidate_source") == "saved_frame_reanalysis" else "可选项"
             facts.append((label, candidates or "未记录"))
@@ -598,26 +631,48 @@ def render_replay(report):
     difficulty = bindings.get("difficulty") or "未知"
     if isinstance(difficulty, list):
         difficulty = "/".join(difficulty)
-    status = "失败终止" if session.get("failure_stop_observed") else "已结束" if session["status"] == "ended" else "未完成"
     context = " · ".join(str(value) for value in (configured.get("idol_name"), configured.get("song_name")) if value)
     scenario = bindings.get("scenario") or "未知"
     final = report["final_settlement"]
+    status = {"ended": "自动化已结束", "recording": "自动化记录中"}.get(session.get("status"), "自动化中断")
+    outcome = (report.get("outcome") or {}).get("success")
+    failed = outcome is False or session.get("failure_stop_observed", False)
+    if failed:
+        status = "培育失败"
+    elif session.get("status") == "interrupted" and final["score"]["value"] is not None:
+        status = "自动化中断（已结算）"
 
     def metric(key):
         value = (final.get(key) or {}).get("value")
+        if failed and value is None:
+            return "—"
         return escape(f"{value:,}" if isinstance(value, int) else display(value))
 
     exam = report.get("final_audition") or (report.get("final_exam") if scenario == "初" else None)
     exam_summary = final_exam_summary(exam) if exam else ""
+    if report.get("hif_exams"):
+        exam_summary = hif_exam_summary(report["hif_exams"][-1])
+        if outcome is True and report["hif_exams"][-1].get("stage") != "本战":
+            exam_summary = "预选通过 · " + exam_summary
     audition_summary = f'<p class="audition">{escape(exam_summary)}</p>' if exam_summary else ""
     notes = ""
     issues = (report.get("integrity") or {}).get("issues") or []
     if report.get("gaps") or any(issue.get("severity") == "error" and issue.get("code") not in {"frame_integrity", "missing_frame"} for issue in issues):
         notes = "<p>部分过程记录缺失。</p>"
-    template = Template(Path(__file__).with_name("replay.html").read_text(encoding="utf-8"))
     inferred_rank = (report.get("evaluation_check") or {}).get("rank_from_observed_score")
-    html = template.substitute(context=escape(context), session=escape(f"{scenario} / {difficulty} · {status}"),
-                               rank=escape(inferred_rank) if inferred_rank else metric("rank"),
+    hide_attributes = failed and all((final.get(key) or {}).get("value") is None for key in ("Vo", "Da", "Vi"))
+    template = REPLAY_TEMPLATE
+    if hide_attributes:
+        before, _, rest = template.partition("<!-- attributes:start -->")
+        template = before + rest.partition("<!-- attributes:end -->")[2]
+    rank = inferred_rank or final["rank"]["value"]
+    badge = escape(inferred_rank) if inferred_rank else metric("rank")
+    if data := rank_icon(rank):
+        encoded = base64.b64encode(data).decode("ascii")
+        badge = f'<img src="data:image/png;base64,{encoded}" alt="{escape(rank)}">'
+    renderer = Template(template)
+    html = renderer.substitute(context=escape(context), session=escape(f"{scenario} / {difficulty} · {status}"),
+                               rank=escape(rank) if rank else metric("rank"), rank_badge=badge,
                                rank_note="按评分推算" if inferred_rank else "", score=metric("score"),
                                vo=metric("Vo"), da=metric("Da"), vi=metric("Vi"),
                                audition=audition_summary, overview=overview,

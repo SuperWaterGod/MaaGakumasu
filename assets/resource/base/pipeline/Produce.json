@@ -999,6 +999,7 @@
     },
     "next": [
       "ProduceChooseFullDrink",
+      "[JumpBack]ProduceGuideHide",
       "ProduceChooseConfirm"
     ]
   },
@@ -1037,6 +1038,7 @@
       }
     },
     "next": [
+      "[JumpBack]ProduceGuideHide",
       "ProduceChooseConfirm"
     ]
   },
@@ -1068,6 +1070,7 @@
       }
     },
     "next": [
+      "[JumpBack]ProduceGuideHide",
       "ProduceChooseConfirm"
     ]
   },
@@ -1098,6 +1101,7 @@
       }
     },
     "next": [
+      "[JumpBack]ProduceGuideHide",
       "ProduceChooseConfirm"
     ]
   },
@@ -1121,8 +1125,94 @@
       "param": {}
     },
     "next": [
+      "[JumpBack]ProduceGuideHide",
       "ProduceChooseConfirm"
     ]
+  },
+  "ProduceGuideHide": {
+    "recognition": {
+      "type": "And",
+      "param": {
+        "all_of": [
+          {
+            "recognition": "OCR",
+            "roi": [
+              30,
+              650,
+              520,
+              120
+            ],
+            "expected": [
+              "獲得ガイド表示設定",
+              "获取指南显示设置"
+            ]
+          },
+          {
+            "recognition": "OCR",
+            "roi": [
+              50,
+              916,
+              525,
+              94
+            ],
+            "expected": [
+              "獲得ガイドを表示しない",
+              "不显示获取指南"
+            ]
+          }
+        ],
+        "box_index": 1
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {}
+    },
+    "post_delay": 350,
+    "next": [
+      "ProduceGuideHideDecide"
+    ]
+  },
+  "ProduceGuideHideDecide": {
+    "recognition": {
+      "type": "And",
+      "param": {
+        "all_of": [
+          {
+            "recognition": "OCR",
+            "roi": [
+              30,
+              650,
+              520,
+              120
+            ],
+            "expected": [
+              "獲得ガイド表示設定",
+              "获取指南显示设置"
+            ]
+          },
+          {
+            "recognition": "OCR",
+            "roi": [
+              250,
+              1100,
+              230,
+              110
+            ],
+            "expected": [
+              "^決定$",
+              "^确定$"
+            ]
+          }
+        ],
+        "box_index": 1
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {}
+    },
+    "post_delay": 500
   },
   "ProduceChooseConfirm": {
     "recognition": {
@@ -1362,7 +1452,7 @@
     },
     "next": [
       "ProduceChooseDeleteClick",
-      "ProduceRuleShopAgain"
+      "ProduceRuleShopEditCancelled"
     ]
   },
   "ProduceChooseDeleteClick": {
@@ -1384,7 +1474,105 @@
     "focus": {
       "Node.Action.Succeeded": "卡牌调整 - 已点击删除／复制／变换按钮"
     },
-    "post_wait_freezes": 500
+    "post_wait_freezes": 500,
+    "next": [
+      "ProduceChangeDialog",
+      "ProduceEditDone"
+    ]
+  },
+  "ProduceChangeDialog": {
+    "recognition": {
+      "type": "And",
+      "param": {
+        "all_of": [
+          {
+            "recognition": "TemplateMatch",
+            "template": "produce/exchange_icon.png",
+            "roi": [
+              0,
+              28,
+              182,
+              58
+            ]
+          },
+          "ProduceChangeDecide"
+        ],
+        "box_index": 1
+      }
+    },
+    "next": [
+      "ProduceChangeDecide"
+    ]
+  },
+  "ProduceHideNotice": {
+    "recognition": {
+      "type": "And",
+      "param": {
+        "all_of": [
+          "ProduceRecognitionUncheckedMark",
+          {
+            "recognition": "Custom",
+            "custom_recognition": "ProduceHideNotice"
+          }
+        ],
+        "box_index": 1
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {}
+    },
+    "post_delay": 500,
+    "focus": {
+      "Node.Action.Succeeded": "培育弹窗－已勾选下次不再显示"
+    }
+  },
+  "ProduceChangeDecide": {
+    "recognition": {
+      "type": "And",
+      "param": {
+        "all_of": [
+          {
+            "recognition": "OCR",
+            "roi": [
+              35,
+              198,
+              540,
+              242
+            ],
+            "expected": [
+              "スキルカードチェンジ確認",
+              "技能卡变换确认"
+            ]
+          },
+          {
+            "recognition": "OCR",
+            "roi": [
+              430,
+              1100,
+              180,
+              100
+            ],
+            "expected": [
+              "^決定$",
+              "^确定$"
+            ]
+          }
+        ],
+        "box_index": 1
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {}
+    },
+    "post_delay": 700
+  },
+  "ProduceEditDone": {
+    "recognition": {
+      "type": "DirectHit",
+      "param": {}
+    }
   },
   "ProduceShoppingDeleteConfirm": {
     "recognition": {
@@ -1445,16 +1633,101 @@
     "next": [
       "ProduceGeneration",
       "ProduceFinished",
+      "ProduceContinue",
       "ProduceBackHome",
       "[JumpBack]ProduceSkipShowConfirm",
       "[JumpBack]ProduceSkipED",
       "[JumpBack]ProduceEndNext",
       "[JumpBack]ProduceSkip",
       "[JumpBack]ProduceDecide",
+      "[JumpBack]ProduceSettlementNetworkError",
       "[JumpBack]CloseRoundButton",
       "[JumpBack]ProduceError",
       "[JumpBack]Click_1"
     ]
+  },
+  "ProduceSettlementNetworkError": {
+    "recognition": {
+      "type": "And",
+      "param": {
+        "all_of": [
+          "CloseRoundButton",
+          {
+            "recognition": "Or",
+            "any_of": [
+              {
+                "recognition": "OCR",
+                "roi": [
+                  30,
+                  932,
+                  320,
+                  80
+                ],
+                "expected": [
+                  "通信エラー",
+                  "通信错误",
+                  "通信錯誤",
+                  "网络错误",
+                  "網路錯誤"
+                ]
+              },
+              {
+                "recognition": "OCR",
+                "roi": [
+                  421,
+                  1110,
+                  213,
+                  95
+                ],
+                "expected": [
+                  "リトライ",
+                  "重试",
+                  "重試",
+                  "重新尝试",
+                  "重新嘗試"
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "next": [
+      "ProduceSettlementRetry"
+    ],
+    "timeout": 3000,
+    "focus": {
+      "Node.PipelineNode.Failed": "结算通信异常，无法继续重试，请手动检查。"
+    }
+  },
+  "ProduceSettlementRetry": {
+    "recognition": {
+      "type": "OCR",
+      "param": {
+        "roi": [
+          421,
+          1110,
+          213,
+          95
+        ],
+        "expected": [
+          "リトライ",
+          "重试",
+          "重試",
+          "重新尝试",
+          "重新嘗試"
+        ]
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {}
+    },
+    "max_hit": 3,
+    "post_delay": 1200,
+    "focus": {
+      "Node.Action.Succeeded": "结算通信异常，已点击重试。"
+    }
   },
   "ProduceEndNext": {
     "recognition": {
@@ -1525,12 +1798,14 @@
     "post_delay": 0,
     "next": [
       "ProduceFinished",
+      "ProduceContinue",
       "ProduceBackHome",
       "ProduceGeneration",
       "[JumpBack]ProduceSkipShowConfirm",
       "[JumpBack]ProduceSkipED",
       "[JumpBack]ProduceSkipChatFlag",
       "[JumpBack]ProduceEndNext",
+      "[JumpBack]ProduceSettlementNetworkError",
       "[JumpBack]CloseRoundButton",
       "[JumpBack]DecideButton",
       "[JumpBack]ProduceEventResultButton",
@@ -1565,10 +1840,12 @@
     },
     "next": [
       "ProduceFinished",
+      "ProduceContinue",
       "ProduceBackHome",
       "[JumpBack]ProduceFollow",
       "[JumpBack]ProduceSkipChatFlag",
       "[JumpBack]ProduceSkip",
+      "[JumpBack]ProduceSettlementNetworkError",
       "[JumpBack]CloseRoundButton",
       "[JumpBack]ProduceEventResultButton",
       "[JumpBack]Click_1"
@@ -1591,8 +1868,7 @@
       "type": "TemplateMatch",
       "param": {
         "template": [
-          "home.png",
-          "home_1.png"
+          "home.png"
         ]
       }
     },
@@ -1689,6 +1965,7 @@
     },
     "post_wait_freezes": 200,
     "next": [
+      "ProduceRuleShopLeft",
       "ProduceRuleShopBlocked",
       "ProduceShopByRule",
       "ProduceRuleShopDone",
@@ -1846,6 +2123,14 @@
       "ProduceShoppingExit"
     ]
   },
+  "ProduceRuleShopLeft": {
+    "recognition": {
+      "type": "Custom",
+      "param": {
+        "custom_recognition": "ProduceRuleChoice"
+      }
+    }
+  },
   "ProduceRuleShopBlocked": {
     "enabled": false,
     "recognition": {
@@ -1861,6 +2146,16 @@
     "next": [
       "ProduceRuleShopWait"
     ]
+  },
+  "ProduceRuleShopEditCancelled": {
+    "recognition": {
+      "type": "And",
+      "param": {
+        "all_of": [
+          "ProduceRuleShopAgain"
+        ]
+      }
+    }
   },
   "ProduceRuleShopAgain": {
     "recognition": {
@@ -2007,10 +2302,12 @@
       }
     },
     "next": [
-      "ProduceFailedRetry"
+      "ProduceFailedRetry",
+      "ProduceFailedStop"
     ]
   },
   "ProduceFailedStop": {
+    "enabled": false,
     "recognition": {
       "type": "TemplateMatch",
       "param": {

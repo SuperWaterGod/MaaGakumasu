@@ -1,6 +1,7 @@
 """NIA 试镜观测、增量会话与单场执行控制。不注册动作或加载原生库。"""
 
 import time
+import unicodedata
 from collections import Counter
 from dataclasses import dataclass
 
@@ -29,6 +30,17 @@ def _single_key(rows, catalog_id, table):
     return keys[0]
 
 
+def _art_prefix(text, mode):
+    """仅在卡图复核时折叠形近字，保留查库原文。"""
+    if mode == "short":
+        return text[:3]
+    if mode == "glyph":
+        return text[:4].replace("夕", "タ").replace("一", "ー")
+    # 卡牌重叠时，第四字的浊点或半浊点容易被相邻卡片遮挡。
+    last = unicodedata.normalize("NFD", text[3:4]).rstrip("\u3099\u309a")
+    return text[:3] + last
+
+
 def _overlap_key(card, rows, levels=None):
     """优先使用完整名称或唯一前缀，只有文字不足时才核对插画。"""
     identity = card["identity"]
@@ -50,14 +62,27 @@ def _overlap_key(card, rows, levels=None):
         title = normalize_name(token["text"]).rstrip("+")
         if token["confidence"] >= .85 and len(title) >= 4 and any(len(n) >= 4 and title[:4] == n[:4] for n in names):
             return key
-        # 邻牌可能遮住第四字或其浊点。短前缀还须与本场可抽取的唯一身份和插画同时吻合。
-        if levels and token["confidence"] >= .85 and len(title) >= 3 and any(n.startswith(title[:3]) for n in names):
-            matches = {k["id"] for candidate in rows.values() for k in candidate.get("game_keys", ())
-                       if k["table"] == "ProduceCard" and k["id"] in levels
-                       and any(normalize_name(n).startswith(title[:3]) for n in
-                               (candidate.get("name"), candidate.get("name_zh_cn"), *candidate.get("aliases", ())) if n)}
-            if matches == {key["id"]}:
-                return key
+        # 短前缀或形近字还须与本场可抽取的唯一身份和插画同时吻合。
+        if not levels or len(title) < 3:
+            continue
+        exact = any(n.startswith(title[:3]) for n in names)
+        if exact and token["confidence"] >= .85:
+            mode = "short"
+        elif len(title) >= 4 and exact and token["confidence"] >= .80 and art["margin"] >= .15:
+            mode = "kana"
+        elif len(title) >= 4 and token["confidence"] >= .75 and art["similarity"] >= .90 and art["margin"] >= .15:
+            mode = "glyph"
+        else:
+            continue
+        prefix = _art_prefix(title, mode)
+        if not any(_art_prefix(n, mode) == prefix for n in names):
+            continue
+        matches = {k["id"] for candidate in rows.values() for k in candidate.get("game_keys", ())
+                   if k["table"] == "ProduceCard" and k["id"] in levels
+                   and any(_art_prefix(normalize_name(n), mode) == prefix for n in
+                           (candidate.get("name"), candidate.get("name_zh_cn"), *candidate.get("aliases", ())) if n)}
+        if matches == {key["id"]}:
+            return key
     raise BattleConflict("重叠手牌标题未能核对卡图")
 
 
@@ -126,6 +151,8 @@ class BattleFrame:
     visible_levels: tuple = ()
     drink_exchanges: tuple = ()
     confirmed_support: tuple = ()
+    obscured: tuple = ()
+    reliable_score: bool = False
 
     @classmethod
     def read(cls, observed, rows, *, previous=None, levels=None, estimates=None):
@@ -186,7 +213,9 @@ class BattleFrame:
                                         and (not card.get("overlap_pixels") or bool(identity.get("observed_plus_count")))))
         return cls(ring["turn"], tuple(pair for pair, _ in resolved), tuple(n for _, n in resolved), candidates,
                    tuple(c["available"] for c in cards), drinks, slots, gauges, statuses, tuple(ring.get("remaining_types", ())),
-                   tuple(exchanges), tuple(visible), drink_exchanges, tuple(confirmed))
+                   tuple(exchanges), tuple(visible), drink_exchanges, tuple(confirmed),
+                   tuple(bool(c.get("overlap_pixels")) for c in cards),
+                   (state["fields"].get("score", {}).get("confidence") or 0) >= .95 and "score" in gauges)
 
     def drawn_after(self, previous, action):
         """从已确认动作与后图提取普通抽牌。选牌、换牌、保留和额外生成需单独核对。"""
@@ -369,12 +398,18 @@ class BattleSession:
             card = {k: v for k, v in request["hand"][action[1]].items() if k != "p"}
         self._pending = tuple(action), card, frame
 
-    def confirm(self, revision, after, reconcile, *, finished=False, prepare_draws=None):
-        """独立确认后在副本上推进。复核失败保留原会话与待确认动作，禁止重发输入。"""
-        if revision != self.revision or self._pending is None:
-            raise BattleConflict("重复或过期的动作回执")
+    def _advance(self, after, prepare_draws, *, support=False):
         action, card, before = self._pending
         trial = self.session.clone()
+        if support:
+            # 只在独立副本中重演已发出的动作，不能更改原会话或再次发送输入。
+            def upgrade(view):
+                entity = view.deck.hand[action[1]]
+                entity["support_upgrade_ids"].append(None)
+                view.deck.refresh_card(entity)
+
+            trial.edit(upgrade)
+            card = dict(card, u=trial.deck.hand[action[1]]["current_upgrade_count"])
         verify_draws = None
         if prepare_draws is not None and after is not None:
             # 只在收到后图后约束当前副本，推理阶段不能看到未来手牌。
@@ -382,6 +417,51 @@ class BattleSession:
         trial.step(action)
         if verify_draws is not None:
             verify_draws()
+        return trial, card
+
+    def _check_hidden_support(self, trial, after, prepare_draws):
+        """遮挡导致强化号不可见时，用实际动作后的分数及好调变化核对一层支援。"""
+        action, _, before = self._pending
+        if action[0] != "play" or not before.obscured or not before.reliable_score or not after.reliable_score:
+            return None
+        index = action[1]
+        if not before.obscured[index] or before.support[index] or not before.visible_levels or before.visible_levels[index]:
+            return None
+        score = after.gauges.get("score")
+        turns = after.statuses.get("parameter_buff")
+        if score is None or turns is None or "parameter_buff" not in before.statuses or "block" not in after.gauges:
+            return None
+        if (before.gauges.get("score") != self.session.state.score
+                or before.statuses["parameter_buff"] != self.session.state.parameter_buff_remaining
+                or score < trial.state.score or turns < trial.state.parameter_buff_remaining
+                or (score, turns) == (trial.state.score, trial.state.parameter_buff_remaining)):
+            return None
+        deck = self.session.deck
+        entity = deck.hand[index]
+        key = entity["produce_card_id"], entity["current_upgrade_count"]
+        if entity["support_upgrade_ids"] or key != before.hand[index] or (key[0], key[1] + 1) not in (deck.card_master or {}):
+            return None
+        try:
+            candidate, card = self._advance(after, prepare_draws, support=True)
+        except (ValueError, RuntimeError):
+            # 推测的强化可能改变抽牌数或触发未支持的效果，保留已成功推进的原分支。
+            return None
+        state = candidate.state
+        if (state.score != score or state.parameter_buff_remaining != turns or candidate.finished
+                or ("lesson_buff" in after.statuses and state.lesson_buff != after.statuses["lesson_buff"])
+                or candidate.turn != after.turn or tuple(candidate.drinks) != after.drinks
+                or tuple(c["produce_card_id"] for c in candidate.deck.hand) != after.card_ids
+                or any(getattr(state, k) != v for k, v in after.gauges.items())):
+            return None
+        return candidate, card
+
+    def confirm(self, revision, after, reconcile, *, finished=False, prepare_draws=None):
+        """独立确认后在副本上推进。复核失败保留原会话与待确认动作，禁止重发输入。"""
+        if revision != self.revision or self._pending is None:
+            raise BattleConflict("重复或过期的动作回执")
+        trial, card = self._advance(after, prepare_draws)
+        if after is not None and not finished and not trial.finished:
+            trial, card = self._check_hidden_support(trial, after, prepare_draws) or (trial, card)
         if trial.finished != finished or finished != (after is None):
             raise BattleConflict("战斗结束状态不一致")
         played = self.played.copy() if trial.turn == self.session.turn else []

@@ -132,6 +132,26 @@ def reward_layout(image):
     }
 
 
+def wait_hif_shelf(context, image):
+    """进店道具动画会压暗价格条，待遮罩消失、点数停止滚动后再读取货架。"""
+    deadline = time.monotonic() + 4
+    previous = None
+    while image is not None and not context.tasker.stopping:
+        frame = normalized_image(image)
+        prices = frame[610:680, 50:665]
+        balance = frame[92:137, 354:442]
+        if (prices.min(axis=2) > 230).mean() > .12:
+            if previous is not None and (np.abs(balance.astype(int) - previous) > 25).mean() < .015:
+                return image
+            previous = balance.copy()
+        else:
+            previous = None
+        if time.monotonic() >= deadline or not wait_running(context.tasker, .2):
+            break
+        image = context.tasker.controller.post_screencap().wait().get()
+    return None
+
+
 def shop_exit_visible(context, image):
     """核验货架的退出按钮，排除挡住底栏的成交弹层。"""
     node = "ProduceShoppingExit"

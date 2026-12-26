@@ -10,6 +10,7 @@ on:
       - "**"
     paths:
       - ".github/workflows/install.yml"
+      - "tools/ci/setup_embed_python.sh"
       - "requirements.txt"
       - "pyproject.toml"
       - "assets/**"
@@ -21,6 +22,7 @@ on:
       - "**"
     paths:
       - ".github/workflows/install.yml"
+      - "tools/ci/setup_embed_python.sh"
       - "requirements.txt"
       - "pyproject.toml"
       - "assets/**"
@@ -96,6 +98,7 @@ jobs:
           sparse-checkout-cone-mode: false
           sparse-checkout: |
             /ProduceCard.yaml
+            /ProduceExamStatusEnchant.yaml
             /ProduceDrink.yaml
             /ProduceItem.yaml
             /ProduceCustomizeItem.yaml
@@ -327,12 +330,12 @@ jobs:
 
   unix:
     needs: [meta, databases]
-    runs-on: ${{ matrix.os }}
+    runs-on: ubuntu-24.04
     env:
       FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
     strategy:
       matrix:
-        os: [ubuntu-24.04, macos-latest]
+        target: [linux, macos]
         arch: [aarch64, x86_64]
       fail-fast: false
 
@@ -386,7 +389,7 @@ jobs:
         uses: robinraju/release-downloader@v1
         with:
           repository: MaaXYZ/MFAAvalonia
-          fileName: "MFAAvalonia-*-${{ startsWith(matrix.os, 'ubuntu') && 'linux' || 'osx' }}-${{ matrix.arch == 'x86_64' && 'x64' || 'arm64' }}*"
+          fileName: "MFAAvalonia-*-${{ matrix.target == 'linux' && 'linux' || 'osx' }}-${{ matrix.arch == 'x86_64' && 'x64' || 'arm64' }}*"
           latest: true
           out-file-path: "install"
           extract: true
@@ -395,34 +398,22 @@ jobs:
         uses: robinraju/release-downloader@v1
         with:
           repository: MaaXYZ/MaaFramework
-          fileName: "MAA-${{ startsWith(matrix.os, 'ubuntu') && 'linux' || 'macos' }}-${{ matrix.arch }}*"
+          fileName: "MAA-${{ matrix.target }}-${{ matrix.arch }}*"
           tag: ${{ steps.maa_version.outputs.tag }}
           out-file-path: "deps"
           extract: true
 
       - name: Setup Embed Python (macOS)
-        if: startsWith(matrix.os, 'macos')
+        if: matrix.target == 'macos'
         shell: bash
         run: |
-          chmod +x ./tools/ci/setup_embed_python.sh
-          ./tools/ci/setup_embed_python.sh ${{ matrix.arch }}
+          bash ./tools/ci/setup_embed_python.sh ${{ matrix.arch }}
 
       - name: Install
         shell: bash
         run: |
-          # 确定平台标签
-          if [ "$RUNNER_OS" == "Linux" ]; then
-            os_name="linux"
-          else
-            os_name="osx"
-          fi
-          
-          if [ "${{ matrix.arch }}" == "x86_64" ]; then
-            arch_name="x64"
-          else
-            arch_name="arm64"
-          fi
-          
+          os_name="${{ matrix.target == 'macos' && 'osx' || 'linux' }}"
+          arch_name="${{ matrix.arch == 'x86_64' && 'x64' || 'arm64' }}"
           platform_tag="${os_name}-${arch_name}"
           echo "Building for platform: ${platform_tag}"
           
@@ -433,10 +424,25 @@ jobs:
           echo "Cleaning up zip files..."
           find install -name "MFAAvalonia-*.zip" -delete 2>/dev/null || true
 
+      - name: Verify and package macOS
+        if: matrix.target == 'macos'
+        shell: bash
+        working-directory: install
+        run: |
+          arch="${{ matrix.arch == 'aarch64' && 'arm64' || 'x86_64' }}"
+          runtime="${{ matrix.arch == 'aarch64' && 'arm64' || 'x64' }}"
+          chmod +x MFAAvalonia
+          for binary in MFAAvalonia python/bin/python3 "runtimes/osx-$runtime/native/libMaaFramework.dylib"; do
+            file -Lb "$binary" | grep -E "Mach-O.*$arch"
+          done
+          # 在上传前保留执行权限和相对符号链接。
+          zip -qry ../macos.zip .
+          unzip -tq ../macos.zip
+
       - uses: actions/upload-artifact@v7
         with:
-          name: MaaGakumasu-${{ startsWith(matrix.os, 'ubuntu') && 'linux' || 'macos' }}-${{ matrix.arch }}
-          path: "install"
+          name: MaaGakumasu-${{ matrix.target }}-${{ matrix.arch }}
+          path: ${{ matrix.target == 'macos' && 'macos.zip' || 'install' }}
 
   changelog:
     name: Generate changelog
@@ -471,43 +477,26 @@ jobs:
           pattern: MaaGakumasu-*
           path: assets
 
-      - name: Check assets directory
-        run: |
-          ls -la assets
-          if [ -z "$(ls -A assets)" ]; then
-            echo "assets directory is empty"
-            exit 1
-          fi
-
       - name: Compress and generate checksums
+        shell: bash
+        working-directory: assets
         run: |
-          cd assets
-          echo "Generating checksums for all zip files..."
-          checksum_file="checksums.sha256"
-          touch "$checksum_file"
-
-          for f in *; do
-            if [ -d "$f" ]; then
-              echo "Processing directory: $f"
-              zip_file="$f-${{ needs.meta.outputs.tag }}.zip"
-              (cd "$f" && zip -r "../$zip_file" .)
-              if [ $? -eq 0 ]; then
-                echo "ZIP file created: ../$zip_file"
-                echo "Processing directory: $f"
-                sha256sum "$zip_file" >> "$checksum_file"
-                echo "" >> "$checksum_file"
-              else
-                echo "Failed to create ZIP file: ../$zip_file"
-                exit 1
-              fi
+          for f in MaaGakumasu-{win,linux,macos}-{aarch64,x86_64}; do
+            zip_file="$f-${{ needs.meta.outputs.tag }}.zip"
+            if [[ "$f" == MaaGakumasu-macos-* ]]; then
+              mv "$f/macos.zip" "$zip_file"
             else
-              echo "Skipping non-directory: $f"
+              (cd "$f" && zip -qr "../$zip_file" .)
             fi
+            sha256sum "$zip_file" >> checksums.sha256
           done
+          sha256sum -c checksums.sha256
 
       - uses: softprops/action-gh-release@v2
         with:
-          files: assets/*
+          files: |
+            assets/*.zip
+            assets/checksums.sha256
           tag_name: ${{ needs.meta.outputs.tag }}
           body: ${{ needs.changelog.outputs.release_body }}
           draft: false

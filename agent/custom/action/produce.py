@@ -7,10 +7,10 @@ from produce import onnx_runtime
 from maa.context import Context
 from produce.icons import load_gallery, icon_operation_available
 from produce.battle import ProduceCardsAuto
-from produce.events import ProduceChooseEventAuto, ProduceChooseEventBase, ProduceChooseNIAEventAuto
+from produce.events import ProduceChooseEventAuto, ProduceChooseEventBase, ProduceChooseHIFEventAuto, ProduceChooseNIAEventAuto
 from produce.capture import ROOT, produce_fast_mode, produce_onnx_enabled, produce_battle_rules_enabled
 from produce.console import reward_title
-from produce.options import ProduceKeepDrinkAuto, ProduceChooseWorkAuto, ProduceChooseMirrorAuto, ProduceChooseOptionsAuto
+from produce.options import ProduceHIFItemAuto, ProduceKeepDrinkAuto, ProduceChooseWorkAuto, ProduceChooseMirrorAuto, ProduceChooseOptionsAuto
 from produce.rewards import observe_reward_page
 from produce.sessions import SESSIONS
 from maa.custom_action import CustomAction
@@ -34,7 +34,7 @@ __all__ = [
     "ProduceChooseEventBase", "ProduceChooseEventAuto", "ProduceChooseNIAEventAuto", "ProduceCardsAuto",
     "ProduceChooseWorkAuto", "ProduceChooseOptionsAuto", "ProduceChooseMirrorAuto", "ProduceKeepDrinkAuto",
     "ProduceRewardObserve", "ProduceRewardConfirm", "ProduceSkipShowAuto",
-    "ProduceEditChoice", "ProduceSettlementClick",
+    "ProduceEditChoice", "ProduceSettlementClick", "ProduceChooseHIFEventAuto", "ProduceHIFItemAuto",
 ]
 
 
@@ -45,9 +45,10 @@ class ProduceEditChoice(CustomAction):
     def run(self, context, argv):
         if context.tasker.stopping:
             return False
-        operation = json.loads(argv.custom_action_param)["operation"]
+        params = json.loads(argv.custom_action_param)
+        operation = params["operation"]
         session = SESSIONS.get(context)
-        default = [140, 760] if operation.startswith("strengthen") else [140, 450]
+        default = params.get("first", [140, 760] if operation.startswith("strengthen") else [140, 450])
         point = default
         target = None
         if operation == "strengthen_repeat":
@@ -56,13 +57,17 @@ class ProduceEditChoice(CustomAction):
             capture = session["capture"] if session else None
             choice = None
             pending = session.get("shop_pending") if session else None
+            hif_exchange = argv.node_name == "ProduceHIFChangeSource"
             if capture and capture.selection and capture.reward_reader.icons:
                 image = context.tasker.controller.post_screencap().wait().get()
-                candidates = capture.reward_reader.icons.scan(image, operation, allow_unverified_variant=True)
+                layout = "hif_exchange" if hif_exchange else operation
+                candidates = capture.reward_reader.icons.scan(image, layout, allow_unverified_variant=True)
                 policy = capture.selection
                 policy.observe_card_list((c.get("catalog_id") for c in candidates),
                                          (c.get("base_name") for c in candidates if not c.get("catalog_id")))
-                if operation == "delete_copy_exchange":
+                if hif_exchange:
+                    operation = "exchange"
+                elif operation == "delete_copy_exchange":
                     for kind in ("delete", "copy", "exchange"):
                         header = context.run_recognition("ProduceChooseDeleteFlag", image, pipeline_override={
                             "ProduceChooseDeleteFlag": {"recognition": {"param": {"template": [f"produce/{kind}_icon.png"]}}},
@@ -78,6 +83,9 @@ class ProduceEditChoice(CustomAction):
                     point = [x + w // 2, y + h // 2]
                 target = choice or next((c for c in candidates if c["box"][0] <= point[0] < c["box"][0] + c["box"][2]
                                          and c["box"][1] <= point[1] < c["box"][1] + c["box"][3]), {})
+            if hif_exchange and not choice and not produce_fast_mode(context):
+                logger.warning("HIF 换牌未找到可安全换出的卡，请手动选择后继续培育")
+                return False
             if pending and pending["operation"] == "delete" and operation in {"delete", "delete_copy_exchange"} and not choice:
                 image = context.tasker.controller.post_screencap().wait().get()
                 cancel = context.run_recognition("ProduceShoppingCancelEdit", image)
@@ -101,7 +109,9 @@ class ProduceEditChoice(CustomAction):
         if clicked and operation != "strengthen_repeat":
             pending = session.get("shop_pending") if session else None
             shop_operation = "delete" if operation == "delete_copy_exchange" else operation
-            if pending and pending["operation"] == shop_operation:
+            if pending and (pending["operation"] == shop_operation or (
+                hif_exchange and pending["operation"] == "buy" and (capture.shop or {}).get("scope") == "hif_interval"
+            )):
                 # 商店选牌和付费是两步；先保存目标，回到货架核实扣款后再更新持牌。
                 target = target or {}
                 pending["edit_target"] = {key: target.get(key) for key in ("catalog_id", "base_name")}
@@ -129,13 +139,46 @@ class ProduceSettlementClick(CustomAction):
         return clicked
 
 
+def prepare_produce_routes(context):
+    """保留任务选项生效后的后继顺序，只在对应阶段补入弹窗、换牌和结算检查。"""
+    stage = (context.get_node_data("ProduceChooseScenario") or {}).get("attach", {}).get("hif_stage")
+    overrides = {}
+    for name in context.tasker.resource.node_list:
+        # 本战手动选回忆期间只等待玩家操作，不能在列表或筛选页代点。
+        if not name.startswith("Produce") or name in {"Produce", "ProduceHideNotice", "ProduceHIFChangeMemory", "ProduceHIFReturn"}:
+            continue
+        edges = (context.get_node_data(name) or {}).get("next", [])
+        if not edges or any((edge.get("name") if isinstance(edge, dict) else edge) == "ProduceHideNotice" for edge in edges):
+            continue
+        if stage == "预选拔" and name == "ProduceFinished":
+            edges = ["ProduceHIFCompleteSelection", *edges]
+        elif stage == "本战":
+            if name == "ProduceGeneration":
+                edges = ["ProduceHIFFinalHistory", "ProduceHIFFinalHistoryClose", *edges]
+            elif name in {"ProduceShoppingBuy", "ProduceShoppingDecide", "ProduceRuleShopWait", "ProduceShopByRule"}:
+                # 变换商品可能直接打开换出列表，也可能先要求确认，均须先于通用删牌分支。
+                edges = ["[JumpBack]ProduceChangeDialog", "[JumpBack]ProduceHIFChangeSource", *edges]
+                if name == "ProduceShoppingBuy":
+                    edges.extend(["ProduceRuleShopWait", "ProduceShoppingExit"])
+        overrides[name] = {"next": ["[JumpBack]ProduceHideNotice", *edges]}
+    if overrides and not context.override_pipeline(overrides):
+        if stage:
+            logger.error("未能应用 HIF 商店和结算流程，已停止培育")
+            return False
+        logger.warning("未能启用培育弹窗勾选，继续原流程")
+    return True
+
+
 @AgentServer.custom_action("ProduceResourcesReady")
 class ProduceResourcesReady(CustomAction):
     def run(self, context, argv):
+        if not prepare_produce_routes(context):
+            return False
         if produce_fast_mode(context):
             return not context.tasker.stopping
         if produce_onnx_enabled(context):
             return onnx_runtime.report_failure(context, onnx_runtime.LIVE_POLICY_UNAVAILABLE, logger.error, install_hint=False)
+        use_rules = produce_battle_rules_enabled(context)
         produce_resources_status.cache_clear()
         load_gallery.cache_clear()
         status, database_error = produce_resources_status(ROOT)
@@ -171,8 +214,10 @@ class ProduceResourcesReady(CustomAction):
                     fallback += f"{'、'.join(degraded)}按默认方式操作。"
                 warnings.append(fallback + "缺图的奖励会尝试读取详情页的文字。")
         if warnings:
+            if database_error is not None or not icon_operation_available(status, "hif_exchange"):
+                warnings.append("HIF 换牌需要手动接管，无法识别牌组时不会自动换出第一张。")
             warnings.append("下次培育前，在「一键培育」中勾选并运行「培育资源管理」即可补齐。")
-        if produce_battle_rules_enabled(context):
+        if use_rules:
             try:
                 load_battle_rules(data_directory(ROOT) / BATTLE_RULES_NAME)
             except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:

@@ -65,6 +65,7 @@ class ProduceCardsAuto(CustomAction):
         self._frame_observed_at_ns = None
         self._read_ahead_enabled = False
         self._profile = None
+        self._hif_final = False
         self._last_drink_window = None
         self._failed_drink_window = None
         self._extra_drink_turn = None
@@ -72,8 +73,8 @@ class ProduceCardsAuto(CustomAction):
         self._spent_item_uses = Counter()
         self._untracked_card_uses = None
         self._wait_for_recommendation = False
+        self._retried_policy = False
         self._rules_without_profile = False
-        self._retried_hand_read = False
         self._peak_multiplier = 0
         self._policy_notice = None
 
@@ -96,6 +97,8 @@ class ProduceCardsAuto(CustomAction):
                 "coverage": "single_action_invocation", "policy": "existing_auto", "game_action_confirmation": "unknown",
             }, console=logger.info, context=context)
         self._profile = self._capture.battle_profile if session and entry != "IdolRoadAuto" else None
+        final_round = 2 if session and session["state"]["bindings"].get("difficulty") == "本战" else 3
+        self._hif_final = bool(session and session.get("hif_exam_round", session["state"].get("hif_exam_round")) == final_round)
         self._rules_without_profile = bool(not self._profile and session and entry != "IdolRoadAuto" and produce_battle_rules_enabled(context))
         self._peak_multiplier = 0
         self._last_drink_window = None
@@ -444,6 +447,8 @@ class ProduceCardsAuto(CustomAction):
             observed["peak_attribute_multiplier_percent"] = self._peak_multiplier
         window = (turns, tuple((b["slot"], (b.get("identity") or {}).get("catalog_id")) for b in drinks))
         observed["used_drink_rules"] = sorted(self._used_drink_rules)
+        if self._hif_final:
+            observed["hif_last_round"] = True
         observed.update(spent_item_uses=dict(self._spent_item_uses), untracked_card_uses=self._untracked_card_uses)
         # 瓶位和回合均未变化时，避免确认失败或动画延迟导致连续点同一瓶。
         choice = choose_battle_action(self._profile, {**observed, "drinks": [] if window == self._last_drink_window else drinks,
@@ -452,8 +457,9 @@ class ProduceCardsAuto(CustomAction):
         if context.tasker.stopping:
             return True
         if action == "fallback":
-            if choice.get("retry_hand_read") and not self._retried_hand_read:
-                self._retried_hand_read = True
+            # 发牌动画中可能先出现跳过按钮，再出现完整牌名。仅在本次出牌窗口内补读一次。
+            if self._profile.get("scenario") == "HIF" and not self._retried_policy and time.time() - self.start_time < self.TIME_OUT:
+                self._retried_policy = True
                 wait_running(context.tasker, self.CLICK_DELAY)
                 return True
             self._notice_policy(f"{choice['reason']}，本次优先游戏推荐")
@@ -551,7 +557,7 @@ class ProduceCardsAuto(CustomAction):
         """重置出牌计时窗口"""
         self.start_time = time.time()
         self._wait_for_recommendation = self._rules_without_profile
-        self._retried_hand_read = False
+        self._retried_policy = False
         self._policy_notice = None
 
     @classmethod

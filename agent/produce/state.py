@@ -23,6 +23,26 @@ ANOMALY_FIELDS = (
 STANCE_NAMES = {"strength": "强气", "preservation": "温存", "fullPower": "全力", "none": "通常"}
 
 
+def _exam_colors(pixels):
+    """回合环和属性栏共用声乐、舞蹈、形象的色域。"""
+    red, green, blue = pixels.reshape(-1, 3).astype(int).T
+    colors = np.zeros(red.size, dtype=int)
+    colors[(red > green + 90) & (red > blue + 50) & (blue > green + 30)] = 1
+    colors[(blue > red + 100) & (blue > green + 55)] = 2
+    colors[(red > blue + 100) & (green > blue + 60) & (red > green + 30)] = 3
+    return colors
+
+
+def _exam_attribute_color(rgb):
+    """倍率栏白字占据部分底色，有其他明显属性色时拒绝补读。"""
+    colors = _exam_colors(rgb[49:105, 119:194, :3])
+    counts = np.bincount(colors, minlength=4)[1:]
+    best = counts.argmax()
+    if counts[best] > colors.size * .40 and counts.sum() - counts[best] < colors.size * .05:
+        return ("Vo", "Da", "Vi")[best]
+    return None
+
+
 def exam_turn_ring(rgb, remaining, attribute):
     """从十二点顺时针读取试镜回合环；最后一个彩色扇区对应当前回合。"""
     if not isinstance(remaining, int) or remaining < 1 or attribute not in ("Vo", "Da", "Vi"):
@@ -30,11 +50,7 @@ def exam_turn_ring(rgb, remaining, attribute):
     angles = np.radians(np.arange(360))
     x = np.rint(62 + 40 * np.sin(angles)).astype(int)
     y = np.rint(90 - 40 * np.cos(angles)).astype(int)
-    red, green, blue = rgb[y, x, :3].astype(int).T
-    colors = np.zeros(360, dtype=int)
-    colors[(red > green + 90) & (red > blue + 50) & (blue > green + 30)] = 1
-    colors[(blue > red + 100) & (blue > green + 55)] = 2
-    colors[(red > blue + 100) & (green > blue + 60) & (red > green + 30)] = 3
+    colors = _exam_colors(rgb[y, x, :3])
     matches = []
     for total in range(remaining, 31):
         # 避开扇区交界与白色指针，校验每个扇区中央以及所有分隔线。
@@ -557,16 +573,18 @@ class BattleStateReader:
         lesson = layout_hint == "lesson"
         present = False
         if not lesson:
-            fields["turns_remaining"] = number_views(
-                [number_field(self._ocr(array, roi, errors), roi, maximum=99) for roi in ([14, 64, 88, 64], [32, 69, 60, 46])]
-            )
+            views = [number_field(self._ocr(array, roi, errors), roi, maximum=99) for roi in ([14, 64, 88, 64], [32, 69, 60, 46])]
+            if all(view["value"] is None for view in views):
+                # 回合数字贴边时补读留白较均匀的区域，已有读数冲突时仍保留未知。
+                roi = [24, 61, 76, 60]
+                views.append(number_field(self._ocr(array, roi, errors), roi, maximum=99))
+            fields["turns_remaining"] = number_views(views)
             if fields["turns_remaining"]["value"] is None and fields["turns_remaining"].get("reason") != "conflicting_number_views":
                 fields["turns_remaining"] = enlarged_number(
                     array, [32, 69, 60, 46], lambda image, roi: self._ocr(image, roi, errors), maximum=99)
-            for key, roi, maximum in [
-                ("stamina", [563, 207, 86, 40], 999),
-            ]:
-                fields[key] = number_field(self._ocr(array, roi, errors), roi, maximum=maximum)
+            # 排除左侧爱心，避免零体力时把图标右半边连读为十位数。
+            roi = [580, 206, 62, 44]
+            fields["stamina"] = number_field(self._ocr(array, roi, errors), roi, maximum=999)
             fields["genki"] = number_views(
                 [number_field(self._ocr(array, roi, errors), roi, maximum=99999) for roi in ([606, 170, 109, 43], [591, 169, 126, 45])]
             )
@@ -634,7 +652,12 @@ class BattleStateReader:
             state["fields"] = {key: unknown_field("battle_hud_not_confirmed", field["roi"], field["raw_ocr"]) for key, field in fields.items()}
             return state
         if self.layout == "exam":
-            state["turn_ring"] = exam_turn_ring(rgb, fields["turns_remaining"]["value"], fields["attribute"]["value"])
+            left = fields["turns_remaining"]
+            attribute = fields["attribute"]["value"]
+            if not attribute and (left.get("confidence") or 0) >= .95 and fields["attribute_multiplier_percent"]["value"] is not None:
+                # 底色只用于交叉核验完整色环，不伪造文字置信度或猜测总回合数。
+                attribute = _exam_attribute_color(rgb)
+            state["turn_ring"] = exam_turn_ring(rgb, left["value"], attribute)
             if stability_only:
                 # 试镜双帧核验的首样不参与决策，不重复读取分数和状态图标。
                 state["stability_only"] = True

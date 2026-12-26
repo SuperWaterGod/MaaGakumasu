@@ -23,6 +23,8 @@ def selected_sources(game_source, translation_source):
         selected[f"game/{table}.yaml"] = Path(game_source) / f"{table}.yaml"
         selected[f"translation/{table}.json"] = Path(translation_source) / "local-files/masterTrans" / f"{table}.json"
     selected["builder/translations.py"] = Path(__file__)
+    selected["builder/skills.py"] = Path(__file__).with_name("sync_skill_cards.py")
+    selected["game/ProduceExamStatusEnchant.yaml"] = Path(game_source) / "ProduceExamStatusEnchant.yaml"
     selected["builder/catalog.py"] = Path(__file__).resolve().parents[1] / "agent/produce/catalog.py"
     for path in selected.values():
         if not path.is_file():

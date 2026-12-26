@@ -2,8 +2,10 @@
 
 import json
 import random
+import unicodedata
 from typing import Any, Dict, List, Optional
 
+import numpy as np
 from utils import logger
 from maa.context import Context
 from maa.custom_action import CustomAction
@@ -12,10 +14,11 @@ from maa.agent.agent_server import AgentServer
 
 from .icons import drink_scroll
 from .state import PRODUCE_FRAME_SIZE, scale_box, normalized_image, produce_observation, read_produce_health, read_produce_attributes
-from .capture import produce_onnx_enabled
+from .capture import produce_fast_mode, produce_onnx_enabled
 from .console import log_operation
+from .rewards import rgb_image, orange_mask
 from .sessions import SESSIONS
-from .selection import debug_choice
+from .selection import debug_choice, choose_hif_item
 
 
 @AgentServer.custom_action("ProduceChooseWorkAuto")
@@ -107,7 +110,7 @@ class ProduceChooseOptionsAuto(CustomAction):
     根据当前得分自动选择属性选项：
     1. 获取第一、第二、第三属性的当前分数
     2. THIRD_ATTR_PROBABILITY 概率选择第三属性，剩余概率选择第二属性
-    3. 全部为无属性选项时随机选择一行，随后执行双击
+    3. 同一目标属性有多行时随机选择。HIF 全无属性外出仍选择最下行
     4. 若目标选项不可用，按优先级 fallback：null > 第二属性 > 第三属性 > 随机
     """
 
@@ -159,15 +162,23 @@ class ProduceChooseOptionsAuto(CustomAction):
 
         # 外出的多行按钮共用无属性模板，每次进入都从本帧的实际命中行中重选。
         target_box = None
+        trouble = []
+        hif = (context.get_node_data("ProduceChooseScenario") or {}).get("attach", {}).get("hif_stage") in {"预选拔", "本战"}
         if options and all("null" in option for option in options):
             choice = "null"
-            target_box = random.choice(options)[choice]
+            if hif:
+                # HIF 外出的上方选项可能因点数不足而变灰。
+                target_box = max(options, key=lambda option: option[choice][1])[choice]
+            else:
+                target_box = random.choice(options)[choice]
         elif options:
             preferred = third if random.random() < self.THIRD_ATTR_PROBABILITY else self.second
-            boxes = {name: box for option in options for name, box in option.items()}
             for choice in (preferred, "null", self.second, third, self.first):
-                if choice in boxes:
-                    target_box = boxes[choice]
+                boxes = [option[choice] for option in options if choice in option]
+                if boxes:
+                    if hif and len(boxes) > 1 and choice != "null":
+                        trouble = self._trouble_rows(context, image, boxes)
+                    target_box = random.choice([box for box in boxes if box not in trouble] or boxes)
                     break
 
         # 执行双击
@@ -192,7 +203,7 @@ class ProduceChooseOptionsAuto(CustomAction):
             elif not click_running(tasker, center_x, center_y):
                 return False
             record_option(context, "属性选择", f"点击 {'无属性选项' if choice == 'null' else {'Vo': '声乐', 'Da': '舞蹈', 'Vi': '形象'}.get(choice, choice)}", image, {"attributes": self.attribute_observations},
-                          {"first": first_score, "second": second_score, "third": third_score},
+                          {"first": first_score, "second": second_score, "third": third_score, "trouble_boxes": trouble},
                           actual_point=[center_x, center_y], candidates=options)
         else:
             logger.warning("没有可用选项，无法选择")
@@ -210,10 +221,8 @@ class ProduceChooseOptionsAuto(CustomAction):
 
 
     def _get_available_options(self, context: Context, image) -> List[Dict[str, Any]]:
-        """获取可用选项列表"""
-        available_options = []
-        available_options_name = ""
-
+        """按按钮中心纵坐标合并重叠命中。属性图标优先于通用底板。"""
+        hits = []
         for option_name, option_img in self.OPTIONS_CONFIG.items():
             reco_detail = context.run_recognition(
                 "ProduceRecognitionWorkOptions",
@@ -221,14 +230,47 @@ class ProduceChooseOptionsAuto(CustomAction):
                 pipeline_override={"ProduceRecognitionWorkOptions": {"template": option_img, "focus": None}},
             )
             if reco_detail and reco_detail.hit:
-                if option_name == "null" and not available_options:
-                    available_options.extend({"null": result.box} for result in reco_detail.filtered_results)
-                else:
-                    available_options.append({option_name: reco_detail.best_result.box})
-                available_options_name += f"{option_name}, "
+                hits.extend((option_name, result.score, list(result.box)) for result in reco_detail.filtered_results)
+        if (context.get_node_data("ProduceChooseScenario") or {}).get("attach", {}).get("hif_stage") in {"预选拔", "本战"}:
+            hits.extend(self._hif_attribute_rows(image))
+        rows = []
+        for name, _, box in sorted(hits, key=lambda hit: (hit[0] != "null", hit[1]), reverse=True):
+            center = box[1] + box[3] // 2
+            if not any(abs(center - y) < box[3] // 2 for y, _ in rows):
+                rows.append((center, {name: box}))
+        return [option for _, option in sorted(rows)]
 
-        logger.debug(f"可用选项: {available_options_name.rstrip(', ')}")
-        return available_options
+    @staticmethod
+    def _trouble_rows(context, image, boxes):
+        """只排除明确标注追加障碍牌的行，角标位于按钮右上角。"""
+        detail = context.run_recognition("ProduceRecognitionPoint", image, pipeline_override={
+            "ProduceRecognitionPoint": {"roi": [435, 630, 240, 270], "expected": ["トラブル追加", "追加障碍", "追加障礙"]},
+        })
+        if not detail or not detail.hit:
+            return []
+        return [box for box in boxes if any(abs(r.box[1] + r.box[3] // 2 - box[1]) < 25 for r in detail.filtered_results)]
+
+    @staticmethod
+    def _hif_attribute_rows(image):
+        """奖励角标会遮挡模板。按连续底边定位，要求左侧图标与底边同色。"""
+        if image.shape[:2] != (1280, 720):
+            return
+        b, g, r = image[640:960, 200:500].astype(np.int16).transpose(2, 0, 1)
+        edges = {"Vo": (r > 230) & (b - g > 30) & (r - b > 40),
+                 "Vi": (r > 230) & (g - b > 50) & (r - g > 25),
+                 "Da": (b > 230) & (b - g > 25) & (g - r > 25)}
+        for name, edge in edges.items():
+            bounds = np.flatnonzero(np.diff(edge.mean(axis=1) > .9, prepend=False, append=False))
+            for start, end in bounds.reshape(-1, 2):
+                top = int(640 + end - 79)
+                if not 2 <= end - start <= 8 or not 640 <= top <= 880:
+                    continue
+                blue, green, red = image[top+20:top+60, 74:105].astype(np.int16).transpose(2, 0, 1)
+                icon = {"Vo": (red - blue > 65) & (blue - green > 40),
+                        "Vi": (red - green > 35) & (green - blue > 80),
+                        "Da": (blue - green > 50) & (green - red > 40)}[name]
+                if icon.sum() >= 35:
+                    yield name, 1.0, [53, top, 614, 80]
 
 @AgentServer.custom_action("ProduceChooseMirrorAuto")
 class ProduceChooseMirrorAuto(CustomAction):
@@ -547,11 +589,86 @@ class ProduceKeepDrinkAuto(CustomAction):
 
 
 
-def record_option(context, event, action, image, observations, policy_inputs, **details):
+@AgentServer.custom_action("ProduceHIFItemAuto")
+class ProduceHIFItemAuto(CustomAction):
+    """预览三个大图标，只选择候选。实际领取和执行由对应流水线按钮完成。"""
+
+    CENTERS = (144, 360, 576)
+
+    @staticmethod
+    def _name(context, image, node):
+        result = context.run_recognition(node, image)
+        if not result or not result.hit:
+            return ""
+        text = "".join(entry.text for entry in result.filtered_results)
+        return unicodedata.normalize("NFKC", text).replace(" ", "")
+
+    @staticmethod
+    def _selected(image, x, upgrade):
+        # 只看选中框的左右上角，避开相邻候选的边框及道具本身。
+        y = 771 if upgrade else 745
+        band = orange_mask(rgb_image(image[y - 12:y + 14]))
+        return band[:, x - 101:x - 72].sum() >= 100 and band[:, x + 72:x + 101].sum() >= 100
+
+    def _preview(self, context, index, upgrade):
+        tasker = context.tasker
+        x = self.CENTERS[index]
+        for attempt in range(10):
+            if attempt in (0, 5) and not click_running(tasker, x, 888 if upgrade else 864):
+                return None
+            if not wait_running(tasker, 0.25):
+                return None
+            image = tasker.controller.post_screencap().wait().get()
+            if image is None or tasker.stopping:
+                return None
+            image = normalized_image(image)
+            if self._selected(image, x, upgrade):
+                return image
+        return None
+
+    def run(self, context, argv):
+        upgrade = json.loads(argv.custom_action_param)["upgrade"]
+        node = "ProduceHIFUpgradeName" if upgrade else "ProduceHIFItemName"
+        current = ""
+        candidates = []
+        for index in range(len(self.CENTERS)):
+            image = self._preview(context, index, upgrade)
+            if image is None:
+                logger.warning("HIF 道具－未确认候选高亮，停止选择")
+                return False
+            if upgrade and not current:
+                current = self._name(context, image, "ProduceHIFCurrentName")
+            candidates.append(self._name(context, image, node))
+
+        fast = produce_fast_mode(context)
+        session = None if fast else SESSIONS.get(context)
+        policy = session["capture"].selection if session else None
+        decision = policy.choose_hif_item(current, candidates, upgrade) if policy else None
+        if decision:
+            selected, reason = decision
+        else:
+            selected = choose_hif_item(current, candidates)
+            reason = "精简模式固定偏好" if fast else "未确认流派或道具分支，使用固定偏好"
+        if selected != len(candidates) - 1:
+            image = self._preview(context, selected, upgrade)
+            if image is None:
+                return False
+        name = candidates[selected] or f"第 {selected + 1} 项（名称未识别）"
+        if not fast:
+            logger.info(f"HIF 道具－{name} · {reason}")
+        record_option(context, "HIF 道具", f"选择 {name}", image, {}, {"current": current, "upgrade": upgrade},
+                      policy="hif_profile" if decision else "hif_default", reason=reason,
+                      candidates=[{label or f"第 {i + 1} 项（名称未识别）": [x - 96, 771 if upgrade else 745, 192, 192]}
+                                  for i, (x, label) in enumerate(zip(self.CENTERS, candidates))],
+                      selected_index=selected, actual_point=[self.CENTERS[selected], 888 if upgrade else 864])
+        return True
+
+
+def record_option(context, event, action, image, observations, policy_inputs, *, policy="existing_auto", **details):
     """记录已有选项动作，不改变控制流和返回值。"""
     log_operation(event, action, observations)
     session = SESSIONS.get(context)
     if session:
         session["capture"].record("option_choice", image=image, context=context, save_frame=True, title=event, action=action,
                                   observations=observations, policy_inputs_with_fallbacks=policy_inputs,
-                                  policy="existing_auto", game_action_confirmed=None, **details)
+                                  policy=policy, game_action_confirmed=None, **details)

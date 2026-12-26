@@ -34,7 +34,7 @@ from produce.catalog import SkillCardCatalog, clean, normalize_name, unique_card
 from produce.console import RewardConsole, OperationConsole, SettlementConsole, state_lines, hand_summary
 from produce.rewards import RewardReader
 from produce.reporting import read_json
-from produce.settlement import PARAMETER_ICONS, FinalExamTracker, settlement_observation
+from produce.settlement import FIELDS, PARAMETER_ICONS, FinalExamTracker, settlement_observation
 
 
 def labeled_value(tokens, labels, pattern):
@@ -122,9 +122,6 @@ def route_observation(tokens, catalog, event):
             elif len(owned_prices) > 1:
                 card["cost"]["status"] = "conflicting_prices"
                 card["cost"]["evidence"] = [token for price in owned_prices for token in price["evidence"]]
-    settlement = None
-    if event["kind"] == "settlement_observation":
-        settlement = settlement_observation(tokens)["settlement"]
     return {
         "schema_version": 1,
         "operation": event.get("operation"),
@@ -145,7 +142,7 @@ def route_observation(tokens, catalog, event):
             "complete": False,
             "scope": "visible_names; route_candidates_are_not_owned_cards",
         },
-        "settlement": settlement,
+        "settlement": None,
         "raw_ocr": tokens,
         "game_action_confirmed": None,
     }
@@ -172,7 +169,7 @@ def selection_evidence(observation, action):
     }
 
 
-def shop_observation(image, icons, read_text):
+def shop_observation(image, icons, read_text, *, interval=False, drink_reader=None):
     """读取入口可见商品及独立价格区域；不点击、不滚动，也不推断特别强化。"""
     from produce.icons import GRAY_BRIGHTNESS, gray
 
@@ -183,9 +180,12 @@ def shop_observation(image, icons, read_text):
         return {"value": next(iter(values)) if len(values) == 1 else None,
                 "status": "read" if len(values) == 1 else "unknown", "evidence": evidence}
 
-    points = number(read_text(image, [320, 100, 130, 54]))
+    points = number(read_text(image, [320, 80, 130, 60] if interval else [320, 100, 130, 54]))
     # 商店固定四列两行；按格子匹配本体，避免卡面纹理和饮料内框产生重复候选。
     boxes = [[x, y, 126, 126] for y in (481, 668) for x in (66, 220, 374, 529)]
+    if interval:
+        # 中场上排右侧为变换商品，下排前两格仍为技能卡。
+        boxes = [[x, y, 126, 126] for y in (499, 694) for x in (54, 214, 374, 534)]
     candidates = []
     for index, box in enumerate(boxes):
         x, y, width, height = box
@@ -193,7 +193,7 @@ def shop_observation(image, icons, read_text):
         sale = any(re.search(r"SALE", token["text"], re.I) and token.get("confidence", 0) >= .8 for token in badge_tokens)
         # P 图标不属于数字；折扣商品只读右侧现价，避免将划线原价与现价拼接成大整数。
         tokens = read_text(image, [x + (68 if sale else 24), y + 132, 60 if sale else 104, 35])
-        kind = "skill_card" if index < 4 else "drink"
+        kind = "skill_card" if index < (6 if interval else 4) else "drink"
         identity = icons.lookup(image, box, kind, allow_unverified_variant=True) if icons else None
         price = number(tokens)
         disabled = gray(image[y:y + height, x:x + width]).mean() < GRAY_BRIGHTNESS
@@ -201,6 +201,8 @@ def shop_observation(image, icons, read_text):
         sold_tokens = read_text(image, [x + 6, y + 48, width - 12, 62]) if not (identity or {}).get("catalog_id") else []
         sold = any(re.search(r"SOLD\s*OUT|売り切れ|售罄|已购买|已兑换|購入済|交換済", token["text"], re.I)
                    for token in tokens + badge_tokens + sold_tokens)
+        if kind == "drink" and not identity and not sold and not disabled and icons and drink_reader:
+            identity = drink_reader.read_juice_label(image[y:y + height, x:x + width])
         available = (False if disabled or sold else
                      points["value"] >= price["value"] if points["value"] is not None and price["value"] is not None else None)
         if identity is None and available is True:
@@ -208,6 +210,8 @@ def shop_observation(image, icons, read_text):
         candidates.append({"box": box, "identity": identity, "price": price, "sale": sale, "available": available,
                            "unavailable_reason": "sold_out" if sold else "disabled" if disabled else
                            "insufficient_points" if available is False else None})
+    if interval:
+        return {"points": points, "candidates": candidates, "services": [], "scope": "hif_interval", "candidates_complete": False}
     services = []
     for kind, x, words in (("strengthen", 48, ("強化", "强化")), ("delete", 365, ("削除", "删除", "刪除"))):
         # 只读普通服务按钮。灰色按钮即使保留文字和价格也不能使用。
@@ -461,8 +465,8 @@ class OfflineVision:
         except Exception as exc:
             result["drinks_error"] = str(exc)
 
-    def verify_battle_target(self, image, state, target):
-        """复读本次操作的回合与目标，角色动画、预测分数和其他状态图标不参与复核。"""
+    def verify_battle_target(self, image, state, target, before):
+        """核对回合与目标。手牌只比较可见标题字形，不再识别牌名。"""
         array = normalized_image(image)
         turns = state["fields"]["turns_remaining"]
         roi = turns["roi"]
@@ -478,8 +482,11 @@ class OfflineVision:
             bottles = self.drink_reader.read(array, image.shape[1::-1])
             return any(b["slot"] == target["slot"] and (b.get("identity") or {}).get("catalog_id") == target["identity"]["catalog_id"]
                        for b in bottles)
-        title = target["identity"]["normalized_name"]
-        return any(normalize_name(t["text"]) == title and t["confidence"] >= .70 for t in self._read_title(array, target["title_roi"]))
+        if before is None:
+            return False
+        x, y, w, h = target["title_roi"]
+        # 沿用提前识别的标题内区，避开卡框和预测分数动画。
+        return BattleReadAhead.unchanged(normalized_image(before), array, [x + 4, y + int(h * .3), w - 8, h - int(h * .3) - 4])
 
     def analyze(self, image, catalog, candidates=None, *, stability_only=False):
         from maa.pipeline import JRecognitionType, JNeuralNetworkDetect
@@ -512,11 +519,29 @@ class OfflineVision:
             right, bottom = min(720, x + width), min(1280, y + height)
             if right <= left or bottom <= top:
                 continue
-            roi = (left, top, right - left, bottom - top)
             visible_right = right
             for _, (nx, ny, nw, nh) in hand:
                 if nx >= x + width * 0.25 and nw >= width * 0.65 and ny <= (top + bottom) / 2 <= ny + nh:
                     visible_right = min(visible_right, int(nx))
+            if self.hand_icons is None:
+                # 每张手牌只读一次可见标题，遮挡部分不借用相邻卡的文字。
+                overlap = visible_right < right
+                roi = [left, top, visible_right - left, bottom - top]
+                texts = self._read_title(array, roi)
+                title = max(texts, key=lambda item: len(normalize_name(item["text"])), default=None)
+                identity = catalog.match(title["text"], title["confidence"], allow_overlap=overlap, hand_title=True) if title else catalog.match("")
+                cards.append(
+                    {
+                        **candidate,
+                        "title_roi": roi,
+                        "ocr_results": texts,
+                        "identity": identity,
+                        "overlap_pixels": right - visible_right,
+                        "ocr_views": [{"roi": roi, "ocr_results": texts, "identity": identity}],
+                    }
+                )
+                continue
+            roi = (left, top, right - left, bottom - top)
             overlap = visible_right < right and visible_right - left >= 30
             rois = [(left, top, visible_right - left, bottom - top), roi] if overlap else [roi]
             views = []
@@ -581,7 +606,7 @@ class OfflineVision:
                     **({"hand_art": art} if art else {}),
                     "ocr_results": chosen["ocr_results"],
                     "identity": identity,
-                    "overlap_pixels": right - visible_right if overlap else 0,
+                    "overlap_pixels": right - visible_right,
                     "ocr_views": views,
                 }
             )
@@ -619,7 +644,9 @@ class OfflineVision:
 
 
 def analyze_stream(directory, resource, database, aliases=None, *, context=None, emit=None, icon_resources=None,
-                   battle_reader=None, on_reward_reader=None, selection_factory=None, database_ready=True, on_battle_observer=None):
+                   battle_reader=None, on_reward_reader=None, selection_factory=None, database_ready=True, on_battle_observer=None,
+                   selective_frames=False):
+    """开启选择性留图时，首次读到的字段会交还调用方；调用方处理后用 next 恢复，写入最终截图摘要。"""
     directory = directory.resolve()
     capture_manifest = read_json(directory / "manifest.json")
     bindings = capture_manifest.get("metadata", {}).get("bindings", {})
@@ -660,7 +687,7 @@ def analyze_stream(directory, resource, database, aliases=None, *, context=None,
         "route_errors": 0,
         "settlement_frames": 0,
         "exam_result_frames": 0,
-        "settlement_field_observations": {key: 0 for key in ("score", "rank", "Vo", "Da", "Vi")},
+        "settlement_field_observations": {key: 0 for key in FIELDS},
         "reward_preview_frames": 0,
         "reward_preview_errors": 0,
         "reward_observation_schema_version": 2,
@@ -684,12 +711,13 @@ def analyze_stream(directory, resource, database, aliases=None, *, context=None,
 
     action_console = OperationConsole()
     reward_console = RewardConsole()
-    settlement_console = SettlementConsole(bindings)
+    settlement = SettlementConsole(bindings)
+    end_event_id = None
     exam_tracker = FinalExamTracker(bindings.get("scenario"))
     try:
         save_status()
         vision = OfflineVision(resource, context)
-        vision.drink_reader = BattleDrinkReader(vision.recognize, database.parent, reward_reader.catalog, icon_resources)
+        vision.drink_reader = BattleDrinkReader(vision.recognize, database.parent, reward_reader.catalog, icon_resources, read_text=vision._read_title)
         decision_frame = None
 
         def observe(image, candidates, current=None):
@@ -698,8 +726,11 @@ def analyze_stream(directory, resource, database, aliases=None, *, context=None,
             decision_frame = (image, candidates, result)
             return result
 
+        def verify(image, state, target):
+            return vision.verify_battle_target(image, state, target, decision_frame[0] if decision_frame else None)
+
         if on_battle_observer:
-            on_battle_observer(observe, vision.verify_battle_target, vision._read_title)
+            on_battle_observer(observe, verify, vision._read_title)
         if reward_reader.icons:
             reward_reader.icons.recognize = vision.recognize
         vision.state_reader = BattleStateReader(state_templates, vision._read_title, vision.match_buff_templates, resource / "image")
@@ -755,9 +786,8 @@ def analyze_stream(directory, resource, database, aliases=None, *, context=None,
                         and (event["kind"] == "route_before" or event["kind"] == "move_cards_screen")
                         and event.get("operation") in {"strengthen", "delete_copy_exchange", "move_cards"}):
                     try:
-                        matches = reward_reader.icons.scan(
-                            normalized_image(supplied_image), event["operation"], allow_unverified_variant=True,
-                        )
+                        layout = "hif_exchange" if event.get("node") == "ProduceHIFChangeSource" else event["operation"]
+                        matches = reward_reader.icons.scan(normalized_image(supplied_image), layout, allow_unverified_variant=True)
                         icon_matches = matches
                         if event["kind"] == "move_cards_screen":
                             index.write(json.dumps({"event_id": event["event_id"], "icon_matches": matches,
@@ -770,10 +800,7 @@ def analyze_stream(directory, resource, database, aliases=None, *, context=None,
                         logger.exception("页面上游图标识别失败，继续原流程")
                 exam_tracker.observe(event)
                 if event["kind"] == "produce_session_end":
-                    summary = settlement_console.finish(event.get("event_id"))
-                    if summary:
-                        status["evaluation_check"] = summary["evaluation_check"]
-                        notice(**summary)
+                    end_event_id = event["event_id"]
                     continue
                 if event["kind"].startswith("reward_") and event["kind"] != "reward_candidate_preview":
                     summary = reward_console.observe(event)
@@ -814,37 +841,64 @@ def analyze_stream(directory, resource, database, aliases=None, *, context=None,
                     }, ensure_ascii=False) + "\n")
                     status["event_links"] += 1
                     continue
-                if event["kind"] in ("route_before", "route_after", "shop_entry_observation", "preparation_observation",
-                                     "settlement_observation", "exam_result_observation"):
-                    result = {"error": "missing_frame", "candidates": []}
+                is_result = event["kind"] in ("settlement_observation", "exam_result_observation")
+                if is_result or event["kind"] in ("route_before", "route_after", "shop_entry_observation", "preparation_observation"):
+                    result = {"candidates": []}
                     try:
-
                         array = normalized_image(supplied_image)
                         tokens = vision._read_title(array, [0, 0, 720, 1280])
-                        result = route_observation(tokens, catalog, event)
+                        if is_result:
+                            result = {"raw_ocr": tokens, "node": event.get("node")}
+                            result.update(settlement_observation(tokens, lambda roi: vision._read_title(array, roi),
+                                                                 lambda definition: vision.match_buff_templates(array, definition),
+                                                                 hif_event=event if bindings.get("scenario") == "HIF" else None, image=array))
+                            status["settlement_frames" if event["kind"] == "settlement_observation" else "exam_result_frames"] += 1
+                        else:
+                            result = route_observation(tokens, catalog, event)
+                        if (event["kind"] == "preparation_observation" and event.get("node") == "ProduceUseItem"
+                                and bindings.get("difficulty") == "本战" and policy and reward_reader.icons):
+                            # 仅登记确认页可见的技能卡，同名但强化等级不明时只记卡名。
+                            inherited = []
+                            for y in (684, 798):
+                                for x in range(27, 630, 90):
+                                    box = [x, y, 82, 82]
+                                    match = reward_reader.icons.lookup(array, box, "skill_card", allow_unverified_variant=True)
+                                    if match:
+                                        inherited.append({**match, "box": box})
+                            policy.observe_card_list((m.get("catalog_id") for m in inherited),
+                                                     (m.get("base_name") for m in inherited if not m.get("catalog_id")))
+                            result["icon_matches"] = inherited
                         if event["kind"] == "shop_entry_observation":
-                            result["shop"] = shop_observation(array, reward_reader.icons, vision._read_title)
+                            interval = bindings.get("difficulty") == "本战" and any(
+                                t["box"][1] < 100 and t["text"].strip() in {"インターバル", "幕间休息"}
+                                for t in tokens
+                            )
+                            result["shop"] = shop_observation(array, reward_reader.icons, vision._read_title, interval=interval,
+                                                              drink_reader=vision.drink_reader)
                             result["icon_matches"] = [{**item["identity"], "box": item["box"]}
                                                       for item in result["shop"]["candidates"] if item["identity"]]
                             notice("商店入口识别", scope="shop", event_id=event["event_id"], shop=result["shop"])
                         if icon_matches is not None:
                             result["icon_matches"] = icon_matches
-                        if event["kind"] in ("settlement_observation", "exam_result_observation"):
-                            result.update(settlement_observation(tokens, lambda roi: vision._read_title(array, roi),
-                                                                 lambda definition: vision.match_buff_templates(array, definition)))
-                            status["settlement_frames" if event["kind"] == "settlement_observation" else "exam_result_frames"] += 1
-                            for key, reading in result["settlement"].items():
-                                status["settlement_field_observations"][key] += reading["value"] is not None
-                        result.update(source_frame_sha256=event["frame"]["sha256"], catalog_sha256=catalog.sha256)
+                        result["catalog_sha256"] = catalog.sha256
                         status["route_frames"] += 1
                     except Exception as exc:
                         result["error"] = str(exc)
                         status["route_errors"] += 1
                     if event["kind"] == "route_before":
                         route_pending[event["event_id"]] = result
-                    if event["kind"] in ("settlement_observation", "exam_result_observation"):
+                    if is_result:
                         exam_tracker.observe(event, result)
-                        settlement_console.observe(event, result)
+                        settlement.observe(event, result)
+                        counts = status["settlement_field_observations"]
+                        observed = {key: len(settlement.observations[key]) for key in FIELDS}
+                        status["settlement_field_observations"] = observed
+                        if selective_frames and not event.get("frame_requested"):
+                            first = [key for key in FIELDS if observed[key] and not counts[key]]
+                            if first:
+                                yield first
+                    if "frame" in event:
+                        result["source_frame_sha256"] = event["frame"]["sha256"]
                     index.write(json.dumps({
                         "event_id": event["event_id"], "session_id": event.get("session_id"),
                         "decision_id": event.get("decision_id"),
@@ -964,7 +1018,7 @@ def analyze_stream(directory, resource, database, aliases=None, *, context=None,
             notice(message, decision_id=event_id, console_operation_number=number, scope="battle")
         for summary in reward_console.unfinished():
             notice(**summary)
-        summary = settlement_console.finish()
+        summary = settlement.finish(end_event_id)
         if summary:
             status["evaluation_check"] = summary["evaluation_check"]
             notice(**summary)

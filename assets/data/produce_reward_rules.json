@@ -8,6 +8,80 @@
     ],
     "duplicate_delete_grade": 65
   },
+  "hif_drinks": {
+    "common": {
+      "addRandomUpgradedSSRCardToHand": [
+        95,
+        "生成强化 SSR，补充打分手牌"
+      ],
+      "cardUsesRemaining+=1": [
+        81,
+        "追加一次出牌机会"
+      ],
+      "setScoreBuff(0.3,3); halfCostTurns+=3; fixedStamina-=2": [
+        76,
+        "增分并减费"
+      ],
+      "setScoreBuff(0.1,5); drawCard(2); fixedStamina-=2; at:afterStartOfTurn { drawCard; limit:5 }": [
+        73,
+        "增分并持续补牌"
+      ]
+    },
+    "理性·好印象": {
+      "score+=goodImpressionTurns; genki+=3": [
+        85,
+        "好印象直接转分"
+      ],
+      "at:endOfTurn { goodImpressionTurns+=1 }": [
+        71,
+        "每回合补好印象"
+      ]
+    },
+    "理性": {
+      "at:cardUsed[active] { if:cardRarity!=L { doubleCardEffectCards+=1 }; limit:1; ttl:1 }; fixedStamina-=2; doubleCostTurns+=1": [
+        82,
+        "重复发动主动牌"
+      ]
+    },
+    "理性·干劲": {
+      "at:endOfTurn { motivation+=1 }": [
+        71,
+        "每回合补干劲"
+      ]
+    },
+    "非凡": {
+      "turnsRemaining+=1; fixedStamina-=2; doubleCostTurns+=1": [
+        84,
+        "延长一回合"
+      ],
+      "setStance(strength2); halfCostTurns+=1": [
+        74,
+        "进入强气二阶并减费"
+      ]
+    },
+    "非凡·全力": {
+      "at:startOfTurn { fullPowerCharge+=1 }": [
+        73,
+        "每回合充能"
+      ]
+    },
+    "感性": {
+      "perfectConditionTurns+=2; upgradeHand": [
+        76,
+        "绝好调并强化手牌"
+      ],
+      "moveSelectedToHand[deck | discarded]; nullifyCostCards+=2; fixedStamina-=2; doubleCostTurns+=1": [
+        78,
+        "取回输出牌并免除费用"
+      ]
+    },
+    "感性·集中": {
+      "at:endOfTurn { concentration+=1 }": [
+        71,
+        "持续积累集中"
+      ]
+    }
+  },
   "deck_builds": {
     "理性·好印象": {
       "exam_turns": 12,

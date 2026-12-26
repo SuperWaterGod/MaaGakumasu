@@ -7,9 +7,12 @@ on:
 
 jobs:
   mirrorchyan:
-    runs-on: macos-latest
+    runs-on: ubuntu-24.04
 
     steps:
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
       - id: uploading
         uses: MirrorChyan/release-note-action@v1
         with:

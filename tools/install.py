@@ -66,6 +66,8 @@ def install_resource():
     shutil.copytree(
         working_dir / "assets" / "resource",
         install_path / "resource",
+        # main 尚未接入 ONNX 策略，排除切换分支后保留的本地实验模型。
+        ignore=shutil.ignore_patterns("gkms_uinet.onnx"),
         dirs_exist_ok=True,
     )
     shutil.copytree(
@@ -169,12 +171,9 @@ def install_agent():
     with open(install_path / "interface.json", "r", encoding="utf-8") as f:
         interface = json.load(f)
 
-    if sys.platform.startswith("win"):
-        interface["agent"]["child_exec"] = r"./python/python.exe"
-    elif sys.platform.startswith("darwin"):
-        interface["agent"]["child_exec"] = r"./python/bin/python3"
-    elif sys.platform.startswith("linux"):
-        interface["agent"]["child_exec"] = r"python3"
+    # 跨平台打包时按客户端目标选择解释器。
+    executables = {"win": r"./python/python.exe", "osx": "./python/bin/python3", "linux": "python3"}
+    interface["agent"]["child_exec"] = executables[platform_tag.split("-", 1)[0]]
 
     interface["agent"]["child_args"] = ["-u", r"./agent/main.py"]
 
