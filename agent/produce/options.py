@@ -330,6 +330,9 @@ class ProduceChooseMirrorAuto(CustomAction):
         mirror_idx = self._mirror_index(context, image) if need_index else 0
         if onnx and (session := SESSIONS.get(context)):
             health = read_produce_health(context, image)
+            from .cli_live import read_selection
+
+            session["onnx_selection"] = read_selection(session["capture"], context, image, mirror_idx)
             SESSIONS.observe_max_stamina(session, health)
 
         logger.debug(f"当前投票: {vote:,}, 目标分数: {target_threshold:,}, 点击坐标: ({x}, {y - 20})")

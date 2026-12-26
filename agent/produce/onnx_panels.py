@@ -70,8 +70,11 @@ def turn_details(tokens):
         if 123 < y < 165 and (turn := CURRENT_TURN.fullmatch(text)):
             values["turn"] = int(turn[1])
         if 158 < y < 210:
-            for index, title in enumerate((r"1次オーディション|中間試験|一次试镜|中期考试", r"2次オーディション|二次试镜",
-                                           r"最終オーディション|最終試験|最终试镜|最终考试"), 1):
+            for index, title in enumerate((
+                r"1次オーディション|中間試験|一次试镜|中期考试|第?1次?選抜試験|選抜試験1|选拔考试1|前半戦|上半场|ラウンド1|第1轮",
+                r"2次オーディション|二次试镜|第?2次?選抜試験|選抜試験2|选拔考试2",
+                r"最終オーディション|最終試験|最终试镜|最终考试|第?3次?選抜試験|選抜試験3|选拔考试3|後半戦|下半场|ラウンド2|第2轮",
+            ), 1):
                 if re.search(title, text):
                     values["audition_index"] = index
         if 210 < y < 261 and (pct := re.fullmatch(r"(\d+)%", text)):

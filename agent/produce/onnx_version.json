@@ -1,12 +1,12 @@
 {
   "policy_revision": "58127593cbde3c7c538d1ebdec3e639597cffa1e",
-  "master_revision": "928da0de728506cac1e90deeffd4e0f9aa56fa27",
+  "master_revision": "41a909eeb117262a7b768d7c94dadc653a22cac1",
   "onnxruntime_version": "1.32.0",
-  "bundle_version": 5,
+  "bundle_version": 6,
   "compatible_bundle_versions": [
-    5
+    6
   ],
-  "manifest_sha256": "cfb1e296d9e6d549732f510e9bc7b4536eb764b257804d7b99807f14bbbeabf0",
+  "manifest_sha256": "2b7b83219295f2f798862be0fea95c92e31e65816ef70b6bebf1f40be01efc28",
   "policy_files": {
     "LICENSE": "986d646e8e3ecac94850d86191513e9fdb3c88bc1ddff38b610c938b6f008b80",
     "examples/obs.v2.json": "833570df1fa074ca1f85c1c147ccbd4dc8484f4026a8e44ad04b9047481c6b41",
@@ -28,22 +28,23 @@
     "examples/obs.v2.hajime.json": "f612d8ca7ac2f4bb64457e232b52bfa209d38bb7c5fe29ba68974e202cef3577",
     "examples/obs.v2.lesson.json": "6cb2640d20a9406896a0bd6b89cb33035a8e1eed1a6532a5b6772bb09bc9dceb",
     "gkms_uinet/data/capabilities.json": "ca859d17c7ebd619b74ba60394e780efa68f826e8d32ddd277cfb74a3ab62564",
-    "gkms_uinet/data/uiobs.v2.schema.json": "32da93c1e9ee4e78fce1af67da84d9a5d09b8af34cf378b3cbace7bfc935aea9"
+    "gkms_uinet/data/uiobs.v2.schema.json": "32da93c1e9ee4e78fce1af67da84d9a5d09b8af34cf378b3cbace7bfc935aea9",
+    "model/gkms_uinet.onnx": "5895807a112ca6eec82bbe2dd252a27b140add528e1f33db841eef7c92057824"
   },
   "master_tables_sha256": {
-    "ProduceCard": "efaee4152d7b4d4539db6b8b78fbdc9dedbd95af38f5cd31b51fbeadfc062b9d",
-    "ProduceCardCustomize": "a8196a9b074197d77d6ec02f61f465592ff714660129a1da3e11a66f83ebb206",
-    "ProduceCardGrowEffect": "ee0e4a9849178664f48d661f321626089dbc1926c7396ad40d60b86a3bbbbdf0",
-    "ProduceCardSearch": "f780124a0a6aa04ce1c601a80ddae4b5d35a8deecfa0a8af055e7186a62dae95",
-    "ProduceExamEffect": "6a6d1538d1483f22d52c832402ab86253a5ee844674576239c52d9c24acc751c",
-    "ProduceExamTrigger": "37d972fe5d63d17e8339921324c51fc42d98772fb4e55c27923ba6373ca50f31",
-    "ProduceExamStatusEnchant": "131f67a3953894a70bd3a14c75850d54848c5d6479b7cef4ff8b8f64fd864fef",
-    "ProduceDrink": "61f3cb7f6e41e629411e8616301507ca8cdbbe79a5d19392d7b096e8d952b614",
-    "ProduceDrinkEffect": "3622a995792bc4e182093c7fe3c58a26137ab38d5ef82bac20c2fb8850d6e589"
+    "ProduceCard": "908168f87c34ef0e33e8d43b62a650b82e92b81e458dde985d93a0f395da800d",
+    "ProduceCardCustomize": "1c2f8fb379627ae95654298b5b479202201c7609c3ac55497ea49bad47a89f32",
+    "ProduceCardGrowEffect": "f691a9453f561fbdeaeef9e9cde1f9191bc7c67564224df46e0b057ed958cdd5",
+    "ProduceCardSearch": "b6a6327b0e7f8d49914ee78a973c2fcc124e1a839e00e174bf5144e7dbb17f20",
+    "ProduceExamEffect": "30db0d61589bc290bb29122e404af03b598bd14cb99da223b7b50b20b2c10fdb",
+    "ProduceExamTrigger": "dce15e9f9578dafcbc219d96bf455531526996c4021d54ece4f4d62d9dc3aec3",
+    "ProduceExamStatusEnchant": "1d8e4a2b5386b5777fe12b1e1b6b3d36d90099d826c49dbf8de8c4748cd228c6",
+    "ProduceDrink": "9b872baf420750a4f24466b89567c6131f2ed629083c74031d21fb3a0c24e85b",
+    "ProduceDrinkEffect": "759d49bb6cc8bca88aa721825409c4342a60ec27af98a9cf4deef7c7b1bc2f74"
   },
   "criteria_tables_sha256": {
-    "ProduceStepAuditionDifficulty": "75053f37ddf6851e5a7f470cc71e1f290099178cd438d609594742c58d927dd4",
-    "ProduceExamBattleConfig": "eb4a6197c96ac8ce2c25695378bcafc92ad677a74e1cd9a8a61ea509578a1d4c"
+    "ProduceStepAuditionDifficulty": "2c1e720a43cdd0ab0515072f0a7feae91c19b4667f228f7c38ca9a3ad1b8033c",
+    "ProduceExamBattleConfig": "ad60d6f19595d764dc664159db600b5811a5095dcb921ea557b691a6248757c5"
   },
   "card_status": {
     "table": "ProduceCardStatusEnchant",
@@ -53,5 +54,11 @@
     "table": "ProduceExamGimmickEffectGroup",
     "sha256": "1bf68cee76618ed7e86d7fbcef31231987cb365688faa6628a07eef31ae110dc"
   },
-  "model_file": "model/gkms_uinet_2.1hn.onnx"
+  "model_file": "model/gkms_uinet_2.1hn.onnx",
+  "cli_revision": "bc19841015e72d59d8569cc30255a155b9ae2ba3",
+  "cli_master": "41a909eeb117262a7b768d7c94dadc653a22cac1",
+  "cli_archive_sha256": "1be67b61c08d7d457ac01236f4eddcc21b013f950f039eef9a6b8f2a6906d4c7",
+  "cli_master_sha256": "cd87dcf7ead3500df3d1c3e87b74120020b7a875fe624b2b3883303f50930e80",
+  "hif_model_file": "model/gkms_uinet.onnx",
+  "training_master": "928da0de728506cac1e90deeffd4e0f9aa56fa27"
 }

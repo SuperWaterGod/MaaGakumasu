@@ -48,9 +48,34 @@ def exam_turn_ring(rgb, remaining, attribute):
     if not isinstance(remaining, int) or remaining < 1 or attribute not in ("Vo", "Da", "Vi"):
         return None
     angles = np.radians(np.arange(360))
-    x = np.rint(62 + 40 * np.sin(angles)).astype(int)
-    y = np.rint(90 - 40 * np.cos(angles)).astype(int)
-    colors = _exam_colors(rgb[y, x, :3])
+
+    def sample(radius):
+        x = np.rint(62 + radius * np.sin(angles)).astype(int)
+        y = np.rint(90 - radius * np.cos(angles)).astype(int)
+        return rgb[y, x, :3]
+
+    ring = _ring_schedule(_exam_colors(sample(40)), remaining, attribute)
+    if ring:
+        return ring
+    # 动画可能遮挡外圈。仅在两个内圈的日程与当前属性均一致时补读。
+    inner = _ring_schedule(_ring_colors(sample(37)), remaining, attribute)
+    if inner and inner == _ring_schedule(_ring_colors(sample(38)), remaining, attribute):
+        return inner
+    return None
+
+
+def _ring_colors(pixels):
+    colors = _exam_colors(pixels)
+    # 白色动画扫过回合环时仍保留扇区色相。仅在环内补读，灰白间隔和指针保持无色。
+    red, green, blue = pixels.astype(int).T
+    light = (colors == 0) & (pixels.max(axis=1) >= 225)
+    colors[light & (red - green >= 18) & (red - blue >= 10) & (blue - green >= 4)] = 1
+    colors[light & (blue - red >= 18) & (blue - green >= 10) & (green - red >= 4)] = 2
+    colors[light & (red - blue >= 18) & (green - blue >= 10) & (red - green >= 4)] = 3
+    return colors
+
+
+def _ring_schedule(colors, remaining, attribute):
     matches = []
     for total in range(remaining, 31):
         # 避开扇区交界与白色指针，校验每个扇区中央以及所有分隔线。

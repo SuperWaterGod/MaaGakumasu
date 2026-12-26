@@ -19,6 +19,7 @@ from produce.resources import (
     validate_catalogs,
     validate_manifest,
 )
+from produce.cli_native import check_assets
 from produce.onnx_runtime import POLICY_DATA, policy_assets
 
 install_path = working_dir / Path("install")
@@ -66,8 +67,6 @@ def install_resource():
     shutil.copytree(
         working_dir / "assets" / "resource",
         install_path / "resource",
-        # main 尚未接入 ONNX 策略，排除切换分支后保留的本地实验模型。
-        ignore=shutil.ignore_patterns("gkms_uinet.onnx"),
         dirs_exist_ok=True,
     )
     shutil.copytree(
@@ -102,6 +101,15 @@ def install_resource():
             dest.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(path, dest)
     shutil.copy2(working_dir / "assets" / POLICY_DATA / "files.json", install_path / POLICY_DATA / "files.json")
+    # 只复制 CLI 清单内的源码、绑定、当前平台动态库和考试表，验收安装目录里的实际文件。
+    cli = data_src / "gkms-cli"
+    check_assets(cli)
+    for name in (*json.loads((cli / "manifest.json").read_bytes())["files"], "manifest.json"):
+        dest = data_dst / "gkms-cli" / name
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(cli / name, dest)
+    check_assets(data_dst / "gkms-cli")
+    list(policy_assets(install_path))
     bundled = data_src / "bundled"
     manifest = validate_manifest(json.loads((bundled / STATE_NAME).read_text(encoding="utf-8")))
     if {entry["path"] for entry in manifest["files"]} != DATABASES or not files_valid(bundled, manifest):

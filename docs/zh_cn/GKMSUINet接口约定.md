@@ -1,15 +1,15 @@
 # GKMSUINet 接口约定
 
-当前仅支持离线推理，实机入口及保留组件见 [开发相关](开发相关.md#gkmsuinet-接入)。以下约定用于校验模型请求，第三次重构的观测来源、误差处理与降级见 [GakumasCLI 接入计划](GakumasCLI接入计划.md)。
+实验性试镜入口与安装组件见 [开发相关](开发相关.md#gkmsuinet-接入)。以下约定用于校验模型请求，第三次重构的观测来源、误差处理与降级见 [GakumasCLI 接入计划](GakumasCLI接入计划.md)。
 
 ## 输入与输出
 
-当前固定模型为 `model/gkms_uinet_2.1hn.onnx`，使用 `uiobs.v2`。JSON 经配套 `Policy.decide(obs)`、编码器与词表转换后成为 ONNX 张量；模型不直接读取截图、中文名称或点击坐标。
+初和 NIA 使用 `model/gkms_uinet_2.1hn.onnx`，HIF 使用 `model/gkms_uinet.onnx`。两者均使用 `uiobs.v2`。JSON 经配套 `Policy.decide(obs)`、编码器与词表转换后成为 ONNX 张量；模型不直接读取截图、中文名称或点击坐标。
 
 | 字段 | 语义与单位 |
 | --- | --- |
 | `v` | `uiobs.v2`。 |
-| `exam.produce` | 初 REGULAR／PRO／MASTER 为 `produce-001`／`002`／`003`，NIA PRO／MASTER 为 `produce-004`／`005`；模型支持不等于客户端开放对应完整流程。 |
+| `exam.produce` | 初 REGULAR／PRO／MASTER 为 `produce-001`／`002`／`003`，NIA PRO／MASTER 为 `produce-004`／`005`，HIF 预选拔／本战为 `produce-007`／`008`。 |
 | `exam.step` | 试镜使用 `AUDITION_MID1`、`AUDITION_MID2`、`AUDITION_FINAL`；初仅有中间与最终。课程使用 ProduceStepType 1–9，表示属性与课程类型，不是课程序号。 |
 | `exam.plan`、`exam.idol` | 计划类型为 2 センス、3 ロジック、4 アノマリー；偶像使用实际 `IdolCard` ID。 |
 | `exam.turn`、`exam.limit` | 从 1 开始的实际回合、包含已获得追加回合的总回合数。 |
@@ -33,16 +33,16 @@
 
 输出 `action` 必须属于本次 `legal`；`probs` 与候选等长同序，非负、有限且和为 1。`score_quantiles` 为最终得分预测，不能当作游戏实际分数或结算结果。
 
-## 训练兼容与未来 CLI 转换
+## 训练兼容与 CLI 转换
 
-- 初／NIA 使用原生 `produce` ID。HIF 使用独立模型及 `produce-007`／`008`，不因 CLI 支持而自动开放客户端 HIF 流程。
+- 初／NIA 使用原生 `produce` ID。HIF 使用独立模型及 `produce-007`／`008`，按能力清单选择权重，拒绝未知剧本。
 - 按固定模型作者约定，仅模型请求中的 `full_power_point_add` 转为 `["full_power_point_add", 0, -1]`，兼容训练侧读取错误；真实画面和 CLI 状态保留实际值。
 - 追加回合的 `limit` 包含总追加量，`types` 保留原定日程。当前剩余徽标不能单独证明累计追加总量。
 - 实体 ID、来源、原等级和估计依据留在会话与回放中。模型只消费可见快照，无法据此恢复道具次数、累计计数和未结算队列。
-- 通过 `examples/golden.json` 中 Ver2.1hn 的四个样例核对模型、编码器和 master。动作一致，逐项概率误差不超过 0.001，分位数相对误差不超过 1%。连续状态同步另行验证。
+- 通过 `examples/golden.json` 中 Ver2.1hn 和 Ver2.1 各四个样例核对模型、编码器和 master。动作一致，逐项概率误差不超过 0.001，分位数相对误差不超过 1%。连续状态同步另行验证。
 
 ## 来源
 
 - [GKMSUINet 固定发布版本](https://github.com/yuzeis/GKMSUINet/tree/58127593cbde3c7c538d1ebdec3e639597cffa1e)：README、能力清单、schema、编码器及 golden 样例。
-- [游戏 master 固定版本](https://github.com/vertesan/gakumasu-diff/tree/928da0de728506cac1e90deeffd4e0f9aa56fa27)：模型配套枚举、卡牌、效果与规则。CLI 所需 master 全集另行核验。
-- [GKMSMainWheel 候选核心](https://github.com/yuzeis/GKMSMainWheel/tree/8e14d763fc7152d54d7fb895257fb1207c79bb81)：后续 CLI 接入来源，尚未在客户端验收。
+- [模型训练 master](https://github.com/vertesan/gakumasu-diff/tree/928da0de728506cac1e90deeffd4e0f9aa56fa27) 与 [运行 master](https://github.com/vertesan/gakumasu-diff/tree/41a909eeb117262a7b768d7c94dadc653a22cac1) 分别锁定。新增偶像仅在计划与考试效果唯一对应时补映射。
+- [GKMSMainWheel 1.2](https://github.com/yuzeis/GKMSMainWheel/tree/bc19841015e72d59d8569cc30255a155b9ae2ba3) 提供原生会话及 UIObs 转换。

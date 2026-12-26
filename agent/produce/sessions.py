@@ -293,6 +293,7 @@ class ProduceSessions:
             resource / "model/detect/cards.onnx",
             *sorted(Path(__file__).parent.glob("*.py")),
             Path(__file__).with_name("onnx_version.json"),
+            package_data / "gkms-cli/manifest.json",
             Path(__file__).with_name("replay.html"),
             ROOT / "agent/custom/reco/produce.py",
             ROOT / "agent/utils/image_io.py",
@@ -716,6 +717,9 @@ class ProduceContextSink(ContextEventSink):
             return
         key = SESSIONS.key(context.tasker)
         session = SESSIONS.get(context)
+        if session and name == "ProduceNIAFailedRetryLastChallenge" and noti_type == NotificationType.Succeeded:
+            # 降档按钮的点击回执不能证明实际档位。未重新选档时本次重试沿用流派。
+            session.pop("onnx_selection", None)
         if session and name == "ProduceNIAFailedRetryConfirm" and noti_type == NotificationType.Succeeded:
             # 重试来自流水线确认，即使上场模型未读取排名也能识别新的尝试。
             session["nia_retry_action_id"] = detail.action_id
@@ -743,7 +747,7 @@ class ProduceContextSink(ContextEventSink):
                               preparation_started_at=datetime.now(timezone.utc).isoformat())
             if session and name in HIF_FINAL_NODES:
                 session["state"]["hif_final_outcome"] = HIF_FINAL_NODES[name]
-                session["state"]["hif_exam_round"] = 2
+                session["hif_exam_round"] = session["state"]["hif_exam_round"] = 2
                 SESSIONS.persist(session)
             if name in EVENT_NODES | {"ProduceCardsFlag", "ProduceChooseGetFlag"}:
                 session = SESSIONS.get(context)

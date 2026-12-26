@@ -20,12 +20,10 @@ RELEASE_BASE = f"{POLICY_REV}-{MASTER_REV}-ort{RUNTIME_VERSION}"
 RELEASE = f"{RELEASE_BASE}-v{VERSION['bundle_version']}"
 COMPATIBLE_RUNTIME = {f"{RELEASE_BASE}-v{version}" for version in VERSION["compatible_bundle_versions"]}
 MODEL = Path("resource/base/model/gkms_uinet.onnx")
+HIF_MODEL = VERSION["hif_model_file"]
+MODEL_PATHS = {POLICY_MODEL: MODEL, HIF_MODEL: MODEL.with_name("gkms_uinet_hif.onnx")}
 POLICY_DATA = Path("data/gkmsuinet-policy")
 INSTALL_HINT = "请前往「一键培育 → 培育资源管理」，勾选「安装／更新 ONNX 推理（CPU）」并运行。"
-LIVE_POLICY_UNAVAILABLE = (
-    "GKMSUINet 实机出牌暂不可用：自有状态执行器已移除，等待 GakumasCLI 接入。"
-    "请将「出牌策略」改为「游戏推荐」或「流派策略」后重试"
-)
 FLAGS = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 _worker = None
 
@@ -38,7 +36,7 @@ def policy_assets(root):
     if not manifest.is_file() or file_hash(manifest) != VERSION["manifest_sha256"]:
         raise ValueError("GKMSUINet 资源清单缺失或版本不符")
     for name, expected in json.loads(manifest.read_bytes()).items():
-        path = root / MODEL if name == POLICY_MODEL else root / POLICY_DATA / name
+        path = root / MODEL_PATHS.get(name, POLICY_DATA / name)
         if not path.is_file() or file_hash(path) != expected:
             raise ValueError(f"GKMSUINet 资源缺失或损坏：{path}")
         yield name, path
@@ -66,6 +64,9 @@ def active_bundle(root, *, require_current=False):
         raise ValueError("ONNX 安装记录无效")
     bundle = root / name
     manifest = json.loads((bundle / "manifest.json").read_bytes())
+    if manifest.get("release") == RELEASE:
+        if not set(MODEL_PATHS).issubset(manifest["files"]):
+            raise ValueError("ONNX 缺少初、NIA 或 HIF 权重")
     if manifest.get("protocol", 1) != 1:
         raise ValueError("ONNX 组件与客户端不兼容")
     if require_current and manifest["release"] != RELEASE:
@@ -128,24 +129,15 @@ def prepare(root, *, require_current=False):
     global _worker, _criteria, _master_directory
     close_worker()
     bundle = active_bundle(root, require_current=require_current)
-    adapter = bundle
-    required = ("exam_criteria.json", "card_growth_triggers.json", "exam_rules.json")
     installed = json.loads((bundle / "manifest.json").read_bytes())
     if installed.get("release") not in COMPATIBLE_RUNTIME:
         raise ValueError("ONNX 模型版本与客户端不兼容，请更新推理组件")
-    if not all(name in installed["files"] and (adapter / name).is_file() for name in required):
-        # 旧版已安装同一版模型和 master 时，沿用推理库并验证新版客户端随包生成的识别数据。
-        release = installed.get("release")
-        if release not in COMPATIBLE_RUNTIME - {RELEASE}:
-            raise ValueError("当前 ONNX 组件缺少试镜观测数据，请更新")
-        source = root.parent.parent
-        shipped = dict(policy_assets(source))
-        if not all(name in shipped for name in required):
-            raise ValueError("当前 ONNX 组件缺少试镜观测数据，请更新")
-        adapter = source / POLICY_DATA
-    criteria = json.loads((adapter / "exam_criteria.json").read_bytes())
+    required = ("exam_criteria.json", "card_growth_triggers.json", "exam_rules.json")
+    if not all(name in installed["files"] for name in required):
+        raise ValueError("当前 ONNX 组件缺少试镜观测数据，请更新")
+    criteria = json.loads((bundle / "exam_criteria.json").read_bytes())
     _worker = start_worker(bundle)
-    _master_directory = adapter / "master"
+    _master_directory = bundle / "master"
     _criteria = criteria
 
 
@@ -160,7 +152,7 @@ def master_directory():
 
 
 NATIVE_EXAMS = {("初", "REGULAR"): "001", ("初", "PRO"): "002", ("初", "MASTER"): "003",
-                ("NIA", "PRO"): "004", ("NIA", "MASTER"): "005"}
+                ("NIA", "PRO"): "004", ("NIA", "MASTER"): "005", ("HIF", "预选拔"): "007", ("HIF", "本战"): "008"}
 
 
 def exam_gimmick_prefix(idol, scenario, difficulty, index, number):
@@ -228,7 +220,7 @@ def install(root, check_stop, log):
         try:
             previous = active_bundle(root)
             manifest = json.loads((previous / "manifest.json").read_bytes())
-            if manifest["release"] in COMPATIBLE_RUNTIME:
+            if manifest["release"] in COMPATIBLE_RUNTIME or manifest["release"].endswith(f"-ort{RUNTIME_VERSION}-v5"):
                 previous_files = [Path(name) for name in manifest["files"] if name.startswith("packages/")]
         except (OSError, ValueError, KeyError, TypeError):
             pass
@@ -254,7 +246,7 @@ def install(root, check_stop, log):
     except BaseException:
         shutil.rmtree(bundle, ignore_errors=True)
         raise
-    log("ONNX 推理（CPU）安装完成，离线推理自检通过")
+    log("ONNX 推理（CPU）安装完成，初／NIA 与 HIF 双模型自检通过")
 
 
 def model_idol_archetypes(bundle):
@@ -292,9 +284,9 @@ def validate_prediction(obs, result):
         raise ValueError("ONNX 返回无效得分分位数")
 
 
-def check_golden(policy, bundle):
+def check_golden(policy, bundle, model=POLICY_MODEL):
     """安装和启动均使用上游固定样例核对模型、编码器及 master 的组合。"""
-    cases = [case for case in json.loads((bundle / "examples/golden.json").read_bytes()) if case["model"] == POLICY_MODEL]
+    cases = [case for case in json.loads((bundle / "examples/golden.json").read_bytes()) if case["model"] == model]
     if len(cases) != 4:
         raise ValueError("ONNX 自检样例不完整")
     for case in cases:
@@ -312,15 +304,22 @@ def worker_main(bundle):
     from gkms_uinet import Policy
 
     capabilities = json.loads((bundle / "gkms_uinet/data/capabilities.json").read_bytes())
-    if capabilities["protocol"] != "uiobs.v2" or capabilities["master"]["commit"] != MASTER_REV:
+    if capabilities["protocol"] != "uiobs.v2" or capabilities["master"]["commit"] != VERSION["training_master"]:
         raise ValueError("ONNX 能力清单与客户端不一致")
-    supported = capabilities["models"][POLICY_MODEL]["exam.produce"]
-    policy = Policy(bundle / POLICY_MODEL, bundle / "master", threads=2)
-    policy.f._arch = model_idol_archetypes(bundle)
-    check_golden(policy, bundle)
+    policies = {}
+    arch = model_idol_archetypes(bundle)
+    for model in MODEL_PATHS:
+        policy = Policy(bundle / model, bundle / "master", threads=2)
+        policy.f._arch = arch
+        check_golden(policy, bundle, model)
+        for produce in capabilities["models"][model]["exam.produce"]:
+            if produce in policies:
+                raise ValueError(f"重复的剧本映射：{produce}")
+            policies[produce] = policy
 
     def predict(obs):
-        if obs["exam"]["produce"] not in supported:
+        policy = policies.get(obs["exam"]["produce"])
+        if policy is None:
             raise ValueError(f"ONNX 模型不支持剧本：{obs['exam']['produce']}")
         if policy.f.arch(obs["exam"]["idol"]) not in policy.f.v.ix["arch"]:
             raise ValueError(f"模型没有实际偶像卡的流派映射：{obs['exam']['idol']}")

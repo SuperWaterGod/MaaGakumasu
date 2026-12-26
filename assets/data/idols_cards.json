@@ -13,7 +13,11 @@
       "Vi": 70,
       "体力": 31,
       "奖励加成": 12.0,
-      "登场日期": "2026/11/27"
+      "登场日期": "2026/11/27",
+      "idolCardId": "i_card-atbm-3-020",
+      "planType": "ProducePlanType_Plan1",
+      "examEffectType": "ProduceExamEffectType_ExamLessonBuff",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-i_card-atbm-3-020"
     },
     {
       "卡片名称": "雨夜燕(ガラクタロード)",
@@ -99,7 +103,11 @@
       "Vi": 75,
       "体力": 27,
       "奖励加成": 22.0,
-      "登场日期": "2026/12/26"
+      "登场日期": "2026/12/26",
+      "idolCardId": "i_card-fktn-3-018",
+      "planType": "ProducePlanType_Plan2",
+      "examEffectType": "ProduceExamEffectType_ExamCardPlayAggressive",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-i_card-fktn-3-018"
     },
     {
       "卡片名称": "藤田ことね(GO MY WAY!!)",
@@ -689,7 +697,11 @@
       "Vi": 60,
       "体力": 30,
       "奖励加成": 12.0,
-      "登场日期": "2026/12/26"
+      "登场日期": "2026/12/26",
+      "idolCardId": "i_card-hume-3-020",
+      "planType": "ProducePlanType_Plan1",
+      "examEffectType": "ProduceExamEffectType_ExamParameterBuff",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-i_card-hume-3-020"
     },
     {
       "卡片名称": "花海佑芽(Agitato)",
@@ -1207,7 +1219,11 @@
       "Vi": 80,
       "体力": 27,
       "奖励加成": 16.0,
-      "登场日期": "2026/12/15"
+      "登场日期": "2026/12/15",
+      "idolCardId": "i_card-hmsz-3-022",
+      "planType": "ProducePlanType_Plan2",
+      "examEffectType": "ProduceExamEffectType_ExamCardPlayAggressive",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-i_card-hmsz-3-022"
     },
     {
       "卡片名称": "秦谷美鈴(ガラクタロード)",
@@ -1383,7 +1399,11 @@
       "Vi": 55,
       "体力": 31,
       "奖励加成": 18.0,
-      "登场日期": "2026/11/27"
+      "登场日期": "2026/11/27",
+      "idolCardId": "i_card-amao-3-023",
+      "planType": "ProducePlanType_Plan3",
+      "examEffectType": "ProduceExamEffectType_ExamConcentration",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-i_card-amao-3-023"
     },
     {
       "卡片名称": "有村麻央(標)",
@@ -1559,7 +1579,11 @@
       "Vi": 55,
       "体力": 30,
       "奖励加成": 6.0,
-      "登场日期": "2026/12/08"
+      "登场日期": "2026/12/08",
+      "idolCardId": "i_card-ttmr-3-019",
+      "planType": "ProducePlanType_Plan1",
+      "examEffectType": "ProduceExamEffectType_ExamLessonBuff",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-i_card-ttmr-3-019"
     },
     {
       "卡片名称": "月村手毬(「ねえ、言っちゃうよ。」)",
@@ -1753,7 +1777,11 @@
       "Vi": 55,
       "体力": 30,
       "奖励加成": 21.0,
-      "登场日期": "2026/12/08"
+      "登场日期": "2026/12/08",
+      "idolCardId": "i_card-hrnm-3-019",
+      "planType": "ProducePlanType_Plan1",
+      "examEffectType": "ProduceExamEffectType_ExamLessonBuff",
+      "produceStepAuditionDifficultyId": "p_step_audition_difficulty-i_card-hrnm-3-019"
     },
     {
       "卡片名称": "姫崎莉波(SUGAR FLAVOR)",

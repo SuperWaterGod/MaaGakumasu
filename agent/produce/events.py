@@ -10,8 +10,8 @@ from maa.custom_action import CustomAction
 from utils.task_control import wait_running, double_click_running
 from maa.agent.agent_server import AgentServer
 
-from .capture import produce_onnx_enabled
 from .state import produce_observation, read_produce_health, read_produce_attributes
+from .capture import produce_onnx_enabled
 from .console import format_operation, route_detail_rows
 from .sessions import SESSIONS
 
@@ -88,7 +88,7 @@ class ProduceChooseEventBase(CustomAction):
             exam, days = self._exam_countdown(context, image)
             policy = session["capture"].selection if session else None
             if session and exam:
-                session["hif_exam_round"] = exam
+                session["hif_exam_round"] = session["state"]["hif_exam_round"] = exam
             route = {"days": days, "exam": exam,
                      "sources": policy.conversion_count() if policy and policy.conversion_role else None}
         best_event = self._choose_best_event(suggestion, health_data, points, score, events, **route)

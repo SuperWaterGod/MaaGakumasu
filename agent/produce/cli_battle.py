@@ -1,4 +1,4 @@
-"""NIA 试镜观测、增量会话与单场执行控制。不注册动作或加载原生库。"""
+"""初、NIA 与 HIF 试镜观测、增量会话与单场执行控制。不注册动作或加载原生库。"""
 
 import time
 import unicodedata
@@ -325,12 +325,19 @@ def _opening_permils(state, panel):
 
 
 def opening_loadout(observed, details, rows, *, audition_number, parameters, allow_grid=False):
-    """导入 NIA PRO 感性、理性首回合编成，缺失信息交回调用方。"""
+    """导入已确认的感性、理性首回合编成，保留不同剧本的实际考试阶段。"""
     frame = BattleFrame.read(observed, rows)
     ring = observed["battle_state"]["turn_ring"]
     idol = observed["idol_card"]
     stage = details["audition_index"]
-    if (details["produce"] != "produce-004" or stage not in _STEPS or idol["planType"] not in ("ProducePlanType_Plan1", "ProducePlanType_Plan2")
+    produce = details["produce"]
+    if produce not in {"produce-001", "produce-002", "produce-003", "produce-004", "produce-005", "produce-007", "produce-008"}:
+        raise BattleConflict("未知的试镜剧本")
+    if produce not in {"produce-004", "produce-005", "produce-007"} and stage == 2:
+        raise BattleConflict("当前剧本没有第二次中间试镜")
+    if produce in {"produce-007", "produce-008"} and audition_number != 1:
+        raise BattleConflict("HIF 不支持切换试镜档位")
+    if (stage not in _STEPS or idol["planType"] not in ("ProducePlanType_Plan1", "ProducePlanType_Plan2")
             or frame.turn != 1 or details["turn"] != 1 or details["played"] or len(ring["remaining_types"]) != ring["limit"]):
         raise BattleConflict("当前编成或回合超出首次建档范围")
     piles = details["piles"]
@@ -349,15 +356,16 @@ def opening_loadout(observed, details, rows, *, audition_number, parameters, all
         if card.get("g") != [] or card.get("c") != []:
             raise BattleConflict("暂不导入未核实或带成长、改造的卡牌")
     cards.extend({"produce_card_id": card["id"], "current_upgrade_count": card["u"]} for card in piles["deck"])
+    min_stamina = 0 if produce in {"produce-007", "produce-008"} else 1
     if (type(audition_number) is not int or audition_number < 1 or set(parameters) != {1, 2, 3}
             or any(type(v) is not int or v < 0 for v in parameters.values())
-            or "stamina" not in frame.gauges or not 0 < frame.gauges["stamina"] <= observed["max_stamina"]):
+            or "stamina" not in frame.gauges or not min_stamina <= frame.gauges["stamina"] <= observed["max_stamina"]):
         raise BattleConflict("试镜档位、属性、倍率或体力未核实")
     if not cards or not ring["remaining_types"] or any(t not in (1, 2, 3) for t in ring["remaining_types"]):
         raise BattleConflict("牌组或审查日程不完整")
     items = [_single_key(rows, key, "ProduceItem")["id"] for key in details["item_inventory"]["catalog_ids"]]
     return {
-        "schema": "gkms.exam_loadout.v1", "produce_id": details["produce"], "step_type": _STEPS[stage],
+        "schema": "gkms.exam_loadout.v1", "produce_id": produce, "step_type": _STEPS[stage],
         "audition_number": audition_number, "idol_card_id": idol["idolCardId"], "parameters": parameters,
         "score_bonus_permils": _opening_permils(observed["battle_state"], details["permil"]),
         "starting_stamina": frame.gauges["stamina"], "max_stamina": observed["max_stamina"],

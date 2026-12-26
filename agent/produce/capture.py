@@ -30,7 +30,7 @@ def produce_onnx_enabled(context):
 
 def produce_battle_rules_enabled(context):
     """完整模式默认使用流派策略，旧配置也沿用此默认值。"""
-    return not produce_fast_mode(context) and (context.get_node_data("Produce") or {}).get("attach", {}).get("battle_strategy") not in ("game", "onnx")
+    return not produce_fast_mode(context) and (context.get_node_data("Produce") or {}).get("attach", {}).get("battle_strategy") != "game"
 
 
 class DecisionCapture:
@@ -88,6 +88,7 @@ class DecisionCapture:
         self._console_event = None
         self._analysis = None
         self._battle_reader = None
+        self.battle_vision = self.skill_catalog = None
         self._battle_observer = None
         self._battle_verifier = None
         self.reward_reader = None
@@ -201,6 +202,8 @@ class DecisionCapture:
             verified = (bindings.get("idol_selection_enabled") and not skip) or self._manifest["metadata"].get("resumed_verified_idol")
             actual = self._manifest["metadata"].get("observed_idol_card") or {}
             actual_pid, self._idol_card = song_identity(idols, actual.get("idol"), actual.get("song"))
+            if not self._idol_card and (verified or bindings.get("difficulty") == "本战"):
+                actual_pid, self._idol_card = song_identity(idols, idol.get("idol_name"), idol.get("song_name"))
             self._intrinsic_items = intrinsic_battle_items(self.selection.rows, actual_pid)
             if len(difficulty) == 1 and produce_battle_rules_enabled(context):
                 try:
@@ -215,8 +218,10 @@ class DecisionCapture:
             return self.selection
 
         try:
-            def bind_battle(observer, verifier, ocr):
-                self._panel_ocr = ocr
+            def bind_battle(observer, verifier, vision, catalog):
+                self.battle_vision = vision
+                self.skill_catalog = catalog
+                self._panel_ocr = vision._read_title
                 self._battle_observer = observer
                 self._battle_verifier = verifier
 
@@ -235,6 +240,7 @@ class DecisionCapture:
     def _read_battle(self, reader, context, *args):
         if self._closed or self._analyzing or self._analysis is None or reader is None:
             return None
+        previous = self.context
         self.context = context
         self._analyzing = True
         try:
@@ -243,7 +249,7 @@ class DecisionCapture:
             LOGGER.exception("读取战斗画面失败，继续当前任务")
             return None
         finally:
-            self.context = None
+            self.context = previous
             self._analyzing = False
 
     def read_battle(self, image, candidates=None, *, context, include_item_conditions=True, current=None):
@@ -555,6 +561,7 @@ class DecisionCapture:
                 LOGGER.exception("记录识别收尾失败")
             self._analysis = None
         self._battle_reader = None
+        self.battle_vision = self.skill_catalog = None
         self._battle_observer = None
         self._battle_verifier = None
         self._manifest.update(status="closed", stop_reason=reason, ended_at=datetime.now(timezone.utc).isoformat())

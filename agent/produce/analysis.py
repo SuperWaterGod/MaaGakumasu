@@ -730,7 +730,7 @@ def analyze_stream(directory, resource, database, aliases=None, *, context=None,
             return vision.verify_battle_target(image, state, target, decision_frame[0] if decision_frame else None)
 
         if on_battle_observer:
-            on_battle_observer(observe, verify, vision._read_title)
+            on_battle_observer(observe, verify, vision, catalog)
         if reward_reader.icons:
             reward_reader.icons.recognize = vision.recognize
         vision.state_reader = BattleStateReader(state_templates, vision._read_title, vision.match_buff_templates, resource / "image")

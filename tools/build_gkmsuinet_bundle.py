@@ -10,7 +10,7 @@ import subprocess
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "agent"))
-from produce.onnx_runtime import MODEL, VERSION, MASTER_REV, POLICY_REV, POLICY_DATA, NATIVE_EXAMS, POLICY_MODEL, policy_assets
+from produce.onnx_runtime import VERSION, MASTER_REV, POLICY_REV, MODEL_PATHS, POLICY_DATA, NATIVE_EXAMS, policy_assets
 
 POLICY_FILES = VERSION["policy_files"]
 TABLES = VERSION["master_tables_sha256"]
@@ -132,7 +132,7 @@ def build(source, output):
         if digest != VERSION["manifest_sha256"]:
             raise ValueError(f"生成清单 SHA-256 不符：{digest}")
         for name in files:
-            dest = output / MODEL if name == POLICY_MODEL else output / POLICY_DATA / name
+            dest = output / MODEL_PATHS.get(name, POLICY_DATA / name)
             dest.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(stage / name, dest)
         (output / POLICY_DATA / "files.json").write_bytes(manifest)
@@ -169,5 +169,5 @@ if __name__ == "__main__":
                 urls[f"{table}.yaml"] = f"https://raw.githubusercontent.com/vertesan/gakumasu-diff/{MASTER_REV}/{table}.yaml"
             for name, url in urls.items():
                 (source / name).parent.mkdir(parents=True, exist_ok=True)
-                subprocess.run(["curl", "--fail", "--location", "--retry", "3", "--output", str(source / name), url], check=True)
+                subprocess.run(["curl", "--fail", "--location", "--retry", "3", "--retry-all-errors", "--output", str(source / name), url], check=True)
             build(source, args.output)

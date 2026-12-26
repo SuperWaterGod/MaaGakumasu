@@ -1,0 +1,179 @@
+--- a/api.cpp
++++ b/api.cpp
+@@ -37,6 +37,20 @@
+ GK_API int gk_exam_rules_version(void) { return 91; }
+ GK_API int gk_state_size(void) { return (int)sizeof(GkmsState); }
+ // the native session binding (native/native_session.py); gk_api_version rises with every change to these calls.
++static thread_local bool observed_open = false;
++GK_API void lab_open_mode(int enabled) { observed_open = enabled != 0; }
++// 观测模式：调用方负责在使用后丢弃冲突副本，不允许将未消费的结果用于下一步。
++GK_API int lab_set_draws(void *ptr, int n, const int32_t *ids, const int32_t *bases, const int32_t *support) {
++    Core *c = (Core*)ptr;
++    if (!c || n < 0 || n > 16 || c->observed_n != c->observed_at || c->observed_applied != c->observed_at) return 0;
++    for (int i = 0; i < n; i++) {
++        if (ids[i] < 0 || bases[i] < 0 || (support[i]<0 || support[i]>GKMS_MAX_SUPPORT_UP)) return 0;
++        c->observed_ids[i] = ids[i]; c->observed_base[i] = bases[i]; c->observed_support[i]=support[i]; c->observed_tier[i]=-1;
++    }
++    c->observed_n=n; c->observed_at=0; c->observed_applied=0;
++    return 1;
++}
++GK_API int lab_consumed(void *ptr) { return ((Core*)ptr)->observed_applied; }
+ GK_API int gk_api_version(void) { return 6; }
+ GK_API const char *gk_notice(void) { return "Copyright (C) 2026 花吹雪また一年P d9fcd586c1e97ee7b0054839de6574b5"; }
+ GK_API int gk_bind_log_size(void) { return (int)sizeof(BindLog); }
+@@ -67,9 +81,25 @@
+ GK_API int gk_open(void *core, const OpenDesc *d) {
+     Core *c = (Core *)core;
+     if (c->g.d_initialized || c->g.s_turn != 0) return 2;
+-    c->open = d;
+-    session_start_turn(c);
+-    c->open = 0;
++    if (!observed_open) {
++        c->open = d;
++        session_start_turn(c);
++        c->open = 0;
++        return c->unsup ? 1 : 0;
++    }
++    // 仅安装后续可用的道具触发器。首回合的实际牌区、行动数和属性由观测写入。
++    open_statuses(c,d);
++    if (c->unsup) return 1;
++    ExamStateP *S=ST(c);
++    if (S->n_pending_installs) return 2;
++    c->g.d_initialized=1;
++    c->g.s_turn=c->g.d_current_turn=S->turn=1;
++    S->_exam_start_dispatched=1;
++    S->_in_turn_start=1;
++    S->_wire_snapshot_turn=0;
++    S->stance_lock_passing_turn_start=1;
++    S->turn_playable_base=1;
++
+     return c->unsup ? 1 : 0;
+ }
+ GK_API int gk_open_desc_size(void) { return (int)sizeof(OpenDesc); }
+@@ -420,3 +450,37 @@
+     return gkprod::forecast_call(I, ni, D, nd, out_d, out_i, out_d_cap, out_i_cap);
+ }
+ }
++
++extern "C" GK_API int lab_draw_tiers(void *ptr, int n, const int32_t *tiers) {
++    Core *c=(Core*)ptr;
++    if(!c || n<0 || n>16 || n!=c->observed_n || c->observed_at) return 0;
++    for(int i=0;i<n;i++) c->observed_tier[i]=tiers[i];
++    return 1;
++}
++
++extern "C" GK_API int lab_observed_counts(void *ptr) {
++    Core *c=(Core*)ptr;
++    if(!c || c->g.s_turn!=1 || ST(c)->play_count!=0) return 2;
++    ExamStateP *S=ST(c);
++    for(int phase: {6,28,27,21,4}){
++    // 只记账开场必触发的道具，不能重复执行它的效果。
++    int16_t chosen[MAX_SEL];
++    int n=select_triggers(c,phase,0,phase==21?1:0,chosen);
++    for(int i=0;i<n && !c->unsup;i++){
++        TES *t=&S->tes[chosen[i]];
++        ++t->spent_total;
++        ++t->spent_in_turn;
++        if(map_has(&S->trigger_effect_limits,t->enchant_id))
++            map_set(&S->trigger_effect_spent_totals,t->enchant_id,t->spent_total,c);
++    }
++    }
++    return c->unsup?1:0;
++}
++extern "C" GK_API int lab_observed_trigger(void *ptr, int32_t sid) {
++    Core *c=(Core*)ptr;
++    if(!c || !c->g.d_initialized || c->g.s_turn!=1 || ST(c)->play_count!=0) return 2;
++    if(sid<0) return 0;
++    for(int i=0;i<ST(c)->n_tes;i++) if(ST(c)->tes[i].enchant_id==sid) return 0;
++    install_trigger(c,sid,NONE,-1,NONE,1,-1);
++    return c->unsup?1:0;
++}
+--- a/core_base.h
++++ b/core_base.h
+@@ -192,6 +192,9 @@
+     int32_t running_tes;
+     int32_t trigger_commands_enabled;
+     int32_t support_rolls_off;
++    // 观测模式：只在指定副本的一次动作内消费观测结果，不写入原生存档。
++    int32_t observed_n, observed_at, observed_ids[16], observed_base[16];
++    int32_t observed_tier[16], observed_support[16], observed_slot[16], observed_applied;
+     int32_t move_defer;
+     int32_t move_draining;
+     int32_t live_hand_valid; int32_t n_live_hand; CardNo live_hand[16];
+--- a/core_deck.h
++++ b/core_deck.h
+@@ -83,7 +83,21 @@
+             cd->temporary_upgrade_count = 1;
+             refresh_card(c, slots[i]);
+         }
+-        consume_support_rolls(c, slots[i]);
++        int obs = c->observed_applied;
++        if (obs < c->observed_at && c->observed_slot[obs] == slots[i]) {
++            // 来源未识别。用原生空引用表示未知，离手恢复仍由原生逻辑完成。
++
++            int stacks = c->observed_support[obs];
++            if (cd->n_support_upgrade_ids) { UNSUP(c,obs); return; }
++            for(int layer=0;layer<stacks;layer++) {
++                if(!tier_exists(c,cd->produce_card_id,cd->current_upgrade_count+1)) {
++                    UNSUP(c,obs); return;
++                }
++                cd->support_upgrade_ids[cd->n_support_upgrade_ids++] = -1;
++                refresh_card(c,slots[i]);
++            }
++            c->observed_applied++;
++        } else consume_support_rolls(c, slots[i]);
+         queue_move_effects(c, slots[i]);
+     }
+ }
+@@ -94,7 +108,26 @@
+     while (nd < count) {
+         int take = count - nd;
+         if (take > zlen(c, Z_DECK)) take = zlen(c, Z_DECK);
+-        for (int i = 0; i < take; i++) out[nd++] = (int16_t)zpop(c, Z_DECK, 0);
++        for (int i = 0; i < take; i++) {
++            int at = 0;
++            if (c->observed_n) {
++                int j = c->observed_at;
++                if (j >= c->observed_n) { UNSUP(c, j); return nd; }
++                at = -1;
++                for (int k=0; k<zlen(c,Z_DECK); k++) {
++                    const Card *cd=&c->g.cards[zget(c,Z_DECK,k)];
++                    if (cd->produce_card_id != c->observed_ids[j] || cd->base_upgrade_count != c->observed_base[j]) continue;
++                    if (c->observed_tier[j]>=0 && cd->current_upgrade_count!=c->observed_tier[j]) continue;
++                    if (at>=0 && c->g.cards[zget(c,Z_DECK,at)].current_upgrade_count!=cd->current_upgrade_count) {
++                        UNSUP(c, j); return nd;
++                    }
++                    at=k;
++                }
++                if (at<0) { UNSUP(c, j); return nd; }
++                c->observed_slot[c->observed_at++] = zget(c,Z_DECK,at);
++            }
++            out[nd++] = (int16_t)zpop(c, Z_DECK, at);
++        }
+         if (nd < count) {
+             int ng = zlen(c, Z_GRAVE);
+             for (int i = 0; i < ng; i++) zappend(c, Z_DECK, zget(c, Z_GRAVE, i));
+--- a/core_effects.h
++++ b/core_effects.h
+@@ -532,11 +532,21 @@
+     for (int i = 0; i < count; i++) {
+         rng_signed_key(c);
+         const Cand *cd = &cand[order[i]];
++        if ((mp==0 || mp==1) && c->observed_n) {
++            int j=c->observed_at;
++            if (j>=c->observed_n || count!=1 || shortage) { UNSUP(c,j); return; }
++            cd=nullptr;
++            for (int k=0; k<nc; k++) {
++                if(cand[k].card==c->observed_ids[j] && cand[k].upg==c->observed_base[j]) { cd=&cand[k]; break; }
++            }
++            if (!cd) { UNSUP(c,j); return; }
++        }
+         if (mp == 4) { if (made) UNSUP_RET(c, mp, ); create_card_deck_random(c, cd->card, cd->upg); }
+         else if (mp == 0 || mp == 1) {
+             int s = new_card(c, cd->card, cd->upg);
+             if (s < 0) return;
+             if (nhb >= 256) UNSUP_RET(c, nhb, );
++            if(c->observed_n) c->observed_slot[c->observed_at++]=s;
+             hand_bound[nhb++] = (int16_t)s;
+         }
+         else { UNSUP_RET(c, mp, ); }

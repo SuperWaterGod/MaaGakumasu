@@ -177,7 +177,20 @@ class ProduceResourcesReady(CustomAction):
         if produce_fast_mode(context):
             return not context.tasker.stopping
         if produce_onnx_enabled(context):
-            return onnx_runtime.report_failure(context, onnx_runtime.LIVE_POLICY_UNAVAILABLE, logger.error, install_hint=False)
+            from produce.cli_native import load_engine
+
+            data = data_directory(ROOT)
+            try:
+                load_engine(data / "gkms-cli")
+            except Exception as exc:
+                onnx_runtime.close_worker()
+                message = f"GakumasCLI 校验失败（{exc}），请从同平台同版本客户端补齐 data/gkms-cli"
+                return onnx_runtime.report_failure(context, message, logger.error, install_hint=False)
+            try:
+                onnx_runtime.prepare(data / "gkmsuinet", require_current=True)
+            except Exception as exc:
+                onnx_runtime.close_worker()
+                return onnx_runtime.report_failure(context, exc, logger.error)
         use_rules = produce_battle_rules_enabled(context)
         produce_resources_status.cache_clear()
         load_gallery.cache_clear()

@@ -16,6 +16,7 @@ on:
       - "assets/**"
       - "**.py"
       - "agent/produce/onnx_version.json"
+      - "tools/gakumas_observed.patch"
       - "config.template.json"
   pull_request:
     branches:
@@ -28,6 +29,7 @@ on:
       - "assets/**"
       - "**.py"
       - "agent/produce/onnx_version.json"
+      - "tools/gakumas_observed.patch"
       - "config.template.json"
   workflow_dispatch:
 
@@ -127,7 +129,9 @@ jobs:
           path: build-databases/payload
 
       - name: Build GKMSUINet assets
-        run: python tools/build_gkmsuinet_bundle.py --output build-policy
+        run: |
+          python tools/build_gkmsuinet_bundle.py --output build-policy
+          python -B tools/build_gakumas_cli.py --output build-policy
       - uses: actions/upload-artifact@v7
         with:
           name: gkmsuinet-assets
@@ -158,6 +162,15 @@ jobs:
         with:
           name: gkmsuinet-assets
           path: assets
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Build GakumasCLI observation core
+        shell: bash
+        run: |
+          python -m pip install ziglang==0.13.0
+          python -B tools/build_gakumas_cli.py --native-only --target "${{ matrix.arch }}-windows-gnu"
 
       - name: Resolve MaaFramework version
         id: maa_version
@@ -353,6 +366,15 @@ jobs:
         with:
           name: gkmsuinet-assets
           path: assets
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Build GakumasCLI observation core
+        shell: bash
+        run: |
+          python -m pip install ziglang==0.13.0
+          python -B tools/build_gakumas_cli.py --native-only --target "${{ matrix.arch }}-${{ matrix.target == 'linux' && 'linux-gnu' || 'macos' }}"
 
       - name: Resolve MaaFramework version
         id: maa_version

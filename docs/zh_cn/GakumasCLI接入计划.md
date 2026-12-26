@@ -2,16 +2,16 @@
 
 ## 当前范围
 
-**正式客户端尚未开放 ONNX 自动出牌。** 实验由 MaaGakumasuLab 注入控制器和原生核心。客户端入口、模块职责和回执规则见 [开发相关](开发相关.md#gkmsuinet-接入)，模型字段与离线校验见 [GKMSUINet 接口约定](GKMSUINet接口约定.md)。
+完整模式的实验性 ONNX 策略已接入客户端，按场次创建控制器并加载随包原生核心。客户端入口、模块职责和回执规则见 [开发相关](开发相关.md#gkmsuinet-接入)，模型字段与离线校验见 [GKMSUINet 接口约定](GKMSUINet接口约定.md)。
 
-第三次重构采用每场试镜独立建档、主画面增量观测、模拟器按实际动作推进的方式。GKMSUINet 从合法动作中选择出牌、使用饮料或结束回合。培育路线、商店、奖励和试镜选档仍由原流程处理。
+客户端采用每场试镜独立建档、主画面增量观测、模拟器按实际动作推进的方式。GKMSUINet 从合法动作中选择出牌、使用饮料或结束回合。培育路线、商店、奖励和试镜选档仍由原流程处理。
 
 | 范围 | 当前能力与限制 |
 | --- | --- |
-| Lab 整局运行 | 已打通日服 NIA PRO 月村手毬《雨上がりのアイリス》从主页到结算返回的流程。自动选择最高可参加档，记录选择页属性、体力上限和实际档位。单一配置跑通不能证明其他流派或平台稳定。 |
+| 剧本 | 初 REGULAR／PRO／MASTER 和 NIA PRO／MASTER 使用 2.1hn。HIF 预选拔与本战使用 2.1，按场次独立核实开局。课程和非凡编成沿用流派策略。 |
 | 开场建档 | 适配器接受感性和理性编成。实验从首回合零分、尚未操作的画面开始，导入已结算的开场状态，跳过重复洗牌、抽牌和开场效果。需核对属性日程、倍率、道具余量和起手实体。 |
 | 培育中途开始 | 有本场选择页及完整开场信息即可从下一场试镜建档，不要求从培育第一周持续记录。缺少开场记录时不支持直接接管已出牌的战斗。 |
-| 同场续跑 | 核对培育会话、试镜和档位，用开场记录及连续输入日志重建原生会话。最后一条待确认输入由现场新画面核实，重放历史时不向设备发送操作。 |
+| 同场续跑 | 正式入口不恢复已操作的模型会话。Lab 可用开场记录及连续输入日志重建原生会话，重放历史时不向设备发送操作。 |
 | 失败重试 | NIA PRO 实验配置开启同档重试。流水线确认重试后新建会话，分别记录首次与重试成绩。失败后重新接管仍需实机验证。 |
 
 ## 状态同步边界
@@ -20,16 +20,16 @@
 - **回合环**在属性文字漏读、剩余回合读数可信且倍率可读时，用倍率栏底色核验色环。底色不覆盖已有文字，也不单独决定回合数。
 - **可见状态**可用稳定读数修正模型请求中的分数、体力、元气及可见增益。短暂缺失时沿用有依据的模拟值，不反推隐藏触发次数，也不逐步重开详情面板。
 - **抽牌与洗牌**按后图确认新增手牌，覆盖同回合保序、明确触发的整手交换和无保留换回合。普通抽牌从真实来源牌区匹配已有实体，区分原等级和临时强化。随机生成另查原生候选池。
-- **支援强化**在遮挡时允许估计等级，同回合优先保留手牌，换回合优先山札。遮挡解除后，Lab 可用完整标题、支援图标和蓝色加号核验缺失层数。单次漏读不扣层。
+- **支援强化**在遮挡时允许估计等级，同回合优先保留手牌，换回合优先山札。遮挡解除后，可用完整标题、支援图标和蓝色加号核验缺失层数。单次漏读不扣层。
 - **出牌后复核**仅对等级被遮挡且未识别到支援的牌，在出牌前分数和好调与模拟一致、出牌后出现低估时，尝试在副本上增加一层支援并重演实际动作。分数、好调、可读的集中和体力、元气、回合、手牌顺序及饮料须与后图一致。复核不重发输入，也不更改先前的模型请求。
-- **未解冲突**若影响合法性或无法确认已发输入，停止并保留现场。修复后先离线重放断点，再从同一画面继续。发生暂停的整局单独统计，即使续跑成功也不计为无暂停通过。
+- **未解冲突**若影响合法性或无法确认已发输入，停止并保留现场。可在 Lab 离线重放断点。发生暂停的整局单独统计，即使续跑成功也不计为无暂停通过。
 
 ## 后续验证
 
 1. **连续运行与恢复。** 重复验证完整培育，覆盖同档失败重试、进程中断、重复回执、迟到建议、动画超时及缺少记录。检查旧会话不会向新尝试发送动作。
 2. **牌区与效果。** 核对开场连锁、支援来源与次数、同名不同强化、保留、成长与改造、随机生成、二次选牌和追加回合。分别统计缩略图命中、详情回退、滑动与识别耗时。
-3. **适配范围。** 先换偶像和流派，再扩展到 NIA MASTER 与初的课程及考试。新卡先核对数据库、图标、master、模型词表和 CLI 机制。日文、简中和繁中分别验证，不能仅靠候选词宣布支持。
-4. **发布准备。** 对照同歌曲、难度、支援和回忆下的游戏推荐及流派策略。验证原生库、模型和数据版本兼容性、安装升级及损坏恢复。开放入口前单独审阅打包、依赖、CI、降级开关与提示，同步任务配置和简繁文案。
+3. **适配范围。** 分别验证初、NIA、HIF 的不同偶像和流派，重点核对本战两轮切换与重试。新卡先核对数据库、图标、master、模型词表和 CLI 机制。日文、简中和繁中分别验证，不能仅靠候选词宣布支持。
+4. **发布准备。** 对照同歌曲、难度、支援和回忆下的游戏推荐及流派策略。验证原生库、模型和数据版本兼容性、安装升级及损坏恢复。发布前单独审阅打包、依赖、CI、降级开关与提示，同步任务配置和简繁文案。
 
 ### 验收口径
 
@@ -44,15 +44,15 @@
 
 ## 上游基线与限制
 
-候选基线为 [GKMSMainWheel Ver1.1，规则 77](https://github.com/yuzeis/GKMSMainWheel/tree/8e14d763fc7152d54d7fb895257fb1207c79bb81)。Lab 使用专用观测核心。升级时复核来源、许可证、完整 master、原生布局、绑定和 UIObs 兼容性。
+基线为 [GKMSMainWheel Ver1.2，规则 91，布局 27](https://github.com/yuzeis/GKMSMainWheel/tree/bc19841015e72d59d8569cc30255a155b9ae2ba3)。使用 AGPL-3.0-or-later 授权的上游源码构建，观测补丁与源码一同打包。升级时复核来源、许可证、完整 master、原生布局、绑定和 UIObs 兼容性。
 
 - 通过 `scenario/exam_loadout.py::build_produce_exam_session` 创建考试会话，使用 `NativeExamSession` 的合法动作、克隆与推进接口。由 `GKMSUINet/uinet/uiobs.py::from_session` 转换为模型输入，不向策略暴露隐藏牌序。
 - `gkms.exam.observe_import.v1` 只导入部分字段。缺失值可能沿用旧状态，缺少实体时可能生成新卡，不能完整恢复成长、改造、效果期限、预约、道具次数和累计计数。原生快照也依赖版本、静态配置、引用表和队列，不能直接作为跨版本存档。
 
 ## 官方源码与复核入口
 
-- [GKMSMainWheel README](https://github.com/yuzeis/GKMSMainWheel/blob/8e14d763fc7152d54d7fb895257fb1207c79bb81/README.md)：规则 77、构建、数据与许可证。
-- [原生会话](https://github.com/yuzeis/GKMSMainWheel/blob/8e14d763fc7152d54d7fb895257fb1207c79bb81/GakumasCLI/native/native_session.py)、[布局](https://github.com/yuzeis/GKMSMainWheel/blob/8e14d763fc7152d54d7fb895257fb1207c79bb81/GakumasCLI/native/layout.py)：会话操作、保存恢复与版本。
-- [观测导入](https://github.com/yuzeis/GKMSMainWheel/blob/8e14d763fc7152d54d7fb895257fb1207c79bb81/GakumasCLI/scenario/observe_import.py)、[对应测试](https://github.com/yuzeis/GKMSMainWheel/blob/8e14d763fc7152d54d7fb895257fb1207c79bb81/tests/test_observe_import.py)：部分字段范围与现有测试边界。
-- [初适配](https://github.com/yuzeis/GKMSMainWheel/blob/8e14d763fc7152d54d7fb895257fb1207c79bb81/GakumasCLI/scenario/hajime.py)、[NIA 适配](https://github.com/yuzeis/GKMSMainWheel/blob/8e14d763fc7152d54d7fb895257fb1207c79bb81/GakumasCLI/scenario/nia.py)、[考试构建](https://github.com/yuzeis/GKMSMainWheel/blob/8e14d763fc7152d54d7fb895257fb1207c79bb81/GakumasCLI/scenario/exam_loadout.py)。
+- [GKMSMainWheel README](https://github.com/yuzeis/GKMSMainWheel/blob/bc19841015e72d59d8569cc30255a155b9ae2ba3/README.md)：规则 91、构建、数据与许可证。
+- [原生会话](https://github.com/yuzeis/GKMSMainWheel/blob/bc19841015e72d59d8569cc30255a155b9ae2ba3/GakumasCLI/native/native_session.py)、[布局](https://github.com/yuzeis/GKMSMainWheel/blob/bc19841015e72d59d8569cc30255a155b9ae2ba3/GakumasCLI/native/layout.py)：会话操作、保存恢复与版本。
+- [观测导入](https://github.com/yuzeis/GKMSMainWheel/blob/bc19841015e72d59d8569cc30255a155b9ae2ba3/GakumasCLI/scenario/observe_import.py)、[对应测试](https://github.com/yuzeis/GKMSMainWheel/blob/bc19841015e72d59d8569cc30255a155b9ae2ba3/tests/test_observe_import.py)：部分字段范围与现有测试边界。
+- [初适配](https://github.com/yuzeis/GKMSMainWheel/blob/bc19841015e72d59d8569cc30255a155b9ae2ba3/GakumasCLI/scenario/hajime.py)、[NIA 适配](https://github.com/yuzeis/GKMSMainWheel/blob/bc19841015e72d59d8569cc30255a155b9ae2ba3/GakumasCLI/scenario/nia.py)、[考试构建](https://github.com/yuzeis/GKMSMainWheel/blob/bc19841015e72d59d8569cc30255a155b9ae2ba3/GakumasCLI/scenario/exam_loadout.py)。
 - [GKMSUINet 输入约定](GKMSUINet接口约定.md)：模型字段、编码与兼容性校验。
