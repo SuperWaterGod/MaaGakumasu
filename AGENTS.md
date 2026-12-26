@@ -117,7 +117,7 @@ git diff --check
   - 培育阶段：事件选择、卡牌选择、饮料、道具、商店、强化、考试失败和结束流程。
   - 路线识别：初/NIA 保留选项区域连续静止 500 毫秒的等待。裁切模板时同步校验 SP 定位与 `EVENT_ICON_OFFSET`。[开发相关](docs/zh_cn/开发相关.md#培育记录与识别)
   - NIA 强化回跳：`ProduceEntryNIA` 和 `ProduceGuideEntry` 保留 `[JumpBack]ProduceChooseStrengthenFlag`。
-  - 失败处理：初流程的 `ProduceFailedFlag` 和 NIA 流程的 `ProduceNIAFailedFlag` 均可根据 `启用培育失败重试` 跳转到重试或停止流程。
+  - 失败处理：初流程的 `ProduceFailedFlag` 和 NIA 流程的 `ProduceNIAFailedFlag` 优先处理局内再挑战。关闭 `启用培育失败重试` 或开启 `培育失败后继续` 时启用 `ProduceFailedStop` 处理结束按钮。
   - 试镜难度降低：NIA 模式通过 `ProduceMirrorFlag` 节点的 `custom_action_param` 控制降档逻辑，`启用试镜难度降低` 选项覆盖该参数。
   - NIA 事件参数：每张卡片通过 `ProduceChooseNIAEventFlag.custom_action_param` 设置 `effect`、`first`、`second`，字段顺序和语义都要保持一致。
   - 出牌逻辑：初/NIA 与偶像之路共用 `ProduceCardsAuto`；修改计时窗口时同步检查 `_reset_window` 与 `_play_a_card`，保留 15 秒兜底、有效手牌范围过滤和推荐优先逻辑。
@@ -131,8 +131,8 @@ git diff --check
 - 培育任务定义在 `assets/tasks/produce.json`，中文版本在 `assets/tasks/produce_cn.json`；新增或重命名选项时两边都要同步。
 - 两套任务共用 `produce.json` 中的「精简模式」「出牌策略」和「开启截图记录」。「精简模式」沿用配置键 `快速模式` 和 `Produce.attach.fast_mode`，默认开启并采用游戏推荐。关闭后启用完整记录与回放，可通过 `Produce.attach.battle_strategy` 选择出牌策略，默认 `rules`。截图记录在完整模式下可单独开启，默认关闭。
 - 完整模式的奖励规则使用歌曲的推荐效果判断流派，自定义歌曲沿用同一规则。
-- 当前培育选项包括 `培育难度`、`培育偶像`、`培育次数`、`使用体力药`、`使用道具`、`跳过选择偶像`、`启用自动支援卡`、`启用自动回忆`、`启用关注租借`、`启用培育失败重试`、`跳过准备阶段`、`卡片选择优先级`、`跟随老师的建议`；`NIA` 难度下另有 `启用试镜难度降低` 与 `试镜手动接管`。
-- 原版和汉化版共用 `培育难度` 和 `HIF阶段`，各自引用对应语言的培育偶像列表。初支持 REGULAR/PRO/MASTER，NIA 支持 PRO/MASTER。HIF 预选拔最终败退后停止。
+- 当前培育选项包括 `培育难度`、`培育偶像`、`培育次数`、`使用体力药`、`使用道具`、`跳过选择偶像`、`启用自动支援卡`、`启用自动回忆`、`启用关注租借`、`启用培育失败重试`、`培育失败后继续`、`跳过准备阶段`、`卡片选择优先级`、`跟随老师的建议`；`NIA` 难度下另有 `启用试镜难度降低` 与 `试镜手动接管`。
+- 汉化版的 `培育难度`、`HIF阶段`、`HIF本战跳过准备阶段` 和 `培育偶像` 使用 `-zh_CN` 后缀，两套分支与流水线覆盖需同步维护。本战仅中途接管时显示培育偶像。预选拔最终败退后默认停止，开启 `培育失败后继续` 时按剩余次数继续。
 - 任务选项通过 `pipeline_override` 调整节点属性；改选项时必须检查被覆盖节点在 `Produce.json`、`ProduceNIA.json` 或 `ProduceUtils.json` 中是否存在且语义匹配。
 - `assets/tasks/preset.json` 的一键培育默认选择初 `PRO`。普通培育与一键培育默认关闭关注租借和老师建议，奖励默认活动卡优先。预设中的选项键使用 `跟随老师的建议`。新增默认项前核对误触及长流程失败风险。
 
