@@ -1395,7 +1395,53 @@
     },
     "max_hit": 1,
     "next": [
-      "ProduceHIFFinalHistoryClose"
+      "ProduceHIFFinalHistoryClose",
+      "ProduceHIFFinalHistoryPopup"
+    ],
+    "timeout": 8000
+  },
+  "ProduceHIFFinalHistoryPopup": {
+    "recognition": {
+      "type": "TemplateMatch",
+      "param": {
+        "roi": [
+          300,
+          1120,
+          120,
+          130
+        ],
+        "template": "close_icon.png",
+        "threshold": 0.8
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {}
+    },
+    "post_delay": 500,
+    "next": [
+      "ProduceHIFFinalHistoryClose",
+      "ProduceHIFFinalHistoryPopup",
+      "ProduceHIFFinalHistoryRetry"
+    ],
+    "timeout": 8000
+  },
+  "ProduceHIFFinalHistoryRetry": {
+    "recognition": {
+      "type": "And",
+      "param": {
+        "all_of": [
+          "ProduceHIFFinalHistory"
+        ]
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {}
+    },
+    "next": [
+      "ProduceHIFFinalHistoryClose",
+      "ProduceHIFFinalHistoryPopup"
     ],
     "timeout": 8000
   },
