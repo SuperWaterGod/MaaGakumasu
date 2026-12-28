@@ -328,12 +328,11 @@ class ProduceChooseMirrorAuto(CustomAction):
         onnx = produce_onnx_enabled(context)
         need_index = onnx or any(attach.get(f"focus_{i}") for i in range(1, 4))
         mirror_idx = self._mirror_index(context, image) if need_index else 0
+        selected = None
         if onnx and (session := SESSIONS.get(context)):
-            health = read_produce_health(context, image)
             from .cli_live import read_selection
 
-            session["onnx_selection"] = read_selection(session["capture"], context, image, mirror_idx)
-            SESSIONS.observe_max_stamina(session, health)
+            selected = read_selection(session["capture"], context, image, mirror_idx)
 
         logger.debug(f"当前投票: {vote:,}, 目标分数: {target_threshold:,}, 点击坐标: ({x}, {y - 20})")
         if not double_click_running(context.tasker, x, y - 20, self.CLICK_DELAY):
@@ -343,6 +342,13 @@ class ProduceChooseMirrorAuto(CustomAction):
             session["capture"].audition_index = mirror_idx
             session["capture"].audition_number = number
             session["state"].update(audition_index=mirror_idx, audition_number=number)
+            session["state"].pop("onnx_exam", None)
+            session["state"].pop("nia_retry", None)
+            session["manual_audition"] = bool(attach.get(f"focus_{mirror_idx}"))
+            session["onnx_selection"] = selected
+            session["state"]["onnx_selection"] = (
+                {"stage": mirror_idx, "number": number, "stats": [selected[1][i] for i in (1, 2, 3)], "hp": selected[2]} if selected else None
+            )
             SESSIONS.persist(session)
         record_option(context, "试镜选择", f"点击门槛 {target_threshold:,}", image,
                       {"vote": produce_observation(vote, "ProduceRecognitionVote"),

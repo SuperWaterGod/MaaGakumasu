@@ -388,22 +388,33 @@ class BattleDrinkReader:
             self.vectors = np.stack(vectors)
             self.ids = ids
 
-    def _identity(self, crop):
+    def _identity(self, crop, onnx, *, label=False):
         if self.gallery_pending:
             self._load_gallery()
-        if self.vectors is None:
-            return None
-        scores = self.vectors @ self._feature(crop)
-        order = np.argsort(scores)
-        best = order[-1]
-        if scores[best] < .80 or len(order) > 1 and scores[best] - scores[order[-2]] < MATCH_MARGIN:
-            return self.read_juice_label(crop)
-        catalog_id = self.ids[best]
+        catalog_id = None
+        if self.vectors is not None:
+            scores = self.vectors @ self._feature(crop)
+            order = np.argsort(scores)
+            best = order[-1]
+            if scores[best] >= .80 and (len(order) == 1 or scores[best] - scores[order[-2]] >= MATCH_MARGIN):
+                catalog_id = self.ids[best]
+                evidence = {"similarity": round(float(scores[best]), 4)}
+        if not catalog_id:
+            if not onnx:
+                return self.read_juice_label(crop) if self.vectors is not None else None
+            if not label or not self.read_text:
+                return None
+            # 仅在确认存在瓶框时核对罐身名称，不以局部字样或图案推断品种。
+            tokens = self.read_text(resize_image(crop, 126, 126), [38, 43, 49, 47])
+            catalog_id = self.catalog.exact_title(tokens, "drink")
+            if not catalog_id:
+                return None
+            evidence = {"method": "drink_label_ocr"}
         kind, row = self.catalog.ids[catalog_id]
         return {"catalog_id": catalog_id, "database_name": row["name"], "display_name": self.catalog.display_name(catalog_id),
-                "reference_effect_dsl": self.catalog.dsl(kind, row), "similarity": round(float(scores[best]), 4)}
+                "reference_effect_dsl": self.catalog.dsl(kind, row), **evidence}
 
-    def read(self, array, source_size):
+    def read(self, array, source_size, *, onnx=False):
         from maa.pipeline import JTemplateMatch, JRecognitionType
 
         # 三张模板对应瓶框外观。按实际位置分槽，第四格与前三格共用模板。
@@ -420,14 +431,14 @@ class BattleDrinkReader:
             if not 0 <= slot < 4 or abs(x - (27 + 85 * slot)) > 5 or abs(y - 1165) > 5 or slot in slots:
                 continue
             # 去除圆框后，64 像素的内图对应图库中的完整方形图标。
-            identity = self._identity(array[y + 3:y + h - 3, x + 3:x + w - 3])
+            identity = self._identity(array[y + 3:y + h - 3, x + 3:x + w - 3], onnx, label=True)
             slots[slot] = {"slot": slot + 1, "box": scale_box(hit.box, PRODUCE_FRAME_SIZE, source_size), "identity": identity}
         # 圆框受动画或背景影响时，用同一瓶位的完整瓶身独立核对图库。
         for slot in range(4):
             if slot in slots:
                 continue
             x, y, size = 27 + 85 * slot, 1165, 70
-            identity = self._identity(array[y + 3:y + size - 3, x + 3:x + size - 3])
+            identity = self._identity(array[y + 3:y + size - 3, x + 3:x + size - 3], onnx)
             if identity:
                 slots[slot] = {"slot": slot + 1, "box": scale_box([x, y, size, size], PRODUCE_FRAME_SIZE, source_size), "identity": identity}
         return [slots[i] for i in sorted(slots)]

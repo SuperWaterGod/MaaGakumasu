@@ -108,6 +108,19 @@ class SkillCardCatalog:
             "ambiguous": len(ranked) > 1,
         }
 
+    def match_hand(self, tokens, overlap):
+        """仅对试镜牌名候选逐项查库。保留未决前缀，供本场牌组继续核验。"""
+        identities = [self.match(t["text"], t["confidence"], allow_overlap=overlap) for t in tokens]
+        if not identities:
+            return self.match("")
+        valid = [i for i in identities if i.get("database_card_id")]
+        if valid:
+            exact = [i for i in valid if i.get("name_similarity") == 1]
+            identities = exact or valid
+            if len({i["database_card_id"] for i in identities}) > 1:
+                return self.match("")
+        return max(identities, key=lambda i: (i.get("name_similarity", 0), i["ocr_confidence"]))
+
     def match(self, text, ocr_confidence=1.0, *, allow_overlap=False, hand_title=False):
         normalized = normalize_name(text)
         recognized = normalized
@@ -385,6 +398,12 @@ class RewardCatalog:
                         if identity["status"] != "matched" else "catalog_effect_missing", needs_full_ocr=not available,
                         effective_effect_confirmed=False)
         return identity
+
+    def exact_title(self, tokens, kind):
+        """试镜只接受名称栏完整命中且品类内唯一的库 ID，保留同名版本歧义。"""
+        keys = {f"{kind}_{row['id']:04d}" for token in tokens if token["confidence"] >= .9
+                for category, row in self.index.get(normalize_name(token["text"]), ()) if category == kind}
+        return next(iter(keys)) if len(keys) == 1 else None
 
     def match_tokens(self, tokens):
         ordered = sorted(tokens, key=lambda token: (token["box"][1], token["box"][0]))

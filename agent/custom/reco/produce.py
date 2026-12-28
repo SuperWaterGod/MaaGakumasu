@@ -469,10 +469,17 @@ class ProduceCardsFlagAuto(CustomRecognition):
         context: Context,
         argv: CustomRecognition.AnalyzeArg,
     ) -> Union[CustomRecognition.AnalyzeResult, Optional[RectType]]:
-        context.run_action("Click_1")
         cards_reco_detail = context.run_recognition("ProduceRecognitionCards", argv.image)
         health_reco_detail = context.run_recognition("ProduceRecognitionHealthFlag", argv.image)
-        if cards_reco_detail and cards_reco_detail.hit and health_reco_detail and health_reco_detail.hit:
+        in_battle = cards_reco_detail and cards_reco_detail.hit and health_reco_detail and health_reco_detail.hit
+        # 同场断点可能停在空手阶段，交给控制器核验现场，入口不额外点击。
+        resuming = health_reco_detail and health_reco_detail.hit and (session := SESSIONS.get(context)) and session["state"].get("onnx_exam")
+        if resuming and not in_battle:
+            ready = context.run_recognition("ProduceRecognitionSkipRound", argv.image)
+            in_battle = ready and ready.hit
+        if not resuming:
+            context.run_action("Click_1")
+        if in_battle:
             return CustomRecognition.AnalyzeResult(box=[0, 0, 1, 1], detail={"detail": "识别到出牌场景"})
         else:
             return CustomRecognition.AnalyzeResult(box=None, detail={"detail": "未识别到选择场景"})

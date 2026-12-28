@@ -62,6 +62,7 @@ class ProduceCardsAuto(CustomAction):
         self._last_wait_image = None
         self._wait_ready = False
         self._model_choice = None
+        self._in_trial = False
         self._frame_observed_at_ns = None
         self._read_ahead_enabled = False
         self._profile = None
@@ -212,6 +213,7 @@ class ProduceCardsAuto(CustomAction):
             try:
                 outcome = self._model_loop(context) if self._profile else None
             finally:
+                self._in_trial = False
                 if self._onnx and self._capture and self._capture.battle_vision:
                     self._capture.battle_vision.hand_icons = None
             if outcome is None and getattr(self.model_factory, "pause_on_conflict", False) is True:
@@ -224,6 +226,13 @@ class ProduceCardsAuto(CustomAction):
                     context.tasker.post_stop()
                 return outcome
             self._reset_window()
+        if (session := SESSIONS.get(context)) and session["state"].get("onnx_exam"):
+            if self._onnx and session["state"]["onnx_exam"].get("attempt"):
+                logger.warning("ONNX 同场断点尚未核对，停止以避免重复输入")
+                context.tasker.post_stop()
+                return False
+            session["state"].pop("onnx_exam")
+            SESSIONS.persist(session)
         return self._play_loop(context)
 
     def _model_loop(self, context):
@@ -239,11 +248,13 @@ class ProduceCardsAuto(CustomAction):
             if trial is None:
                 return None
             pilot, read, result_seen = trial
+            self._in_trial = True
             self._wait_ready = False
+            waiting_result = False
             deadline = time.monotonic() + self.TIME_OUT
             while not context.tasker.stopping:
                 if time.monotonic() >= deadline:
-                    logger.warning("试镜模型－等待稳定画面超时")
+                    logger.warning(f"试镜模型－{pilot.wait_reason}，等待超时")
                     return False if self._onnx or pilot.pending is not None else None
                 # 等待结束时已确认的画面只作一次首样，第二样仍须独立截图。
                 sampled = time.monotonic()
@@ -261,7 +272,10 @@ class ProduceCardsAuto(CustomAction):
                         if context.tasker.stopping:
                             return True
                         if not result_seen(self._last_wait_image):
-                            # 动画可能同时遮住体力和出牌按钮，不能据此确认末次输入。
+                            # 末回合退场动画可能超过出牌窗口。只在首次退出 HUD 时延长一次，不推进动作。
+                            if not waiting_result and pilot.pending and len(pilot.shadow.frame.remaining) == 1:
+                                waiting_result = True
+                                deadline = time.monotonic() + self.TIME_OUT
                             continue
                         pilot.finish()
                         if self._onnx and pilot.reason != "战斗结束":
@@ -269,6 +283,8 @@ class ProduceCardsAuto(CustomAction):
                             return False
                         if session := SESSIONS.get(context):
                             session["battle_exit_seen"] = True
+                            if session["state"].pop("onnx_exam", None):
+                                SESSIONS.persist(session)
                         self._log_battle_exit(context)
                         return True
                     continue
@@ -290,6 +306,7 @@ class ProduceCardsAuto(CustomAction):
                 opening = pilot.build is not None
                 outcome = pilot.feed(observed, send)
                 if outcome == "sent" or (opening and pilot.build is None):
+                    waiting_result = False
                     deadline = time.monotonic() + self.TIME_OUT
                 if outcome in ("rules", "blocked"):
                     logger.warning(f"试镜模型－{pilot.reason}")
@@ -661,7 +678,8 @@ class ProduceCardsAuto(CustomAction):
         # 等待回到可出牌状态后，重置计时
         if not wait_running(tasker, 1):
             return False
-        playable = self._wait_until_playable(context)
+        # 模型可能在同回合紧接着出牌或用瓶，沿用用瓶流程的连续可操作确认。
+        playable = self._wait_until_playable(context, 2 if rule_id == "gkmsuinet" else 1)
         self._finish_decision(playable, selection_click_seconds=elapsed)
         self._reset_window()
 
@@ -673,10 +691,11 @@ class ProduceCardsAuto(CustomAction):
 
         words = ("保留",) if role == "hold_card" else ("移動", "移动", "移動する", "移至手牌", "手札に移動")
         title = context.run_recognition("ProduceRecognitionChooseMoveCards", image)
-        if not (title and title.hit):
+        model = self._model_choice is not None
+        if not model and not (title and title.hit):
             title = context.run_recognition_direct(JRecognitionType.OCR, JOCR(roi=[0, 90, 720, 310], expected=list(words)), image)
         confirm = context.run_recognition("ProduceMoveCards", image)
-        if not (confirm and confirm.hit):
+        if not model and not (confirm and confirm.hit):
             confirm = context.run_recognition_direct(JRecognitionType.OCR, JOCR(
                 roi=[120, 1100, 480, 180], expected=[f"^{word}$" for word in words]), image)
         if selected == "confirmed":
@@ -703,6 +722,8 @@ class ProduceCardsAuto(CustomAction):
         self._record("move_cards_screen", image=image, save_frame=True, decision_id=self._active_decision,
                      operation="move_cards", card_operation=role)
         box = (choice or (candidates[0] if candidates else {})).get("box")
+        if model and not box:
+            return False
         point = [box[0] + box[2] // 2, box[1] + box[3] // 2] if box else [140, 450]
         if not click_running(context.tasker, *point):
             return False
@@ -846,8 +867,8 @@ class ProduceCardsAuto(CustomAction):
             else:
                 count_exit = 0
 
-            # 解决莫名其妙的误触问题
-            reco_detail = context.run_recognition("ProduceButton", image)
+            # 体力标志消失时先复核退场，避免通用按钮抢先翻过试镜排名页。
+            reco_detail = None if self._in_trial and count_exit else context.run_recognition("ProduceButton", image)
             handled = False
             if reco_detail and reco_detail.hit:
                 self._record("confirmation_task", decision_id=self._active_decision, task="ProduceButton")

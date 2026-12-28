@@ -16,9 +16,9 @@ from importlib.metadata import version
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from produce.icons import BattleDrinkReader, support_flash_view, support_title_layers, support_upgrade_marker
+from produce import exam_vision
+from produce.icons import BattleDrinkReader, support_title_layers, support_upgrade_marker
 from produce.state import (
-    STANCE_NAMES,
     STATE_FIELDS,
     ANOMALY_FIELDS,
     PRODUCE_FRAME_SIZE,
@@ -30,11 +30,11 @@ from produce.state import (
     normalized_image,
 )
 from utils.image_io import read_image
-from produce.catalog import SkillCardCatalog, clean, normalize_name, unique_card_prefix
+from produce.catalog import SkillCardCatalog, clean, normalize_name
 from produce.console import RewardConsole, OperationConsole, SettlementConsole, state_lines, hand_summary
 from produce.rewards import RewardReader
 from produce.reporting import read_json
-from produce.settlement import FIELDS, PARAMETER_ICONS, FinalExamTracker, settlement_observation
+from produce.settlement import FIELDS, FinalExamTracker, settlement_observation
 
 
 def labeled_value(tokens, labels, pattern):
@@ -459,7 +459,7 @@ class OfflineVision:
         if self.drink_reader is None:
             return
         try:
-            drinks = self.drink_reader.read(array, source_size)
+            drinks = self.drink_reader.read(array, source_size, onnx=self.hand_icons is not None)
             if drinks or result.get("battle_state", {}).get("hud_present"):
                 result["drinks"] = drinks
         except Exception as exc:
@@ -470,16 +470,19 @@ class OfflineVision:
         array = normalized_image(image)
         turns = state["fields"]["turns_remaining"]
         roi = turns["roi"]
-        tokens = self._read_title(array, roi)
-        current = lesson_turns(tokens, roi) if state["layout"] == "lesson" else number_field(tokens, roi, maximum=99)
-        if state["layout"] == "exam" and current["value"] is None:
-            current = enlarged_number(array, [32, 69, 60, 46], self._read_title, maximum=99)
+        if self.hand_icons is not None:
+            current = exam_vision.gauges(array)["turns_remaining"]
+        else:
+            tokens = self._read_title(array, roi)
+            current = lesson_turns(tokens, roi) if state["layout"] == "lesson" else number_field(tokens, roi, maximum=99)
+            if state["layout"] == "exam" and current["value"] is None:
+                current = enlarged_number(array, [32, 69, 60, 46], self._read_title, maximum=99)
         if current["value"] != turns["value"]:
             return False
         if target is None:
             return True
         if "slot" in target:
-            bottles = self.drink_reader.read(array, image.shape[1::-1])
+            bottles = self.drink_reader.read(array, image.shape[1::-1], onnx=self.hand_icons is not None)
             return any(b["slot"] == target["slot"] and (b.get("identity") or {}).get("catalog_id") == target["identity"]["catalog_id"]
                        for b in bottles)
         if before is None:
@@ -512,6 +515,10 @@ class OfflineVision:
             ]
         hand = [(candidate, scale_box(candidate["box"], source_size, PRODUCE_FRAME_SIZE))
                 for candidate in candidates if candidate.get("in_hand_region")]
+        def title_rank(item):
+            # 同长度时优先可信度高的文字，避免牌面图标碎片因先返回而盖过短标题。
+            return len(normalize_name(item["text"])), item["confidence"]
+
         cards = []
         for candidate, (x, y, width, height) in hand:
             # 日志与操作保留原坐标，OCR 按归一化画面裁切。
@@ -523,117 +530,47 @@ class OfflineVision:
             for _, (nx, ny, nw, nh) in hand:
                 if nx >= x + width * 0.25 and nw >= width * 0.65 and ny <= (top + bottom) / 2 <= ny + nh:
                     visible_right = min(visible_right, int(nx))
+            # 规则模式仅识别可见标题；试镜的模板匹配和 OCR 共用同一块名称区域。
+            overlap = visible_right < right
+            roi = [left, top, visible_right - left, bottom - top]
+            box = x, y, width, height
+            art = self.hand_icons.hand_art(array, box, visible_right) if self.hand_icons is not None else None
+            card = dict(candidate, title_roi=roi, overlap_pixels=right - visible_right)
             if self.hand_icons is None:
-                # 每张手牌只读一次可见标题，遮挡部分不借用相邻卡的文字。
-                overlap = visible_right < right
-                roi = [left, top, visible_right - left, bottom - top]
                 texts = self._read_title(array, roi)
-                title = max(texts, key=lambda item: len(normalize_name(item["text"])), default=None)
+                title = max(texts, key=title_rank, default=None)
                 identity = catalog.match(title["text"], title["confidence"], allow_overlap=overlap, hand_title=True) if title else catalog.match("")
-                cards.append(
-                    {
-                        **candidate,
-                        "title_roi": roi,
-                        "ocr_results": texts,
-                        "identity": identity,
-                        "overlap_pixels": right - visible_right,
-                        "ocr_views": [{"roi": roi, "ocr_results": texts, "identity": identity}],
-                    }
-                )
+                cards.append(dict(card, identity=identity, ocr_results=texts, ocr_views=[dict(roi=roi, ocr_results=texts, identity=identity)]))
                 continue
-            roi = (left, top, right - left, bottom - top)
-            overlap = visible_right < right and visible_right - left >= 30
-            rois = [(left, top, visible_right - left, bottom - top), roi] if overlap else [roi]
-            views = []
-            for title_roi in rois:
-                texts = self._read_title(array, title_roi)
-                # 相邻卡名的起点位于当前卡牌可见区域之外时，不将其整段选入。
-                eligible = [item for item in texts if not overlap or item["box"][0] < visible_right]
-                title = max(eligible, key=lambda item: len(normalize_name(item["text"])), default=None)
-                identity = catalog.match(title["text"], title["confidence"], allow_overlap=overlap) if title else catalog.match("")
-                views.append({"roi": list(title_roi), "ocr_results": texts, "identity": identity})
-            flash = None
-            if self.hand_icons and not overlap and left == x and right == x + width and bottom == y + height:
-                flash = support_flash_view(array, (x, y, width, height))
-            if flash is not None:
-                texts = self._read_title(flash, (0, top - y, width, bottom - top))
-                for item in texts:
-                    item["box"] = [item["box"][0] + x, item["box"][1] + y, *item["box"][2:]]
-                title = max(texts, key=lambda t: len(normalize_name(t["text"])), default=None)
-                if title and title["confidence"] >= .9:
-                    identity = catalog.match(title["text"], title["confidence"])
-                    views.append({"roi": list(roi), "ocr_results": texts, "identity": identity, "source": "support_flash"})
-            accepted = [view for view in views if view["identity"]["database_card_id"]]
-            if accepted:
-                # 裁切可能漏掉第二个加号，保留已观察到的最强强化标记证据。
-                chosen = max(accepted, key=lambda view: view["identity"]["observed_plus_count"])
-            else:
-                chosen = max(views, key=lambda view: view["identity"].get("name_similarity", 0))
-            identity = dict(chosen["identity"])
-            if len({view["identity"]["database_card_id"] for view in accepted}) > 1:
-                base_names = {normalize_name(view["identity"]["database_name"]).rstrip("+") for view in accepted}
-                if len(base_names) == 1:
-                    identity.update(
-                        status="base_match_variant_unresolved",
-                        card_id=None,
-                        unknown_reason="inconsistent_upgrade_visibility",
-                        variant_evidence_conflict=True,
-                        upgrade_status="unresolved",
-                        upgraded=None,
-                    )
-                else:
-                    identity.update(status="unknown", card_id=None, database_card_id=None, unknown_reason="conflicting_ocr_views")
-            extra_plus = identity.get("unknown_reason") == "extra_upgrade_markers" and identity.get("name_similarity") == 1
-            support = flash is not None or support_upgrade_marker(
-                array, (x, y, width, height), visible_right=visible_right if overlap else None, extra_plus=extra_plus
-            )
-            layers = (support_title_layers(array, (x, y, width, height))
-                      if self.hand_icons and not overlap and support and identity.get("observed_plus_count") else 0)
-            art = None
-            if (self.hand_icons and overlap and identity.get("status") != "matched"
-                    and identity.get("name_similarity") != 1 and not unique_card_prefix(identity)):
-                art = self.hand_icons.hand_art(array, (x, y, width, height), visible_right)
-            # 右侧追加强化号可能被邻牌挡住。边框只作旁证，由模型结合本场原等级判断。
-            edge = (self.hand_icons and overlap and not extra_plus and identity.get("observed_plus_count")
-                    and support_upgrade_marker(array, (x, y, width, height), visible_right=visible_right, extra_plus=True))
-            cards.append(
-                {
-                    **candidate,
-                    "title_roi": chosen["roi"],
-                    **({"support_edge": True} if edge else {}),
-                    **({"support_title_layers": layers} if layers else {}),
-                    "support_upgrade": support,
-                    **({"hand_art": art} if art else {}),
-                    "ocr_results": chosen["ocr_results"],
-                    "identity": identity,
-                    "overlap_pixels": right - visible_right,
-                    "ocr_views": views,
-                }
-            )
+            texts = []
+            layers = support_title_layers(array[:, :visible_right], box)
+            if art:
+                base = catalog.by_id[int(art["catalog_id"].split("_")[-1])]["name"].rstrip("+")
+                plus = layers + exam_vision.plus_count(array[y+int(height*.86):bottom, left:visible_right])
+                identity = catalog.match(base + "+" * plus)
+                identity["source"] = "template"
+            if not art or identity["status"] == "unknown":
+                texts = self._read_title(array, roi)
+                identity = catalog.match_hand(texts, overlap)
+            extra = identity.get("unknown_reason") == "extra_upgrade_markers"
+            support = bool(layers) or support_upgrade_marker(array, box, visible_right=visible_right if overlap else None, extra_plus=extra)
+            cards.append(dict(card, support_title_layers=layers, support_upgrade=support, hand_art=art, identity=identity, ocr_results=texts,
+                              ocr_views=[dict(roi=roi, ocr_results=texts, identity=identity)] if texts else []))
         result = {"analysis_size": [720, 1280], "source_size": [image.shape[1], image.shape[0]], "cards": cards}
         if self.hand_icons is not None:
+            if not hand:
+                result["empty_hand_evidence"] = exam_vision.empty_hand(array)
             # 抽牌和强化白光覆盖卡画时保留原始记录，实际执行须重新取帧。
             for _, (x, y, width, height) in hand:
                 center = array[y + height // 6:y + height * 5 // 6, x + width // 6:x + width * 5 // 6]
                 if center.size and (center >= 230).mean() > .96:
                     result["hand_animating"] = True
                     break
-        if not cards and self.hand_icons is not None:
-            # 复用流水线的本地化空手提示。没有检测框本身不能证明手牌已用完。
-            source = self.context() if callable(self.context) else self.context
-            if source is None:
-                source = getattr(self, "resource", None)
-            node = source.get_node_data("ProduceRecognitionNoCards") if source else None
-            param = (node or {}).get("recognition", {}).get("param", {})
-            if param.get("roi") and param.get("expected"):
-                for token in self._read_title(array, param["roi"]):
-                    if token["confidence"] >= .9 and any(re.search(pattern, token["text"]) for pattern in param["expected"]):
-                        result["empty_hand_evidence"] = token
-                        break
         if getattr(self, "state_reader", None):
             try:
                 layout = self._battle_layout if self._battle_id is not None else None
-                state = self.state_reader.read(array, layout_hint=layout, stability_only=stability_only)
+                state = (exam_vision.exam_state(self.state_reader, array, stability_only) if self.hand_icons is not None
+                         else self.state_reader.read(array, layout_hint=layout, stability_only=stability_only))
                 result["battle_state"] = state
                 if self._battle_id is not None and layout is None and state.get("hud_present"):
                     self._battle_layout = state["layout"]

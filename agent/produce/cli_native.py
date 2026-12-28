@@ -10,8 +10,9 @@ from functools import lru_cache
 from collections import Counter
 
 from .resources import file_hash
-from .cli_battle import BattleSession, BattleConflict, opening_loadout
-from .onnx_runtime import VERSION
+from .cli_battle import BattleSession, BattleConflict, card_tier, opening_loadout
+from .onnx_effects import hand_operations
+from .onnx_runtime import VERSION, master_directory
 
 
 def check_assets(directory):
@@ -75,7 +76,8 @@ def seed_hand(view, frame):
     pool = view.deck.hand + view.deck.deck
     hand = []
     for (key, level), support in zip(frame.hand, frame.support, strict=True):
-        candidates = [c for c in pool if c["produce_card_id"] == key and c["current_upgrade_count"] == level - int(support)]
+        candidates = [c for c in pool if c["produce_card_id"] == key and c["current_upgrade_count"] == level - int(support)
+                      and c["number"] == len(hand) + 1]
         if not candidates:
             raise ValueError((key, level, support))
         card = candidates[0]
@@ -107,11 +109,8 @@ def prepare(trial, draws):
         pool = deck if index < initial else recycled
         matches = [c for c in pool if c["produce_card_id"] == key]
         # 洗牌时支援离手清除，临时强化仍在。先找符合可见等级的实体，再比较原等级。
-        def tier(card):
-            return card["current_upgrade_count"] - len(card.get("support_upgrade_ids") or ())
-
         observed = visible - int(marker)
-        fitting = [c for c in matches if tier(c) == observed]
+        fitting = [c for c in matches if card_tier(c) == observed]
         options = {c["base_upgrade_count"] for c in fitting or matches}
         expected = observed
         if options and expected not in options:
@@ -119,13 +118,13 @@ def prepare(trial, draws):
                 raise ValueError((key, visible, marker, options))
             expected = min(options)
         candidates = [c for c in matches if c["base_upgrade_count"] == expected]
-        different = len({tier(c) for c in candidates}) > 1
+        different = len({card_tier(c) for c in candidates}) > 1
         tiers.append(observed if different and fitting else -1)
         if candidates:
             chosen = next(c for c in (fitting or candidates) if c["base_upgrade_count"] == expected)
             pool.remove(chosen)
-            if marker and 1 <= visible - tier(chosen) <= 4:
-                marker = visible - tier(chosen)
+            if marker and 1 <= visible - card_tier(chosen) <= 4:
+                marker = visible - card_tier(chosen)
         ids.append(trial._round.ctx.sid(key))
         levels.append(expected)
         markers.append(int(marker))
@@ -147,11 +146,37 @@ def prepare(trial, draws):
 
 
 def verify(s, frame):
-    """核对实体与顺序后，只补全有直接证据的支援层数。"""
-    if tuple(c["produce_card_id"] for c in s.deck.hand) != frame.card_ids or s.state.unresolved_effects:
-        raise BattleConflict("手牌实体顺序变化或存在未解析效果")
-    if not any(frame.confirmed_support):
-        return
+    """只写回同回合已核实的可见字段，保留隐藏计数和未读到的值。"""
+    from GakumasCLI.scenario.observe_import import SCHEMA, import_observation
+
+    if s.turn != frame.turn or s.state.unresolved_effects:
+        raise BattleConflict("回合变化或存在未解析效果")
+    ids = tuple(c["produce_card_id"] for c in s.deck.hand)
+    if ids != frame.card_ids:
+        if Counter(ids) != Counter(frame.card_ids) or len(set(ids)) != len(ids):
+            raise BattleConflict("手牌实体无法唯一对应")
+
+        def reorder(view):
+            view.deck.hand = [view.deck.hand[ids.index(key)] for key in frame.card_ids]
+
+        s.edit(reorder)
+
+    gauges = {k: v for k, v in frame.gauges.items() if (k != "score" or frame.reliable_score) and getattr(s.state, k) != v}
+    statuses = {}
+    for key, value in frame.statuses.items():
+        if key == "parameter_buff_multiple":
+            if getattr(s.state, "parameter_buff_multiple_fresh_turn", None) == frame.turn:
+                continue
+            until = s.state.parameter_buff_multiple_until_turn
+            current = max(0, until - frame.turn + 1) if until is not None else 0
+        else:
+            current = getattr(s.state, "parameter_buff_remaining" if key == "parameter_buff" else key)
+        if value != current:
+            statuses[key] = value
+    if gauges or statuses:
+        import_observation(s, dict(schema=SCHEMA, statuses=statuses, **gauges))
+        if any(getattr(s.state, k) != v for k, v in gauges.items()):
+            raise BattleConflict("原生会话数值修正失败")
     updates = {}
     for i, layers in enumerate(frame.confirmed_support):
         if not layers:
@@ -160,10 +185,14 @@ def verify(s, frame):
         key, target = frame.hand[i]
         missing = layers - len(card["support_upgrade_ids"])
         current = card["current_upgrade_count"]
-        if (0 < missing <= layers <= 4 and target == current + missing
-                and all((key, n) in (s.deck.card_master or {}) for n in range(current + 1, target + 1))):
+        if (
+            0 < missing <= layers <= 4
+            and target == current + missing
+            and all((key, n) in (s.deck.card_master or {}) for n in range(current + 1, target + 1))
+        ):
             updates[i] = missing
     if updates:
+
         def apply(view):
             for index, count in updates.items():
                 card = view.deck.hand[index]
@@ -173,13 +202,32 @@ def verify(s, frame):
         s.edit(apply)
 
 
-def restore(view, frame, extra):
+def restore(view, frame, extra, details):
     from GakumasCLI.native import layout
 
     if view.deck.hand or view.deck.grave or view.g.st.play_count:
         raise BattleConflict("观测导入前发生了原生抽牌或出牌")
     seed_hand(view, frame)
     st = view.g.st
+    # 牌区详情按名称排序，不按手牌槽位排序。同区同名同级但成长不同时不能猜测实体。
+    for zone, cards in details["piles"].items():
+        if not any(c.get("g") for c in cards):
+            continue
+        by_identity = {}
+        for c in cards:
+            key = c["id"], c["u"]
+            if by_identity.setdefault(key, c.get("g", [])) != c.get("g", []):
+                raise BattleConflict(f"无法区分同名同级成长牌 {key}")
+        for card in getattr(view.deck, zone):
+            grows = by_identity.get((card["produce_card_id"], card["current_upgrade_count"]))
+            if grows:
+                # 编辑视图的卡牌字典只回写等级。成长保存在原生实体槽位。
+                entity = view.g.cards[card["_slot"]]
+                ids = [view._session._round.ctx.sid(g) for g in grows]
+                if len(ids) > len(entity.grows) or min(ids) < 0:
+                    raise BattleConflict("无法绑定成长效果")
+                entity.has_grows, entity.n_grows = 1, len(ids)
+                entity.grows[:len(ids)] = ids
     st.n_turn_start_hand_numbers = len(view.deck.hand)
     for i, card in enumerate(view.deck.hand):
         layout._cardno_pack(card["number"], st.turn_start_hand_numbers[i], None, "opening")
@@ -191,16 +239,134 @@ def restore(view, frame, extra):
     st.addition_block = st.block
 
 
+def _restore_queues(view, details):
+    """按现场的剩余回合和次数恢复预约、费用变更和重复出牌效果。"""
+    st = view.g.st
+    ctx = view._session._round.ctx
+    for search, cost, remaining in details.get("costs", ()):
+        if remaining <= 0 or st.n_play_card_cost_changes >= len(st.play_card_cost_changes):
+            raise BattleConflict("费用变更次数或条目数无效")
+        change = st.play_card_cost_changes[st.n_play_card_cost_changes]
+        change.search_id, change.value, change.remaining = ctx.sid(search), cost, remaining
+        st.n_play_card_cost_changes += 1
+    for search, extra, remaining, duration in details.get("pcount", ()):
+        if min(extra, remaining, duration) <= 0 or st.n_effect_play_count_buffs >= len(st.effect_play_count_buffs):
+            raise BattleConflict("重复出牌效果次数或期限无效")
+        buff = st.effect_play_count_buffs[st.n_effect_play_count_buffs]
+        buff.search_id, buff.repeat_count, buff.remaining_uses = ctx.sid(search), extra, remaining
+        buff.until_turn = st.turn + duration - 1
+        st.n_effect_play_count_buffs += 1
+    for delay, effect_id, end in details.get("timers", ()):
+        if type(delay) is not int or delay < 0 or end not in (0, 1) or (not delay and not end):
+            raise BattleConflict("预约效果缺少有效的触发时点")
+        queue = st.end_turn_timer_queue if end else st.effect_timer_queue
+        queue.n = max(0, queue.n)
+        due = st.turn + delay
+        i = next((i for i in range(queue.n) if queue.turn[i] == due), queue.n)
+        if i >= len(queue.turn) or queue.nids[i] >= len(queue.ids[i]):
+            raise BattleConflict("预约效果超出原生队列容量")
+        queue.n = max(queue.n, i + 1)
+        queue.turn[i] = due
+        queue.ids[i][queue.nids[i]] = ctx.sid(effect_id)
+        queue.nids[i] += 1
+
+
+def _restore_effects(view, counters, timed, details):
+    """同步剩余次数与限时效果。只操作已安装且唯一的触发器。"""
+    from GakumasCLI.native import layout
+
+    st = view.g.st
+    ctx = view._session._round.ctx
+    _restore_queues(view, details)
+    for sid, (left, turns) in counters.items():
+        matches = [st.tes[i] for i in range(st.n_tes) if st.tes[i].enchant_id == sid]
+        if len(matches) != 1:
+            raise BattleConflict("无法唯一定位现场触发器")
+        effect = matches[0]
+        if turns > 0:
+            effect.remaining_turns = turns
+        if left >= 0:
+            if effect.limit_count < left:
+                raise BattleConflict("触发器剩余次数超过上限")
+            effect.spent_total = effect.limit_count - left
+            totals = st.trigger_effect_spent_totals
+            for i in range(totals.n):
+                if totals.key[i] == sid:
+                    totals.val[i] = effect.spent_total
+                    break
+            else:
+                if totals.n >= len(totals.key):
+                    raise BattleConflict("触发次数表已满")
+                totals.key[totals.n], totals.val[totals.n] = sid, effect.spent_total
+                totals.n += 1
+    layers = {}
+    gains = st.timed_gain_layers
+    for key, value, duration in timed:
+        until = st.turn + duration - 1 if duration > 0 else -1
+        if key in _MULTIPLIERS:
+            group = layers.setdefault(key, [])
+            row = [float(value), until, 0]
+            if key == "lesson_parameter_multiple":
+                # 规则 91 按来源分组后以千分比求和。现场只有面板中的合并值。
+                row.extend([1, round(value * 1000)])
+            group.append(row)
+            continue
+        if key in _GAINS:
+            name = key.replace("_gain_", "_additive_")
+            sid = ctx.sid(name)
+            i = next((j for j in range(gains.n) if gains.name[j] == sid), gains.n)
+            if sid < 0 or i >= len(gains.name) or gains.nl[i] >= len(gains.value[i]):
+                raise BattleConflict(f"无法导入限时增益 {key}")
+            gains.name[i] = sid
+            gains.n = max(i + 1, gains.n)
+            j = gains.nl[i]
+            gains.expire[i][j] = until if duration > 0 else layout.NONE_I64
+            amount = float(value) if key.endswith("_multiple") else int(value)
+            layout._num_pack(amount, gains.value[i][j])
+            gains.nl[i] += 1
+            setattr(st, name, getattr(st, name) + amount)
+            continue
+        if key != "panic":
+            setattr(st, key, int(value))
+        if duration > 0:
+            setattr(st, key + "_until_turn", until)
+    for key, group in layers.items():
+        layout._pack_tuple_list(group, getattr(st, key + "_layers"), key)
+        setattr(st, key, C.c_float(1 + sum(row[0] for row in group)).value)
+
+
+_MULTIPLIERS = {"lesson_parameter_multiple", "lesson_buff_multiple", "review_multiple"}
+_GAINS = {
+    "lesson_buff_gain_multiple",
+    "parameter_buff_gain_multiple",
+    "aggressive_gain_multiple",
+    "review_gain_multiple",
+    "lesson_buff_gain_fix",
+    "parameter_buff_gain_fix",
+    "aggressive_gain_fix",
+}
+
+
 def configure(engine, rows, o, frame, d, number, stats):
-    """从首个可操作画面导入已结算的开局，不重复洗牌、触发和抽牌。"""
+    """从实际可操作画面重建试镜，不重复洗牌、触发和抽牌。"""
     from GakumasCLI.native import native_session
     from GakumasCLI.scenario.exam_loadout import build_produce_exam_session
     from GakumasCLI.scenario.observe_import import SCHEMA, import_observation
 
     master, uiobs = engine
-    doc = opening_loadout(o, d, rows, audition_number=number, parameters=stats, allow_grid=d.get("piles_source") == "grid")
-    if any(d.get(k) for k in ("timers", "costs", "pcount", "unresolved_effects")) or (d.get("stance") or [None, 0]) != [None, 0]:
-        raise BattleConflict("存在未导入的期限、姿态、费用或计数")
+    doc = opening_loadout(o, d, rows, audition_number=number, parameters=stats, allow_grid=d.get("piles_source") == "grid", frame=frame)
+    for spec in doc["deck_cards"]:
+        for mod in spec.get("customizes", ()):
+            if (mod["id"], mod["customize_count"]) not in master.customizes:
+                raise BattleConflict("改造 ID 或次数不在原生表中")
+    for cards in d["piles"].values():
+        for card in cards:
+            if any(g not in master.grow_effects for g in card.get("g", ())):
+                raise BattleConflict(f"成长效果不在原生表中：{card['g']}")
+    anomaly = o["idol_card"]["planType"] == "ProducePlanType_Plan3"
+    stance = d.get("stance") or [None, 0]
+    if d.get("unresolved_effects") or (not anomaly and stance != [None, 0]):
+        raise BattleConflict("存在未核实的效果或姿态")
     extra = d["additional_uses"]
     if type(extra) != int or not 0 <= extra <= 15 or not {"score", "block", "stamina"} <= frame.gauges.keys():
         raise BattleConflict("开场行动数或 HUD 未确认")
@@ -208,9 +374,40 @@ def configure(engine, rows, o, frame, d, number, stats):
         v.get("status") == "observed" and v.get("key") == "additionalCardUses" and v.get("value") != extra for v in o["battle_state"]["buffs"]
     ):
         raise BattleConflict("额外行动与主画面不一致")
-    statuses = {}
+    statuses, timed = {}, []
+    if anomaly:
+        if not d.get("stance") or not any(key == "full_power_point" for key, *_ in d["status"]):
+            raise BattleConflict("未核实非凡指针或全力值")
+        statuses.update(stance=stance[0], stance_step=stance[1])
     for key, value, duration in d["status"]:
-        if key not in ("lesson_buff", "parameter_buff", "parameter_buff_multiple", "aggressive", "review") or key in statuses:
+        if key in _MULTIPLIERS or key in _GAINS:
+            timed.append((key, value, duration))
+            continue
+        if key == "parameter_buff_multiple" and duration > 0:
+            value = duration
+            timed.append(("parameter_buff_multiple_per_turn", 1, -1))
+        if (
+            key
+            in (
+                "stamina_consumption_down",
+                "stamina_consumption_add",
+                "block_restriction",
+                "stamina_recover_restriction",
+                "buff_consumption_add",
+                "slump",
+                "panic",
+            )
+            and duration > 0
+        ):
+            timed.append((key, value, duration))
+            continue
+        if key in ("anti_debuff", "stamina_consumption_down_fix", "stamina_consumption_add_fix") and duration in (-1, 0):
+            timed.append((key, value, duration))
+            continue
+        if (
+            key not in ("lesson_buff", "parameter_buff", "parameter_buff_multiple", "aggressive", "review", "full_power_point")
+            or key in statuses
+        ):
             raise BattleConflict(f"未支持的初始状态 {key}")
         if duration not in (-1, 0) and (not key.startswith("parameter_buff") or duration != value):
             raise BattleConflict("未支持的状态期限")
@@ -234,8 +431,7 @@ def configure(engine, rows, o, frame, d, number, stats):
     if counts(s._core):
         raise BattleConflict("开场道具触发计数无法初始化")
     s._dirty()
-    import_observation(s, dict(schema=SCHEMA, statuses=statuses, **frame.gauges))
-    s.edit(restore, frame, extra)
+    counters = {}
     consumed = {t["enchant_id"]: t["spent_total"] for t in s.state.trigger_effect_states}
     for entry in d["item_inventory"].get("entries", ()):
         remaining = entry.get("remaining")
@@ -243,97 +439,58 @@ def configure(engine, rows, o, frame, d, number, stats):
             continue
         (item,) = [k["id"] for k in rows[entry["catalog_id"]]["game_keys"] if k["table"] == "ProduceItem"]
         limits = master.item_enchant_limits([item])
-        counters = [limit - consumed[key] for key, limit in limits.items() if key in consumed and limit > 0]
-        if counters != [remaining]:
+        active = [(key, limit) for key, limit in limits.items() if key in consumed and limit > 0]
+        if len(active) != 1:
+            raise BattleConflict("无法唯一绑定道具剩余次数")
+        key, limit = active[0]
+        if limit - consumed[key] != remaining:
             raise BattleConflict("开场道具次数与已识别余量冲突")
     add = s._lib.lab_observed_trigger
     add.argtypes = [C.c_void_p, C.c_int32]
     add.restype = C.c_int
     for key, limit, duration in d["ench"]:
         sid = s._round.ctx.sid(key)
-        if sid < 0 or (limit, duration) != (-1, -1) or add(s._core, sid):
+        if sid < 0 or add(s._core, sid):
             raise BattleConflict(f"无法安装观测触发器 {key}")
+        if (limit, duration) != (-1, -1):
+            if sid in counters and counters[sid][0] != limit:
+                raise BattleConflict("道具与效果面板的次数冲突")
+            counters[sid] = (limit, duration)
     s._dirty()
+    # 原生库仅允许在第一回合安装触发器，安装完成后再定位当前回合，不执行中间动作。
+    import_observation(s, dict(schema=SCHEMA, turn=frame.turn, statuses=statuses, **frame.gauges))
+    s.edit(restore, frame, extra, d)
+    if timed or counters or any(d.get(k) for k in ("timers", "costs", "pcount")):
+        s.edit(_restore_effects, counters, timed, d)
+        for key, read in (("timers", uiobs.timers), ("costs", uiobs.costs), ("pcount", uiobs.play_counts)):
+            if Counter(map(tuple, read(s.state))) != Counter(map(tuple, d.get(key, ()))):
+                raise BattleConflict(f"导入后效果队列变化：{key}")
     verify(s, frame)
-    expected = Counter((c["id"], c["u"]) for c in d["piles"]["deck"])
-    if Counter((c["produce_card_id"], c["current_upgrade_count"]) for c in s.deck.deck) != expected:
-        raise BattleConflict("导入后山札实体变化")
-    if s.state.playable != extra + 1 or s.state.block != frame.gauges["block"] or s.turn != 1:
-        raise BattleConflict("导入后行动数、元气或回合变化")
-    battle = ObservedSession(s, uiobs.exam_context(s, meta, doc), uiobs.from_session)
-    battle.removers = {
-        k["id"]
-        for row in rows.values()
-        if "removeRandom[" in (row.get("actions") or "")
-        for k in row.get("game_keys", ())
-        if k["table"] == "ProduceCard"
-    }
+    for zone in ("deck", "hand", "grave", "lost", "hold"):
+        expected = Counter((c["id"], c["u"], tuple(c.get("g", ())), tuple(sorted(map(tuple, c.get("c", ()))))) for c in d["piles"][zone])
+        actual = Counter(
+            (
+                c["produce_card_id"],
+                c["current_upgrade_count"],
+                tuple(c.get("dynamic_grow_effect_ids") or ()),
+                tuple(sorted((m["id"], m["customize_count"]) for m in c.get("customizes") or ())),
+            )
+            for c in getattr(s.deck, zone)
+        )
+        if actual != expected:
+            raise BattleConflict(f"导入后牌区实体变化：{zone}")
+    if (
+        s.state.playable != extra + 1
+        or s.turn != frame.turn
+        or s.state.turn_play_count != len(d["played"])
+        or any(getattr(s.state, k) != v for k, v in frame.gauges.items())
+    ):
+        raise BattleConflict("导入后行动数、战斗数值或回合变化")
+    exam = uiobs.exam_context(s, meta, doc)
+    battle = ObservedSession(s, exam, uiobs.from_session)
+    battle.played = list(d["played"])
+    battle.removers = hand_operations(master_directory())[1]
     return battle
-
-
-@lru_cache(maxsize=1)
-def _research_effects(tables):
-    """跨期同名道具只有在触发条件、次数、期限和效果引用都一致时才可合并。"""
-    def records(name):
-        with (tables / f"{name}.jsonl").open("rb") as stream:
-            for line in stream:
-                yield json.loads(line)["decoded"]
-
-    enchants = {row["id"]: {k: v for k, v in row.items() if k not in ("id", "produceDescriptions")}
-                for row in records("ProduceExamStatusEnchant")}
-    effects = {}
-    for row in records("ProduceItemEffect"):
-        enchant = enchants.get(row.get("produceExamStatusEnchantId"))
-        if enchant:
-            effects[row["id"]] = {**row, "id": None, "produceExamStatusEnchantId": enchant}
-    return effects
-
-
-def bind_items(panel, rows, tables):
-    """活动道具在正式库可能没有条目，按当前 master 的同名正文查唯一版本。"""
-    from .catalog import normalize_name
-    from .onnx_effects import effect_text
-
-    items = {}
-    for line in (tables / "ProduceItem.jsonl").read_bytes().splitlines():
-        row = json.loads(line)["decoded"]
-        if row.get("isResearch") and row.get("name"):
-            items.setdefault(normalize_name(row["name"]), []).append(row)
-
-    def canonical(text):
-        return normalize_name(effect_text(text).replace("試験・ステージ", "レッスン"))
-
-    def resolve(titles, tile):
-        names = {normalize_name(t["text"]) for t in titles if t["confidence"] >= 0.9}
-        keys = names & items.keys()
-        if not keys:
-            return None
-        (name,) = keys
-        lines = panel.ocr(tile, [90, 0, tile.shape[1] - 92, len(tile)])
-        body = [canonical(t["text"]) for t in lines if t["confidence"] >= 0.8 and normalize_name(t["text"]) != name]
-        hits = []
-        for row in items[name]:
-            desc = canonical("".join(x.get("text", "") for x in row.get("produceDescriptions", [])))
-            if desc and all(v in desc for v in body) and sum(len(v) for v in set(body)) >= 0.90 * len(desc):
-                hits.append(row)
-        if len(hits) > 1:
-            effects = _research_effects(tables)
-
-            def signature(row):
-                ids = row.get("produceItemEffectIds")
-                if not ids or row.get("skills") != [{"produceItemEffectId": key} for key in ids] or not all(k in effects for k in ids):
-                    return row["id"]
-                return row.get("planType"), row.get("effectGroupIds"), [effects[k] for k in ids]
-
-            if all(signature(row) == signature(hits[0]) for row in hits[1:]):
-                hits = [min(hits, key=lambda row: row["id"])]
-        if len(hits) != 1:
-            raise BattleConflict(f"活动道具正文未唯一确认 {name} {body}")
-        key = "master/" + hits[0]["id"]
-        rows[key] = dict(name=name, game_keys=[dict(id=hits[0]["id"], table="ProduceItem")])
-        return key
-
-    panel.item_resolver = resolve
 
 
 class ObservedSession(BattleSession):
@@ -377,7 +534,7 @@ class ObservedSession(BattleSession):
             current, played = other, other_played
             other = None
             self.switches += 1
-        if self.alternate is None and after and action[0] == "play" and before.hand[action[1]][0] in self.removers and other is None:
+        if self.alternate is None and after and action[0] == "play" and before.hand[action[1]] in self.removers and other is None:
             # 只接受相同移除实体、同样的可见结果，且差别仅为同名同级牌所在的隐藏区域。
             left = zones(current)
             for offset in range(1, 9):

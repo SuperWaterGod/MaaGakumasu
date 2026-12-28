@@ -352,7 +352,12 @@ class BattleStateReader:
                     x, y, w, h = entry["roi"]
                     entry = {**entry, "roi": [x, max(0, y - 40), w, h + min(40, y)]}
                 try:
-                    for hit in self.match_templates(array, entry):
+                    matches = self.match_templates(array, entry)
+                    # 通常指针的底色随舞台变化，原模板未命中时用去均值相关性核对同一箭头轮廓。
+                    if entry["id"] == "stance_neutral" and not any(hit["score"] >= entry["threshold"] for hit in matches):
+                        entry = {**entry, "method": 5}
+                        matches = self.match_templates(array, entry)
+                    for hit in matches:
                         if hit["score"] >= entry["threshold"] - self.ambiguity_margin:
                             hits.append({**hit, "definition": entry})
                 except Exception as exc:

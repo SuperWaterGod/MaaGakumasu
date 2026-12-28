@@ -73,6 +73,7 @@ SETTLEMENT_NAVIGATION = {
 PROCESS_NODES = {'ProduceHIFRetry', 'ProduceHIFStop', 'ProduceShoppingFlag', 'ProduceGeneration', 'ProduceRecognitionWorkOptions', 'ProduceLackAPDecide', 'ProduceChooseIdolFirstDecide', 'ProduceNIAFailedRetryLastChallenge', 'ProduceExit', 'ProduceFailedStop', 'ProduceChooseDeleteFlag', 'ProduceChooseEventRecommend', 'ProduceWorkFlag', 'ProduceChooseGetFlag', 'ProduceFailedFlag', 'ProduceFailedRetryConfirm', 'ProduceNIAFailedFlag', 'ProduceLackAPCancel', 'ProduceChooseFirst', 'ProduceChooseStrengthenClick', 'ProduceSkipED', 'ProduceKeepDrinkFlag', 'ProduceNIAFailedRetryConfirm', 'ProduceHomeFlag', 'ProduceMirrorFlag', 'ProduceGuideFlag', 'ProduceLackAP', 'ProduceEnd', 'ProduceBackHome', 'ProduceHIFFailedHome', 'ProduceChooseRecommend'}
 ENTRY_NODES = {"ProduceStart", "ProduceContinue", "ProduceSkipPreparation", "ProduceEntryFlag"}
 GAMEPLAY_NODES = {"ProduceEntry", "ProduceEntryNIA", "ProduceEntryHIF"}
+EXAM_RETRY_NODES = {"ProduceFailedRetryConfirm", "ProduceNIAFailedRetryConfirm", "ProduceNIAFailedRetryLastChallenge", "ProduceHIFRetryBattleReady"}
 # 跳过准备时可能直接命中重试或结算页，路由入口本身不能证明已进入培育。
 RESUME_PAGE_NODES = {
     "ProduceHIFFinalResult",
@@ -420,6 +421,7 @@ class ProduceSessions:
         policy = capture.selection
         saved = state.get("reward_selection", {})
         if policy and saved.get("catalog") == policy.catalog.hashes:
+            policy.attributes.update(saved.get("attributes", {}))
             policy.observe(saved["owned"])
             policy.deck_copies.update(saved.get("deck_copies", {}))
             policy.deck_families.update(saved.get("deck_families", policy.family_counts(policy.deck_copies)))
@@ -472,6 +474,7 @@ class ProduceSessions:
         if policy:
             session["state"]["reward_selection"] = {
                 "catalog": policy.catalog.hashes, "owned": sorted(policy.owned),
+                "attributes": policy.attributes,
                 "deck_copies": dict(policy.deck_copies),
                 "deck_families": dict(policy.deck_families), "peak_impression": policy.peak_impression,
                 "item_triggers": policy.item_triggers, "full_power_seen": policy.full_power_seen,
@@ -657,6 +660,7 @@ class ProduceContextSink(ContextEventSink):
             PROCESS_NODES
             | ENTRY_NODES
             | GAMEPLAY_NODES
+            | EXAM_RETRY_NODES
             | RESUME_PAGE_NODES
             | set(ROUTE_NODES)
             | PREPARATION_NODES
@@ -717,12 +721,15 @@ class ProduceContextSink(ContextEventSink):
             return
         key = SESSIONS.key(context.tasker)
         session = SESSIONS.get(context)
-        if session and name == "ProduceNIAFailedRetryLastChallenge" and noti_type == NotificationType.Succeeded:
-            # 降档按钮的点击回执不能证明实际档位。未重新选档时本次重试沿用流派。
-            session.pop("onnx_selection", None)
-        if session and name == "ProduceNIAFailedRetryConfirm" and noti_type == NotificationType.Succeeded:
-            # 重试来自流水线确认，即使上场模型未读取排名也能识别新的尝试。
-            session["nia_retry_action_id"] = detail.action_id
+        if session and noti_type == NotificationType.Succeeded and name in EXAM_RETRY_NODES:
+            # 确认按钮成功后才记入降档，保留原编成供新开场核验。
+            state = session["state"]
+            if name == "ProduceNIAFailedRetryLastChallenge":
+                state["nia_retry"] = "pending"
+            elif name == "ProduceNIAFailedRetryConfirm":
+                state["nia_retry"] = int(state.get("nia_retry") == "pending")
+            session["state"].pop("onnx_exam", None)
+            SESSIONS.persist(session)
         if session and name in PROCESS_NODES and name not in ROUTE_NODES:
             if noti_type in (NotificationType.Succeeded, NotificationType.Failed):
                 session["capture"].record("pipeline_action", node=name, action_id=detail.action_id,
@@ -746,6 +753,7 @@ class ProduceContextSink(ContextEventSink):
                 origin.update(entry_mode="fresh", preparations={}, recognitions={name: saved} if saved else {},
                               preparation_started_at=datetime.now(timezone.utc).isoformat())
             if session and name in HIF_FINAL_NODES:
+                session["state"].pop("onnx_exam", None)
                 session["state"]["hif_final_outcome"] = HIF_FINAL_NODES[name]
                 session["hif_exam_round"] = session["state"]["hif_exam_round"] = 2
                 SESSIONS.persist(session)
@@ -826,6 +834,8 @@ class ProduceContextSink(ContextEventSink):
                 if name in {"ProduceShoppingFlag", "ProduceChooseGetFlag", "ProduceRecognitionWorkOptions"}:
                     # 已离开战斗并进入商店、奖励或工作页，下一场的道具次数从头计。
                     session["battle_exit_seen"] = True
+                    if session["state"].pop("onnx_exam", None):
+                        SESSIONS.persist(session)
                 if name == "ProduceShoppingFlag":
                     session.pop("shop_shelf_blocked", None)
                     if capture.shop is not None:
