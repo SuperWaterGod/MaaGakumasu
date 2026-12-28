@@ -13,7 +13,7 @@ from maa.context import Context
 from maa.pipeline import JOCR, JRecognitionType
 from produce.state import read_produce_health
 from produce.rewards import shop_exit_visible
-from produce.sessions import SESSIONS
+from produce.sessions import SESSIONS, translated_song_title
 from produce.selection import debug_choice
 from produce.settlement import HIF_FINAL_NODES, read_hif_exam, read_hif_final, highlighted_player_row
 from maa.agent.agent_server import AgentServer
@@ -395,6 +395,9 @@ class ProduceChooseIdolAuto(CustomRecognition):
                     recognized_song = title.group(1)
             recognized_song = recognized_song.replace("[", "").replace("]", "")
             song_score = self.song_similarity_ratio(recognized_song, song_name)
+            if song_score < self.SIMILARITY_THRESHOLD and (alias := translated_song_title(song_name)):
+                if self.normalize_text(alias) == self.normalize_text(recognized_song):
+                    song_score = 1.0
             logger.info(f"识别到歌曲名称: {recognized_song}，相似度: {song_score:.2f}")
 
         if name_score >= self.SIMILARITY_THRESHOLD and song_score >= self.SIMILARITY_THRESHOLD:
