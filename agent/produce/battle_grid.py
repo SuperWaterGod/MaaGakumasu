@@ -61,6 +61,14 @@ class OpeningGrid:
             level = 1
         elif in_hand and not plus:
             return next(iter(versions))[0], None
+        elif not plus:
+            # 已确认本体但版本分差不足时，在缩略图边缘误差内重对齐；不同版本同时通过则保留未知。
+            hits = {normalize_name(other["database_name"]) for dx in (-2, 0, 2) for dy in (-2, 0, 2)
+                    if (dx or dy) and (other := self.icons.lookup(frame, (x + dx, y + dy, self.size, self.size), "skill_card"))
+                    and other["similarity"] >= .80}
+            if len(hits) != 1 or (name := hits.pop()).rstrip("+") != base:
+                return None
+            level = len(name) - len(base)
         else:
             return None
         return next(((key, u) for key, u in versions if u == level), None)
@@ -94,12 +102,15 @@ class OpeningGrid:
         if not 1 <= len(self.hand) <= len(self.columns):
             return None
         total = number(frame, 250, 1031, 42, 33, 16, orange=True)
-        for y in (414, 533):
+        # 上方详情框随内容增高，标题和可滚动区域一起下移。
+        edge = np.flatnonzero(frame[384:600, 25].min(1) < 210)
+        offset = int(edge[0]) if edge.size else 0
+        for y in (414 + offset, 533 + offset):
             if number(frame, 134, y, 44, 36, 18) != len(self.hand):
                 continue
             deck = number(frame, 134, y + 215, 44, 36, 18)
             if deck and deck <= 48 and total == len(self.hand) + deck:
-                return deck, y + 53, y + 215 + 53
+                return deck, y + 53, y + 215 + 53, 408 + offset
         return None
 
     def read(self, panel, frame, page_shift):
@@ -110,7 +121,7 @@ class OpeningGrid:
         if layout is None:
             self.reason = "手牌、山札栏位或总数未确认"
             return None
-        count, hand_y, deck_y = layout
+        count, hand_y, deck_y, viewport = layout
         deck = []
         marked = []
         origin = 0
@@ -126,9 +137,12 @@ class OpeningGrid:
                         if self._layout(retry) != layout:
                             self.reason = "补读时牌区标题或数量变化"
                             return None
-                    elif page_shift(frame, retry, top=408, bottom=992) != 0:
-                        self.reason = "补读时缩略图位置未稳定"
-                        return None
+                    else:
+                        shift = page_shift(frame, retry, top=viewport, bottom=992, grid=True, rebound=8)
+                        if shift is None:
+                            self.reason = "补读时缩略图位置未稳定"
+                            return None
+                        origin += shift
                     frame = retry
                     del deck[start:]
                     del marked[start:]
@@ -147,7 +161,7 @@ class OpeningGrid:
                     top = deck_y + row * self.pitch - origin
                     if top + self.size > 995:
                         break
-                    if top < 404:
+                    if top < viewport - 4:
                         self.reason = "翻页跨过未读卡牌"
                         return None
                     card = self.identify(frame, self.columns[col], top)
@@ -177,11 +191,11 @@ class OpeningGrid:
                 return None
             # 从列间空隙起滑。仅当确认画面未移动时允许换一处重试。
             for x in (190, 351):
-                if not panel.swipe(x, 824, 555, duration=680):
+                if not panel.swipe(x, 824, 555 + (viewport - 408), duration=680):
                     raise InterruptedError("缩略图翻页中断")
                 self.swipes += 1
                 after = panel.shot()
-                shift = page_shift(frame, after, top=408, bottom=992, grid=True)
+                shift = page_shift(frame, after, top=viewport, bottom=992, grid=True)
                 # 载入时卡画会渐显。首屏三处计数仍在原位时，用新帧作为下一次滑动的基准。
                 if shift is None and page == 0 and self._layout(after) == layout:
                     shift = 0
@@ -204,12 +218,12 @@ class OpeningGrid:
             19 <= w <= 27 and 14 <= h <= 23 and 135 <= size <= 240 for (_, _, w, h), size in components(white)
         )
 
-    def growth_rows(self, sheet):
+    def growth_rows(self, sheet, top=110, bottom=990):
         """只读取完整卡片底部的成长图标和独立角标，忽略标题及说明。"""
-        white = sheet[110:990, 25:31].min(2).mean(1) > 208
-        edges = 110 + np.flatnonzero(np.diff(np.r_[False, white, False]))
+        white = sheet[top:bottom, 25:31].min(2).mean(1) > 208
+        edges = top + np.flatnonzero(np.diff(np.r_[False, white, False]))
         for start, end in zip(edges[::2], edges[1::2]):
-            if end - start < 255 or end == 990 or start <= 111:
+            if end - start < 255 or end == bottom or start <= top + 1:
                 continue
             y = end - 118
             if not self._sprout(sheet, 65, y):
@@ -222,7 +236,7 @@ class OpeningGrid:
             shapes = [w for (x, y0, w, h), _ in components(badge.min(2) > 225) if x and y0 and x + w < 55 and y0 + h < 55 and abs(w - h) <= 5]
             if not any(13 <= w <= 19 for w in shapes) or not any(32 <= w <= 39 for w in shapes):
                 continue
-            value = number(sheet, 350, y + 53, 51, 33, 14, outlined=True)
+            value = number(sheet, 350, y + 53, 51, 33, 15, outlined=True)
             matches = [
                 r["id"]
                 for r in master_rows(master_directory(), "ProduceCardGrowEffect")
@@ -232,20 +246,38 @@ class OpeningGrid:
             if pair and len(matches) == 1:
                 yield int(y), pair, matches[0]
 
+    @staticmethod
+    def view(panel, frame, mode):
+        """两种视图都只切换一次，等待按钮和内容加载。"""
+        switched = False
+        for _ in range(8):
+            button = panel.pile_view_button(frame)
+            if button and button[0] == mode:
+                return frame
+            if button and not switched:
+                frame = panel.tap(*button[1:])
+                switched = True
+            else:
+                if not wait_running(panel.tasker, .2):
+                    raise InterruptedError("等待牌区时中断")
+                frame = panel.shot()
+        raise ValueError("未确认目标牌区视图")
+
     def read_growth(self, panel, frame, targets, page_shift):
-        """仅有成长标记时切换详情，按滚动位移去重，逐张核对标记数量。"""
-        button = panel.pile_view_button(frame)
-        if not button or button[0] != "grid":
-            raise ValueError("未确认成长牌的视图切换按钮")
-        frame = panel.tap(*button[1:])
-        if (panel.pile_view_button(frame) or [None])[0] != "detail":
-            raise ValueError("未进入牌区列表")
+        """按滚动位移去重，逐张核对标记数量。"""
+        frame = self.view(panel, frame, "detail")
+        top, bottom = 110, 990
+        height = bottom - top
         found = {}
         for reverse in (True, False):
             origin = 0
+            if not reverse:
+                # 保留最近一屏的拼接结果，只追加新露出的部分，跨页卡片按完整行读取。
+                sheet = np.zeros_like(frame)
+                sheet[-height:] = frame[top:bottom]
             for _ in range(36):
                 if not reverse:
-                    for y, pair, growth in self.growth_rows(frame):
+                    for y, pair, growth in self.growth_rows(sheet, max(0, len(sheet) - height - origin), len(sheet)):
                         pos = next((p for p in found if abs(p - origin - y) <= 12), origin + y)
                         if found.setdefault(pos, (pair, growth)) != (pair, growth):
                             raise ValueError("成长牌重叠区域不一致")
@@ -256,13 +288,18 @@ class OpeningGrid:
                     raise InterruptedError("核对成长牌时中断")
                 after = panel.shot()
                 images = (after, frame) if reverse else (frame, after)
-                shift = page_shift(*images, top=110, bottom=990, grid=True)
+                shift = page_shift(*images, top=top, bottom=bottom, grid=True)
                 frame = after
                 if shift == 0:
                     break
                 if not shift:
                     raise ValueError("成长牌列表翻页无法对齐")
-                origin += shift
+                if not reverse:
+                    sheet[:-shift] = sheet[shift:]
+                    # 避开视口上下沿的渐隐遮罩，在重叠区中间接续。
+                    tail = (height + shift) // 2
+                    sheet[-tail:] = frame[bottom - tail:bottom]
+                    origin += shift
             else:
                 raise ValueError("成长牌列表未确认边界")
         rows = list(found.values())

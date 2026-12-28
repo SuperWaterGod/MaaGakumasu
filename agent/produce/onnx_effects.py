@@ -83,4 +83,6 @@ def hand_operations(directory):
                 exchanges.add(drink["id"])
             if effect.get("effectType") == 9 and effect.get("movePositionType") == 1:
                 moves[drink["id"]] = "moveSelectedToHand" if effect.get("pickRangeType") == 1 else "moveRandomToHand"
+            elif effect.get("effectType") == 9 and effect.get("movePositionType") == 7 and effect.get("pickRangeType") == 1:
+                moves[drink["id"]] = "moveSelectedToHold"
     return exchanges, removers, moves

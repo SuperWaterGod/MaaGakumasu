@@ -294,12 +294,18 @@ class ProduceCardsAuto(CustomAction):
                 observed = read(image, candidates)
 
                 def send(kind, target):
+                    if kind == "retry_card":
+                        x, y, w, h = target["box"]
+                        if not click_running(context.tasker, x + w // 2, y + h // 2):
+                            raise InterruptedError("原动作补点失败")
+                        logger.info("ONNX 原手牌仍可用，补点一次并等待原动作回执")
+                        return
                     current = None
                     if self._capture:
                         current = self._capture.read_battle(image, candidates, context=context, current=observed)
                     self._model_choice = pilot.policy_choice
                     try:
-                        self._send_model_action(context, image, results, current or observed, kind, target)
+                        return self._send_model_action(context, image, results, current or observed, kind, target)
                     finally:
                         self._model_choice = None
 
@@ -320,7 +326,7 @@ class ProduceCardsAuto(CustomAction):
             return False if self._onnx or (pilot and pilot.pending is not None) else None
 
     def _send_model_action(self, context, image, results, observed, kind, target):
-        """复用正式出牌及弹窗处理，模型路径不重试同一输入。"""
+        """复用正式出牌及弹窗处理，回传饮料选牌结果。"""
         if context.tasker.stopping:
             raise InterruptedError("任务已停止")
         reason = "GKMSUINet"
@@ -338,6 +344,7 @@ class ProduceCardsAuto(CustomAction):
                     self._used_drink_rules.add(role)
                 if role == "extra":
                     self._extra_drink_turn = turns
+                return observed.get("selected_card")
         elif kind == "end":
             self._begin_decision("skip_round", image, results, reason=reason, rule_id="gkmsuinet")
             context.run_task("ProduceRecognitionSkipRound")
@@ -721,12 +728,21 @@ class ProduceCardsAuto(CustomAction):
                 choice = capture.selection.choose(candidates, "battle_select")
         self._record("move_cards_screen", image=image, save_frame=True, decision_id=self._active_decision,
                      operation="move_cards", card_operation=role)
-        box = (choice or (candidates[0] if candidates else {})).get("box")
+        choice = choice or (candidates[0] if candidates else {})
+        box = choice.get("box")
         if model and not box:
             return False
         point = [box[0] + box[2] // 2, box[1] + box[3] // 2] if box else [140, 450]
         if not click_running(context.tasker, *point):
             return False
+        if model and role == "hold_card" and observation is not None and capture.selection:
+            # 版本未确认时只传身份，回执再按可选牌区消歧。
+            cid = choice.get("catalog_id")
+            ids = [cid] if cid else capture.selection.skill_versions.get(choice.get("base_name"), ())
+            keys = {(k["id"], k["upgradeCount"] if cid else None)
+                    for i in ids for k in capture.selection.rows[i]["game_keys"] if k["table"] == "ProduceCard"}
+            if len(keys) == 1:
+                observation["selected_card"] = keys.pop()
         self._record("move_cards_input", decision_id=self._active_decision, point=point, click_index=1)
         return True
 

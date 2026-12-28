@@ -48,7 +48,9 @@ def number(image, x, y, w, h, height, *, dark=False, outlined=False, orange=Fals
     from .rewards import components
 
     crop = image[y : y + h, x : x + w]
-    mask = crop[:, :, 0] < 150 if orange else crop.max(2) < 165 if dark else crop.min(2) > 202
+    # 小号描边数字的细笔画经过抗锯齿后亮度偏低。
+    threshold = 190 if outlined and height <= 15 else 202
+    mask = crop[:, :, 0] < 150 if orange else crop.max(2) < 165 if dark else crop.min(2) > threshold
     if outlined:
         labels = np.zeros(mask.shape, dtype=np.int32)
         boxes = sorted((box, n) for n, (box, _) in enumerate(components(mask, labels=labels), 1) if box[1] and box[1] + box[3] < h)
@@ -212,6 +214,7 @@ _STATUS_NAMES = {
     "消費体力増加": "stamina_consumption_add", "パラメータ上昇量増加": "lesson_parameter_multiple",
     "消費体力削減": "stamina_consumption_down_fix", "消費体力追加": "stamina_consumption_add_fix",
     "低下状態無効": "anti_debuff", "集中効果増加": "lesson_buff_multiple", "好印象効果増加": "review_multiple",
+    "発動予約": "timers", "パラメータ上昇量減少": "lesson_parameter_multiple_down",
 }
 
 
@@ -250,7 +253,7 @@ _PANEL_BUFFS = {
 def opening_status(sheet, enchants, directory, vision):
     from .onnx_effects import enchant_limits
 
-    statuses, triggers = [], []
+    statuses, triggers, sources = [], [], []
     extra = None
     for index, tile in enumerate(tiles(sheet)):
         if index == 0 and len(tile) > 400:
@@ -265,7 +268,9 @@ def opening_status(sheet, enchants, directory, vision):
             statuses.append(["full_power_point", charge, -1])
             continue
         key = panel_status(tile, vision)
-        if key in ("lesson_parameter_multiple", "lesson_buff_multiple", "review_multiple"):
+        if key in ("timers", "lesson_parameter_multiple_down"):
+            sources.append(key)
+        elif key in ("lesson_parameter_multiple", "lesson_buff_multiple", "review_multiple"):
             # 只接受蓝色上箭头的独立百分比。同行另有期限或计数时不猜持续时间。
             marks = list(spans(tile[53:95, 102:-28, 2] < 165))
             if not marks or not 12 <= len(marks[-1][1]) <= 17 or marks[-1][0] > 72:
@@ -294,9 +299,9 @@ def opening_status(sheet, enchants, directory, vision):
                 statuses.append([key, 1, value])
             else:
                 statuses.append([key, value, value if turns else -1])
-    if not (statuses or triggers or extra is not None) or len(triggers) != len(enchants):
+    if not (statuses or triggers or sources or extra is not None) or len(triggers) != len(enchants):
         raise ValueError("开场状态列表不完整")
-    return dict(status=statuses, ench=triggers, additional_uses=extra or 0, stance=[None, 0])
+    return dict(status=statuses, ench=triggers, additional_uses=extra or 0, stance=[None, 0], opening_sources=sources)
 
 
 def result_panel(image, final, nia_match=None):
@@ -304,11 +309,14 @@ def result_panel(image, final, nia_match=None):
     from .settlement import PARAMETER_ICONS, parameter_icons, highlighted_player_row
 
     blue, green, red = image[1100:1160, 240:475].transpose(2, 0, 1)
-    if ((red > 235) & (green < 190) & (blue < 110)).mean() < 0.85 or (image[1100:1160, 34:184].min(2) > 218).mean() < 0.65:
+    if ((red > 235) & (green < 190) & (blue < 110)).mean() < 0.85:
         if not nia_match:
             return False
         icons = {key: dict(spec, roi=[x, 610, 95, 80]) for (key, spec), x in zip(PARAMETER_ICONS.items(), (35, 262, 490))}
         return parameter_icons(lambda spec: nia_match(image, spec), icons) is not None
+    # NIA 再挑战次数用尽时左键变灰，不影响本人排名行的判定。
+    if not nia_match and (image[1100:1160, 34:184].min(2) > 218).mean() < 0.65:
+        return False
     if not final:
         return highlighted_player_row(image) is not None
     # HIF 本战为三行大号名次，每行下方均有连续色条。

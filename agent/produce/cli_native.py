@@ -347,6 +347,38 @@ _GAINS = {
 }
 
 
+def _restore_sources(session, build, names):
+    """从相同编成的独立开局只取面板已确认的来源，保留间接预约和同回合效果顺序。"""
+    reference = build(1)
+    state = reference.state
+    counts = Counter(names)
+    fields = []
+    if counts["timers"]:
+        if session.state.effect_timer_queue or session.state.end_turn_timer_queue:
+            raise BattleConflict("预约队列已有其他来源")
+        if len(state.effect_timer_queue) + len(state.end_turn_timer_queue) != counts["timers"]:
+            raise BattleConflict("预约组数与本场编成不符")
+        fields.extend(("effect_timer_queue", "end_turn_timer_queue"))
+    if counts["lesson_parameter_multiple_down"]:
+        if len(state.lesson_parameter_multiple_down_layers) != counts["lesson_parameter_multiple_down"] or (
+            set(state.debuff_since) != {"lesson_parameter_multiple_down"} or session.state.debuff_since
+        ):
+            raise BattleConflict("开场减益来源无法唯一绑定")
+        fields.extend(("lesson_parameter_multiple_down", "lesson_parameter_multiple_down_layers", "debuff_since", "_debuff_seq"))
+
+    def install(view):
+        src = reference._export().st
+        for key in fields:
+            setattr(view.g.st, key, getattr(src, key))
+
+    alternate = build(2).state
+    if any(getattr(alternate, k) != getattr(state, k) for k in fields):
+        raise BattleConflict("开场来源受随机结果影响")
+    session.edit(install)
+    if any(getattr(session.state, k) != getattr(state, k) for k in fields):
+        raise BattleConflict("原生开场效果回读不一致")
+
+
 def configure(engine, rows, o, frame, d, number, stats):
     """从实际可操作画面重建试镜，不重复洗牌、触发和抽牌。"""
     from GakumasCLI.native import native_session
@@ -465,6 +497,8 @@ def configure(engine, rows, o, frame, d, number, stats):
         for key, read in (("timers", uiobs.timers), ("costs", uiobs.costs), ("pcount", uiobs.play_counts)):
             if Counter(map(tuple, read(s.state))) != Counter(map(tuple, d.get(key, ()))):
                 raise BattleConflict(f"导入后效果队列变化：{key}")
+    if d.get("opening_sources"):
+        _restore_sources(s, lambda seed: build_produce_exam_session(master, doc, seed=seed)[0], d["opening_sources"])
     verify(s, frame)
     for zone in ("deck", "hand", "grave", "lost", "hold"):
         expected = Counter((c["id"], c["u"], tuple(c.get("g", ())), tuple(sorted(map(tuple, c.get("c", ()))))) for c in d["piles"][zone])
@@ -511,6 +545,7 @@ class ObservedSession(BattleSession):
             b.revision = self.revision
             b.played = self.played.copy()
             b.record_input(revision, before, action)
+            b.selection = self.selection
             b.confirm(revision, after, reconcile, **kw)
             return b.session, b.played
 

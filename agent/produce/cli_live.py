@@ -7,7 +7,6 @@ from contextlib import contextmanager
 
 from utils import logger
 from utils.image_io import read_image
-from utils.task_control import wait_running
 
 from . import exam_vision as ev
 from . import onnx_runtime as rt
@@ -134,21 +133,7 @@ class OpeningPanels(ExamPanels):
         return dict(turn=turn, permil=[rate*10 for rate in rates])
 
     def read_piles(self, grid):
-        image = self.tap(557, 1200)
-        switched = False
-        for _ in range(8):
-            button = self.pile_view_button(image)
-            if button and button[0] == "grid":
-                break
-            if button and button[0] == "detail" and not switched:
-                image = self.tap(*button[1:])
-                switched = True
-            else:
-                if not wait_running(self.tasker, .2):
-                    raise InterruptedError("等待牌区面板时中断")
-                image = self.shot()
-        else:
-            raise BattleConflict("未确认缩略图牌区")
+        image = grid.view(self, self.tap(557, 1200), "grid")
         try:
             piles = grid.read(self, image, page_shift)
             if not piles:
@@ -159,16 +144,6 @@ class OpeningPanels(ExamPanels):
                 closed = self.tap(360, 1160)
                 if self.pile_view_button(closed) and self.pile_view_button(self.shot()):
                     self.tap(360, 1160)
-
-    def read_effects(self, prefix):
-        image = self.tap(44, 261)
-        if not self.panel_close_button(image):
-            raise BattleConflict("未确认状态面板")
-        try:
-            return ev.opening_status(self.read_panel_sheet(image, bottom=690), prefix, rt.master_directory(), self.vision)
-        finally:
-            if not self.tasker.stopping:
-                self.close_effects()
 
     def item_rows(self, sheet):
         entries = []
@@ -222,13 +197,13 @@ class OpeningPanels(ExamPanels):
         details.update(produce=produce, audition_index=stage, played=[])
         prefix = rt.exam_gimmick_prefix(idol, scenario, level, stage, number)
         prefix = audition_enchants(tables, rt.master_directory(), idol, prefix, frame.turn)
-        details.update(self.read_effects(prefix))
+        details.update(self.read_panel(44, 261, lambda sheet: ev.opening_status(sheet, prefix, rt.master_directory(), self.vision)))
         check()
         grid = OpeningGrid(self.vision.hand_icons, rows, frame.hand, frame.support)
         piles = self.read_piles(grid)
         details.update(piles_source="grid", piles=piles)
         check()
-        details["item_inventory"] = self.read_items()
+        details["item_inventory"] = self.read_panel(666, 276, self.item_rows)
         check()
 
         observed_after = self.vision.analyze(self.last, catalog)

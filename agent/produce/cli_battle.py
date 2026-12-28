@@ -338,7 +338,7 @@ class BattleFrame:
                 break
         return replace(self, hand=tuple(hand), support=tuple(support), visible_levels=tuple(visible))
 
-    def drawn_after(self, previous, action):
+    def drawn_after(self, previous, action, hold=()):
         """从已确认动作与后图提取普通抽牌。选牌、换牌、保留和额外生成需单独核对。"""
         if self.turn not in (previous.turn, previous.turn + 1):
             raise BattleConflict("回合跨度不支持普通抽牌对账")
@@ -352,7 +352,11 @@ class BattleFrame:
         # 定向移入由原生效果从山札或弃牌区选取，不能再占用普通抽牌队列。推进后仍核对完整手牌。
         if action[0] == "drink" and previous.drink_moves and previous.drink_moves[action[1]]:
             return ()
-        return tuple((*self.hand[i], self.support[i]) for i in range(len(retained), len(self.hand)))
+        end = len(self.hand)
+        # 跨回合时，原生保留区回手的实体排在新抽牌之后。仍由推进后的完整手牌核验。
+        if hold and self.turn != previous.turn and self.card_ids[-len(hold):] == tuple(c["produce_card_id"] for c in hold):
+            end -= len(hold)
+        return tuple((*self.hand[i], self.support[i]) for i in range(len(retained), end))
 
     def model_input(self, snapshot, *, fresh_multiple=False):
         """按实机顺序核对会话，合法候选取当前画面与原生规则的交集。"""
@@ -530,6 +534,7 @@ class BattleSession:
         self.played = []
         self.revision = 0
         self._pending = None
+        self.selection = None
 
     def observe(self, frame):
         if self._pending is not None or self.session.finished:
@@ -542,7 +547,7 @@ class BattleSession:
         return frame.model_input(visible, fresh_multiple=fresh)
 
     def record_input(self, revision, frame, action):
-        """只登记已经发出的动作，尚未确认时禁止再次登记或推理。"""
+        """发送前登记原动作，尚未确认时禁止再次登记或推理。"""
         if revision != self.revision:
             raise BattleConflict("过期的战斗状态")
         request = self.observe(frame)
@@ -552,6 +557,7 @@ class BattleSession:
         if action[0] == "play":
             card = {k: v for k, v in request["hand"][action[1]].items() if k != "p"}
         self._pending = tuple(action), card, frame
+        self.selection = None
 
     def _advance(self, after, prepare_draws, *, support=False):
         action, card, before = self._pending
@@ -565,21 +571,29 @@ class BattleSession:
 
             trial.edit(upgrade)
             card = dict(card, u=trial.deck.hand[action[1]]["current_upgrade_count"])
-        verify_draws = None
+        verify_draws = held = None
         if prepare_draws is not None and after is not None:
             # 只在收到后图后约束当前副本，推理阶段不能看到未来手牌。
-            verify_draws = prepare_draws(trial, after.drawn_after(before, action))
-            if (action[0] == "drink" and before.drink_moves and before.drink_moves[action[1]] == "moveSelectedToHand"
-                    and len(after.hand) == len(before.hand) + 1):
-                # 只在回执副本中重放实机选牌，避免原生默认策略另选一张。推进后仍须核对整个手牌。
-                key, level = after.hand[-1]
+            verify_draws = prepare_draws(trial, after.drawn_after(before, action, trial.deck.hold))
+            move = before.drink_moves[action[1]] if action[0] == "drink" and before.drink_moves else None
+            selected = self.selection
+            if move == "moveSelectedToHand" and len(after.hand) == len(before.hand) + 1:
+                selected = after.hand[-1][0], after.hand[-1][1] - after.support[-1]
+            if move in ("moveSelectedToHand", "moveSelectedToHold"):
+                if not selected:
+                    raise BattleConflict("未取得饮料选牌结果")
+                key, level = selected
                 pool = [*trial.deck.deck, *trial.deck.grave]
                 matches = [i for i, c in enumerate(pool)
-                           if c["produce_card_id"] == key and c["current_upgrade_count"] == level - after.support[-1]]
+                           if c["produce_card_id"] == key and (level is None or c["current_upgrade_count"] == level)]
                 if len(matches) != 1:
-                    raise BattleConflict("移入手牌的实体不唯一")
+                    raise BattleConflict("饮料选牌实体不唯一")
+                if move == "moveSelectedToHold":
+                    held = pool[matches[0]]
                 trial.step(("select", matches), observe=False)
         trial.step(action)
+        if held and not any(c["produce_card_id"] == held["produce_card_id"] and card_tier(c) == card_tier(held) for c in trial.deck.hold):
+            raise BattleConflict("原生保留区与选牌结果不符")
         if verify_draws is not None:
             verify_draws()
         return trial, card
@@ -721,7 +735,7 @@ class BattleShadow:
         levels = {}
         estimates = {}
         zones = (deck.hand, deck.deck, deck.grave) if turn == self.frame.turn else (deck.deck, deck.grave, deck.hand)
-        for zone in zones:
+        for zone in (*zones, deck.hold):
             for card in zone:
                 level = card_tier(card)
                 key = card["produce_card_id"]
@@ -769,7 +783,7 @@ class BattleShadow:
 
 
 class BattlePilot:
-    """单场控制器。调用方每次传入一次新截图的观测，输入前登记版本，回执前只读。"""
+    """单场控制器。调用方每次传入一次新截图的观测，输入前登记版本，回执前不推理。"""
 
     def __init__(self, shadow, build, *, progress=None):
         self.shadow = shadow
@@ -783,6 +797,7 @@ class BattlePilot:
         self._sample_error = None
         self.rebuild = None
         self._rebuilt = False
+        self._retry_at = None
 
     @property
     def pending(self):
@@ -840,13 +855,31 @@ class BattlePilot:
             return None
         return frame
 
+    @staticmethod
+    def _card_target(observed, frame, index):
+        # 检测编号可能随置信度重排，按已复核的画面顺序重新定位。
+        target, = [c for c in observed["cards"] if c["candidate_id"] == frame.candidates[index] and c.get("available")]
+        return target
+
+    def _retry_card(self, observed, before, frame, index, send):
+        """稳定帧出现偏差即取消补点。选牌预览会改变分数，不能用它判断出牌。"""
+        stamina = before.gauges.get("stamina")
+        if (self._identity(frame) != self._identity(before) or frame.hand != before.hand
+                or frame.available != before.available or not frame.available[index]
+                or stamina is None or frame.gauges.get("stamina") != stamina):
+            self._retry_at = None
+        elif time.monotonic() >= self._retry_at:
+            self._retry_at = self._last = None
+            send("retry_card", self._card_target(observed, frame, index))
+
     def _rebuild(self):
         self.rebuild()
         self._rebuilt = True
+        self._retry_at = None
         self.suggestion = self._last = None
 
     def feed(self, observed, send):
-        """返回 wait、sent、rules 或 blocked。只有 sent 路径能够执行一次模型输入。"""
+        """返回 wait、sent、rules 或 blocked。补点仍等待原动作回执。"""
         if self._closed:
             return self._closed
         try:
@@ -889,7 +922,10 @@ class BattlePilot:
                 else:
                     changed = frame.turn > before.turn or frame.card_ids != before.card_ids
                 if not changed:
+                    if self._retry_at is not None:
+                        self._retry_card(observed, before, frame, action[1], send)
                     return "wait"
+                self._retry_at = None
                 started = time.monotonic()
                 result = shadow.receipt(revision, frame, progress=self.progress)
                 if result and "retry" in result:
@@ -929,9 +965,7 @@ class BattlePilot:
             revision, action = self.suggestion["revision"], self.suggestion["action"]
             kind, target = self.suggestion["target"]
             if kind == "play_card":
-                # 检测结果编号可能随置信度重排，按已复核的画面顺序重新定位。
-                current = frame.candidates[action[1]]
-                target, = [c for c in observed["cards"] if c["candidate_id"] == current and c.get("available")]
+                target = self._card_target(observed, frame, action[1])
             elif kind == "use_drink_task":
                 target, = [b for b in observed["drinks"] if b["slot"] == target]
             elif kind != "end":
@@ -943,9 +977,13 @@ class BattlePilot:
             self.suggestion = self._last = None
             if self.progress:
                 self.progress.reserve(revision, action)
-            send(kind, target)
+            selected = send(kind, target)
+            if kind == "use_drink_task":
+                shadow.battle.selection = selected
             if self.progress:
-                self.progress.sent()
+                self.progress.sent(shadow.battle.selection)
+            if kind == "play_card" and frame.exchanges and not frame.exchanges[action[1]]:
+                self._retry_at = time.monotonic() + 3
             return "sent"
         except Exception as exc:
             return self._fail(exc)

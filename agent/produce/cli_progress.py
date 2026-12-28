@@ -59,7 +59,9 @@ class ExamProgress:
         self.steps[-1][2] = action
         self._save("reserved")
 
-    def sent(self):
+    def sent(self, selection=None):
+        if selection:
+            self.steps[-1][1]["selection"] = selection
         self._save("sent")
 
     def restore(self, pilot, setup):
@@ -75,7 +77,7 @@ class ExamProgress:
         for i, (revision, values, action) in enumerate(steps):
             if revision != i or (not action and i < len(steps) - 1):
                 raise BattleConflict("试镜断点缺少连续动作")
-            frame = _frame({k: v for k, v in values.items() if k != "aligned"})
+            frame = _frame({k: v for k, v in values.items() if k not in ("aligned", "selection")})
             if i == 0:
                 battle = setup(opening, frame, details)
             else:
@@ -86,6 +88,7 @@ class ExamProgress:
                 shadow.align(frame)
             if action:
                 battle.record_input(i, frame, tuple(action))
+                battle.selection = values.get("selection")
         self.opening, self.steps = doc["opening"], steps
         shadow.frame, shadow.battle = frame, battle
-        pilot.build = None
+        pilot.build = pilot._retry_at = None

@@ -127,19 +127,25 @@ class ExamPanels:
             raise RuntimeError("详情首项标题被截断")
         return combined
 
-    def read_items(self):
-        """首次建档打开本场道具列表，图标和次数均从详情读取，不查培育持有记录。"""
-        frame = self.tap(666, 276)
+    def read_panel(self, x, y, parse):
+        """状态和道具共用白卡列表。读数不完整时只在当前面板复核一次。"""
+        frame = self.tap(x, y)
         for _ in range(8):
             if self.panel_close_button(frame) is not None:
                 break
             if not wait_running(self.tasker, .2):
-                raise InterruptedError("读取道具列表时停止")
+                raise InterruptedError("读取详情列表时停止")
             frame = self.shot()
         else:
-            raise RuntimeError("本场 P 道具列表未能打开")
+            raise RuntimeError("未确认详情列表")
         try:
-            return self.item_rows(self.read_panel_sheet(frame, bottom=690))
+            try:
+                return parse(self.read_panel_sheet(frame, bottom=690))
+            except ValueError:
+                frame = self.shot()
+                if not self.panel_close_button(frame):
+                    raise
+                return parse(self.read_panel_sheet(frame, bottom=690))
         finally:
             if not self.tasker.stopping:
                 self.close_effects()
