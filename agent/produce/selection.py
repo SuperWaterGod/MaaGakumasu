@@ -488,6 +488,9 @@ class SelectionPolicy:
                 for scope in (self.effect, self.effect.partition("·")[0], "common"):
                     match = grades.get(scope, {}).get(row["actions"])
                     if match:
+                        # 通用低档饮料只参与免费领取和换瓶，保留 P 点购买确定收益。
+                        if operation == "buy" and scope == "common" and match[0] < 50:
+                            return NO_MATCH
                         return tuple(match)
                 if operation == "buy":
                     return NO_MATCH
@@ -549,6 +552,11 @@ class SelectionPolicy:
                 if role in active_roles and operation != "upgrade_result":
                     grade = goal.get("owned_skill_grade", 30) if kind == "skill_card" else 30
                 reason = f"补{LABELS[role]}"
+                # 好印象牌附带的元气不能压过干劲或主力转分牌，其他联动仍独立评分。
+                if (role == "guard" and kind == "skill_card" and self.conversion_role == "guard_score"
+                        and operation in {"receive", "buy", "copy"} and offers.keys() & {"impression", "impression_score"}
+                        and not offers.keys() & {"drive", "guard_score"}):
+                    grade, reason = 25, "好印象牌仅附带元气"
                 if kind == "skill_card" and goal.get("target_supply") and operation != "upgrade_result":
                     supply = self.projected_supply(role)
                     if supply < goal["target_supply"]:
@@ -670,6 +678,10 @@ class SelectionPolicy:
                     grade = duplicate_grade
                     reason = f"同名牌至少 {families[name]} 张，移除一张"
                     tie = (not row.get("upgraded"), families[name])
+            if operation == "receive" and self.conversion_role == "guard_score" and key and self.catalog.ids[key][0] == "skill_card":
+                roles = self.roles[key]
+                tie = (roles.get("guard_score", 0), roles.get("extra", 0), roles.get("drive", 0), roles.get("guard", 0),
+                       not roles.keys() & {"impression", "impression_score"})
             rank = (priority, grade, tie, -candidate.get("price", 0), bool(key))
             stronger_conversion = False
             if (rank == best_rank and operation == "receive" and self.effect == "理性·好印象" and key

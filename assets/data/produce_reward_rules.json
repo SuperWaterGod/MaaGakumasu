@@ -11,8 +11,8 @@
   "hif_drinks": {
     "common": {
       "addRandomUpgradedSSRCardToHand": [
-        95,
-        "生成强化 SSR，补充打分手牌"
+        42,
+        "随机生成强化 SSR，作为备用手牌"
       ],
       "cardUsesRemaining+=1": [
         81,
@@ -66,6 +66,10 @@
       ]
     },
     "感性": {
+      "addRandomUpgradedSSRCardToHand": [
+        55,
+        "随机生成强化 SSR，补充手牌"
+      ],
       "perfectConditionTurns+=2; upgradeHand": [
         76,
         "绝好调并强化手牌"
