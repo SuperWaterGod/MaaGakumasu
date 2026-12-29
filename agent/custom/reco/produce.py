@@ -289,9 +289,7 @@ class ProduceRuleChoice(CustomRecognition):
             kind = service["operation"]
             if kind in used or not 0 < service["price"] <= points:
                 continue
-            cards = [{"catalog_id": key} for key in sorted(policy.deck_copies) if policy.deck_copies[key] > 0]
-            known = policy.family_counts(policy.deck_copies)
-            cards.extend({"base_name": name} for name, count in policy.deck_families.items() if count > known[name])
+            cards = [candidate for candidate, _ in policy.holdings()]
             best = policy.choose(cards, kind, shop_estimate=True)
             if best:
                 action = "强化" if kind == "strengthen" else "删除"

@@ -63,8 +63,6 @@ class ProduceEditChoice(CustomAction):
                 layout = "hif_exchange" if hif_exchange else operation
                 candidates = capture.reward_reader.icons.scan(image, layout, allow_unverified_variant=True)
                 policy = capture.selection
-                policy.observe_card_list((c.get("catalog_id") for c in candidates),
-                                         (c.get("base_name") for c in candidates if not c.get("catalog_id")))
                 if hif_exchange:
                     operation = "exchange"
                 elif operation == "delete_copy_exchange":
