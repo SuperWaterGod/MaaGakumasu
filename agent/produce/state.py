@@ -104,17 +104,25 @@ def _ring_schedule(colors, remaining, attribute):
     return {"turn": total - remaining + 1, "limit": total, "remaining_types": sequence}
 
 
-def extra_turn_badge(array, ocr):
-    """从回合环右下方的白底蓝字读 +N，区分徽标消失和读数失败。"""
-    roi = [98, 119, 62, 39]
+def extra_turn_badge_visible(array):
+    """核对回合环右下方的白底蓝字。遮挡或颜色不明确时不判断。"""
     patch = array[121:153, 101:148].astype(int)
     blue, green, red = patch.transpose(2, 0, 1)
     ink = (blue > 195) & (green > red + 45) & (blue > green + 28)
     white = patch.min(axis=2) > 235
     if ink.sum() < 8 and white.sum() < 200:
-        return 0
+        return False
     if ink.sum() < 25 or white.sum() < 500:
         return None
+    return True
+
+
+def extra_turn_badge(array, ocr):
+    """从回合环右下方的白底蓝字读 +N，区分徽标消失和读数失败。"""
+    visible = extra_turn_badge_visible(array)
+    if visible is not True:
+        return 0 if visible is False else None
+    roi = [98, 119, 62, 39]
     for token in ocr(array, roi):
         text = unicodedata.normalize("NFKC", token["text"]).strip()
         if token["confidence"] >= .75 and re.fullmatch(r"\+[1-9]\d?", text):

@@ -4,7 +4,7 @@ import numpy as np
 from utils.image_io import read_image
 
 from .icons import gray, normalized, load_gallery, resize_image
-from .state import exam_turn_ring, player_score_roi, _exam_attribute_color
+from .state import exam_turn_ring, player_score_roi, _exam_attribute_color, extra_turn_badge_visible
 from .catalog import normalize_name
 
 
@@ -182,6 +182,8 @@ def exam_state(reader, image, stability_only=False):
     state = dict(layout="exam", hud_present=present, fields=fields, turn_ring=ring, buffs=[], stability_only=stability_only)
     if not present:
         return state
+    if turns == 1:
+        state["extra_turn_badge"] = extra_turn_badge_visible(image)
     reader.layout = "exam"
     for group in reader._matches(image, "buff", []):
         hit = group[0]
@@ -304,7 +306,7 @@ def opening_status(sheet, enchants, directory, vision):
     return dict(status=statuses, ench=triggers, additional_uses=extra or 0, stance=[None, 0], opening_sources=sources)
 
 
-def result_panel(image, final, nia_match=None):
+def result_panel(image, final, nia_match=None, *, hif_selection=False):
     """核对排名页。NIA 已进入奖励页时，核对同一行的三个属性图标。"""
     from .settlement import PARAMETER_ICONS, parameter_icons, highlighted_player_row
 
@@ -314,8 +316,8 @@ def result_panel(image, final, nia_match=None):
             return False
         icons = {key: dict(spec, roi=[x, 610, 95, 80]) for (key, spec), x in zip(PARAMETER_ICONS.items(), (35, 262, 490))}
         return parameter_icons(lambda spec: nia_match(image, spec), icons) is not None
-    # NIA 再挑战次数用尽时左键变灰，不影响本人排名行的判定。
-    if not nia_match and (image[1100:1160, 34:184].min(2) > 218).mean() < 0.65:
+    # NIA 和 HIF 预选拔再挑战次数用尽时左键变灰，仍须核对右键和本人排名行。
+    if not nia_match and not hif_selection and (image[1100:1160, 34:184].min(2) > 218).mean() < 0.65:
         return False
     if not final:
         return highlighted_player_row(image) is not None

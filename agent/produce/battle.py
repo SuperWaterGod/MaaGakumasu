@@ -250,10 +250,26 @@ class ProduceCardsAuto(CustomAction):
             pilot, read, result_seen = trial
             self._in_trial = True
             self._wait_ready = False
+
+            def finish():
+                pilot.finish()
+                if self._onnx and pilot.reason != "战斗结束":
+                    logger.warning(f"ONNX 结算回执未通过：{pilot.reason}")
+                    return False
+                if session := SESSIONS.get(context):
+                    session["battle_exit_seen"] = True
+                    if session["state"].pop("onnx_exam", None):
+                        SESSIONS.persist(session)
+                self._log_battle_exit(context)
+                return True
+
             waiting_result = False
             deadline = time.monotonic() + self.TIME_OUT
             while not context.tasker.stopping:
                 if time.monotonic() >= deadline:
+                    # 退场动画可能恰好在最后一次轮询后结束。只接受新截图的结算证据。
+                    if pilot.pending and result_seen(context.tasker.controller.post_screencap().wait().get()):
+                        return finish()
                     logger.warning(f"试镜模型－{pilot.wait_reason}，等待超时")
                     return False if self._onnx or pilot.pending is not None else None
                 # 等待结束时已确认的画面只作一次首样，第二样仍须独立截图。
@@ -277,16 +293,7 @@ class ProduceCardsAuto(CustomAction):
                                 waiting_result = True
                                 deadline = time.monotonic() + self.TIME_OUT
                             continue
-                        pilot.finish()
-                        if self._onnx and pilot.reason != "战斗结束":
-                            logger.warning(f"ONNX 结算回执未通过：{pilot.reason}")
-                            return False
-                        if session := SESSIONS.get(context):
-                            session["battle_exit_seen"] = True
-                            if session["state"].pop("onnx_exam", None):
-                                SESSIONS.persist(session)
-                        self._log_battle_exit(context)
-                        return True
+                        return finish()
                     continue
                 detail = context.run_recognition("ProduceRecognitionCards", image)
                 results = detail.all_results if detail and detail.hit else ()

@@ -75,12 +75,10 @@ def load_engine(directory):
 def seed_hand(view, frame):
     pool = view.deck.hand + view.deck.deck
     hand = []
-    for (key, level), support in zip(frame.hand, frame.support, strict=True):
-        candidates = [c for c in pool if c["produce_card_id"] == key and c["current_upgrade_count"] == level - int(support)
-                      and c["number"] == len(hand) + 1]
-        if not candidates:
-            raise ValueError((key, level, support))
-        card = candidates[0]
+    for (key, _), support in zip(frame.hand, frame.support, strict=True):
+        card = next((c for c in pool if c["number"] == len(hand) + 1), None)
+        if not card or card["produce_card_id"] != key:
+            raise BattleConflict("起手实体与编成不符")
         pool.remove(card)
         if support:
             card["support_upgrade_ids"] = [None] * int(support)
@@ -112,11 +110,7 @@ def prepare(trial, draws):
         observed = visible - int(marker)
         fitting = [c for c in matches if card_tier(c) == observed]
         options = {c["base_upgrade_count"] for c in fitting or matches}
-        expected = observed
-        if options and expected not in options:
-            if len(options) != 1:
-                raise ValueError((key, visible, marker, options))
-            expected = min(options)
+        expected = min(options, key=lambda u: (abs(u - observed), u), default=observed)
         candidates = [c for c in matches if c["base_upgrade_count"] == expected]
         different = len({card_tier(c) for c in candidates}) > 1
         tiers.append(observed if different and fitting else -1)
@@ -153,11 +147,13 @@ def verify(s, frame):
         raise BattleConflict("回合变化或存在未解析效果")
     ids = tuple(c["produce_card_id"] for c in s.deck.hand)
     if ids != frame.card_ids:
-        if Counter(ids) != Counter(frame.card_ids) or len(set(ids)) != len(ids):
-            raise BattleConflict("手牌实体无法唯一对应")
+        if Counter(ids) != Counter(frame.card_ids):
+            raise BattleConflict("手牌身份或数量不符")
 
         def reorder(view):
-            view.deck.hand = [view.deck.hand[ids.index(key)] for key in frame.card_ids]
+            cards = [dict(id=c["produce_card_id"], u=c["current_upgrade_count"], c=c.get("customizes"), entity=c)
+                     for c in view.deck.hand]
+            view.deck.hand = [c["entity"] for c in frame.ordered_hand(cards)]
 
         s.edit(reorder)
 
@@ -177,57 +173,50 @@ def verify(s, frame):
         import_observation(s, dict(schema=SCHEMA, statuses=statuses, **gauges))
         if any(getattr(s.state, k) != v for k, v in gauges.items()):
             raise BattleConflict("原生会话数值修正失败")
+    # 只用清晰的现场读数修正实体，保留原生临时强化来源。不可见的层数不反向扣除。
     updates = {}
-    for i, layers in enumerate(frame.confirmed_support):
-        if not layers:
+    for i, visible in enumerate(frame.visible_levels):
+        if not visible:
             continue
         card = s.deck.hand[i]
         key, target = frame.hand[i]
-        missing = layers - len(card["support_upgrade_ids"])
-        current = card["current_upgrade_count"]
-        if (
-            0 < missing <= layers <= 4
-            and target == current + missing
-            and all((key, n) in (s.deck.card_master or {}) for n in range(current + 1, target + 1))
+        layers = (frame.confirmed_support and frame.confirmed_support[i]) or len(card["support_upgrade_ids"])
+        base = target - layers - card.get("temporary_upgrade_count", 0)
+        if (target != card["current_upgrade_count"] or layers != len(card["support_upgrade_ids"])) and (
+            (key, target) in s.deck.card_master and (key, base) in s.deck.card_master
         ):
-            updates[i] = missing
+            updates[i] = base, layers
     if updates:
-
         def apply(view):
-            for index, count in updates.items():
+            for index, (base, layers) in updates.items():
                 card = view.deck.hand[index]
-                card["support_upgrade_ids"].extend([None] * count)
+                card["base_upgrade_count"] = base
+                card["support_upgrade_ids"] = (card["support_upgrade_ids"] + [None] * layers)[:layers]
                 view.deck.refresh_card(card)
 
         s.edit(apply)
 
 
-def restore(view, frame, extra, details):
+def restore(view, frame, extra, sources, master):
     from GakumasCLI.native import layout
 
     if view.deck.hand or view.deck.grave or view.g.st.play_count:
         raise BattleConflict("观测导入前发生了原生抽牌或出牌")
     seed_hand(view, frame)
     st = view.g.st
-    # 牌区详情按名称排序，不按手牌槽位排序。同区同名同级但成长不同时不能猜测实体。
-    for zone, cards in details["piles"].items():
-        if not any(c.get("g") for c in cards):
+    # 原生编号沿用编成顺序，按编号回填，避免同名牌互相复制成长。
+    for card in view.deck.hand + view.deck.deck:
+        source = sources[card["number"] - 1]
+        if source["id"] != card["produce_card_id"]:
+            raise BattleConflict("原生编号与编成不符")
+        if not source.get("g"):
             continue
-        by_identity = {}
-        for c in cards:
-            key = c["id"], c["u"]
-            if by_identity.setdefault(key, c.get("g", [])) != c.get("g", []):
-                raise BattleConflict(f"无法区分同名同级成长牌 {key}")
-        for card in getattr(view.deck, zone):
-            grows = by_identity.get((card["produce_card_id"], card["current_upgrade_count"]))
-            if grows:
-                # 编辑视图的卡牌字典只回写等级。成长保存在原生实体槽位。
-                entity = view.g.cards[card["_slot"]]
-                ids = [view._session._round.ctx.sid(g) for g in grows]
-                if len(ids) > len(entity.grows) or min(ids) < 0:
-                    raise BattleConflict("无法绑定成长效果")
-                entity.has_grows, entity.n_grows = 1, len(ids)
-                entity.grows[:len(ids)] = ids
+        entity = view.g.cards[card["_slot"]]
+        ids = [view._session._round.ctx.sid(g) for g in source["g"] if g in master.grow_effects]
+        ids = [sid for sid in ids if sid >= 0][:len(entity.grows)]
+        if ids:
+            entity.has_grows, entity.n_grows = 1, len(ids)
+            entity.grows[:len(ids)] = ids
     st.n_turn_start_hand_numbers = len(view.deck.hand)
     for i, card in enumerate(view.deck.hand):
         layout._cardno_pack(card["number"], st.turn_start_hand_numbers[i], None, "opening")
@@ -303,12 +292,18 @@ def _restore_effects(view, counters, timed, details):
     gains = st.timed_gain_layers
     for key, value, duration in timed:
         until = st.turn + duration - 1 if duration > 0 else -1
-        if key in _MULTIPLIERS:
+        if key in _PERMANENT_MULTIPLIER_EXPIRY:
             group = layers.setdefault(key, [])
-            row = [float(value), until, 0]
+            expiry = until if duration > 0 else _PERMANENT_MULTIPLIER_EXPIRY[key]
+            row = [float(value), expiry, 0]
             if key == "lesson_parameter_multiple":
-                # 规则 91 按来源分组后以千分比求和。现场只有面板中的合并值。
-                row.extend([1, round(value * 1000)])
+                # 同期限的合并值共用原生状态编号，后续新层沿用相同分组。
+                status = next((layer[3] for layer in group if layer[1] == expiry), None)
+                if status is None:
+                    st.has__lpm_status_seq = 1
+                    st._lpm_status_seq += 1
+                    status = st._lpm_status_seq
+                row.extend([status, round(value * 1000)])
             group.append(row)
             continue
         if key in _GAINS:
@@ -332,10 +327,17 @@ def _restore_effects(view, counters, timed, details):
             setattr(st, key + "_until_turn", until)
     for key, group in layers.items():
         layout._pack_tuple_list(group, getattr(st, key + "_layers"), key)
+        if key == "lesson_parameter_multiple":
+            st.lesson_parameter_multiple_until_turn = max(row[1] for row in group)
         setattr(st, key, C.c_float(1 + sum(row[0] for row in group)).value)
 
 
-_MULTIPLIERS = {"lesson_parameter_multiple", "lesson_buff_multiple", "review_multiple"}
+# 面板以 -1 表示永久。原生按绝对回合清理倍率层，得分层用 INT_MAX32，集中和好印象层用浮点无穷。
+_PERMANENT_MULTIPLIER_EXPIRY = {
+    "lesson_parameter_multiple": 2**31 - 1,
+    "lesson_buff_multiple": float("inf"),
+    "review_multiple": float("inf"),
+}
 _GAINS = {
     "lesson_buff_gain_multiple",
     "parameter_buff_gain_multiple",
@@ -391,10 +393,6 @@ def configure(engine, rows, o, frame, d, number, stats):
         for mod in spec.get("customizes", ()):
             if (mod["id"], mod["customize_count"]) not in master.customizes:
                 raise BattleConflict("改造 ID 或次数不在原生表中")
-    for cards in d["piles"].values():
-        for card in cards:
-            if any(g not in master.grow_effects for g in card.get("g", ())):
-                raise BattleConflict(f"成长效果不在原生表中：{card['g']}")
     anomaly = o["idol_card"]["planType"] == "ProducePlanType_Plan3"
     stance = d.get("stance") or [None, 0]
     if d.get("unresolved_effects") or (not anomaly and stance != [None, 0]):
@@ -412,7 +410,7 @@ def configure(engine, rows, o, frame, d, number, stats):
             raise BattleConflict("未核实非凡指针或全力值")
         statuses.update(stance=stance[0], stance_step=stance[1])
     for key, value, duration in d["status"]:
-        if key in _MULTIPLIERS or key in _GAINS:
+        if key in _PERMANENT_MULTIPLIER_EXPIRY or key in _GAINS:
             timed.append((key, value, duration))
             continue
         if key == "parameter_buff_multiple" and duration > 0:
@@ -491,7 +489,8 @@ def configure(engine, rows, o, frame, d, number, stats):
     s._dirty()
     # 原生库仅允许在第一回合安装触发器，安装完成后再定位当前回合，不执行中间动作。
     import_observation(s, dict(schema=SCHEMA, turn=frame.turn, statuses=statuses, **frame.gauges))
-    s.edit(restore, frame, extra, d)
+    sources = [*frame.ordered_hand(d["piles"]["hand"]), *d["piles"]["deck"]]
+    s.edit(restore, frame, extra, sources, master)
     if timed or counters or any(d.get(k) for k in ("timers", "costs", "pcount")):
         s.edit(_restore_effects, counters, timed, d)
         for key, read in (("timers", uiobs.timers), ("costs", uiobs.costs), ("pcount", uiobs.play_counts)):
@@ -501,12 +500,10 @@ def configure(engine, rows, o, frame, d, number, stats):
         _restore_sources(s, lambda seed: build_produce_exam_session(master, doc, seed=seed)[0], d["opening_sources"])
     verify(s, frame)
     for zone in ("deck", "hand", "grave", "lost", "hold"):
-        expected = Counter((c["id"], c["u"], tuple(c.get("g", ())), tuple(sorted(map(tuple, c.get("c", ()))))) for c in d["piles"][zone])
+        expected = Counter((c["id"], tuple(sorted(map(tuple, c.get("c", ()))))) for c in d["piles"][zone])
         actual = Counter(
             (
                 c["produce_card_id"],
-                c["current_upgrade_count"],
-                tuple(c.get("dynamic_grow_effect_ids") or ()),
                 tuple(sorted((m["id"], m["customize_count"]) for m in c.get("customizes") or ())),
             )
             for c in getattr(s.deck, zone)

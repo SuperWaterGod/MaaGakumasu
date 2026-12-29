@@ -103,58 +103,34 @@ def _overlap_key(card, rows, levels=None):
 def _hand_card(card, rows, levels, estimates=None, *, known_ids=None):
     identity = card.get("identity") or {}
     support = int(bool(card.get("support_upgrade")))
-    # 额外强化沿用强化版的库 ID，实体的显示等级仍需按标题加号和支援标记核对。
     matched = identity.get("status") == "matched"
-    extra = matched and identity.get("effect_resolution") == "catalog_extra_upgrade"
-    if matched and (not extra or not support):
-        key = _single_key(rows, identity.get("card_id"), "ProduceCard")
-        upgrade = identity["observed_plus_count"] if extra else key["upgradeCount"]
-        if (not support and card.get("support_edge") and upgrade > 0
-                and (levels or {}).get(key["id"]) == {upgrade - 1}):
-            support = 1
-    elif support and (extra or (
-        identity.get("status") == "base_match_variant_unresolved"
-        and identity.get("unknown_reason") == "extra_upgrade_markers" and identity.get("name_similarity") == 1
-    )):
-        key = _single_key(rows, identity.get("database_card_id"), "ProduceCard")
-        upgrade = identity.get("observed_plus_count")
-        if type(upgrade) is not int:
-            raise BattleConflict("支援强化层数不明")
-        support = upgrade - key["upgradeCount"]
-        possible = (levels or {}).get(key["id"], set())
-        # 数据库可能匹配到强化版，但标题加号全部为蓝色时，原牌仍是普通版。
-        layers = card.get("support_title_layers", 0)
-        if (not card.get("overlap_pixels") and (identity.get("ocr_confidence") or 0) >= .95
-                and 1 <= layers <= 4 and 0 <= upgrade - layers <= key["upgradeCount"]
-                and (not possible or upgrade - layers in possible)):
-            return (key["id"], upgrade), layers
-        if support > 1 and (card.get("overlap_pixels") or (identity.get("ocr_confidence") or 0) < .95
-                            or (possible != {key["upgradeCount"]} and card.get("support_title_layers") != support) or support > 4):
-            # 只看到支援标记时先估计一层，再由开场详情或本场实体核对。
-            if levels is None:
-                return (key["id"], key["upgradeCount"] + 1), 1
-            if len(possible) != 1 and (estimates or {}).get(key["id"]) not in possible:
-                raise BattleConflict("多层支援缺少完整标题或可用的原等级")
-            support = 1
-            upgrade = (next(iter(possible)) if len(possible) == 1 else estimates[key["id"]]) + support
-        if not 1 <= support <= 4:
-            raise BattleConflict("支援强化与卡名不符")
-    elif identity.get("status") == "base_match_variant_unresolved" or card.get("hand_art") or card.get("overlap_pixels"):
-        key = _overlap_key(card, rows, levels if levels is not None else known_ids)
-        if levels is None:
-            # 首回合只用已核实的身份进入详情，暂估等级不能作为缩略图建档依据。
-            return (key["id"], key["upgradeCount"] + support), support
-        possible = levels.get(key["id"], set())
-        if len(possible) == 1:
-            base = next(iter(possible))
-        elif estimates and estimates.get(key["id"]) in possible:
-            base = estimates[key["id"]]
-        else:
-            raise BattleConflict("被遮挡手牌的原等级不唯一")
-        upgrade = base + support
+    extra = identity.get("effect_resolution") == "catalog_extra_upgrade" or identity.get("unknown_reason") == "extra_upgrade_markers"
+    if matched:
+        key = _single_key(rows, identity.get("card_id") or identity.get("database_card_id"), "ProduceCard")
     else:
-        raise BattleConflict("手牌身份或强化未确认")
-    return (key["id"], upgrade), support
+        key = _overlap_key(card, rows, levels if levels is not None else known_ids)
+
+    # 身份只有一个来源，等级则可由标题、已知实体或库版本估计。支援不计入永久等级。
+    name, base = key["id"], key["upgradeCount"]
+    possible = (levels or {}).get(name, ())
+    estimate = (estimates or {}).get(name)
+    if estimate not in possible:
+        estimate = min(possible, key=lambda u: (abs(u - base), u), default=base)
+    plus = identity.get("observed_plus_count")
+    if extra and type(plus) is int and 0 <= plus <= base + 4:
+        if not support:
+            return (name, plus), 0
+        layers = card.get("support_title_layers", 0)
+        if not card.get("overlap_pixels") and (identity.get("ocr_confidence") or 0) >= .95:
+            if 1 <= layers <= 4 and 0 <= plus - layers <= base:
+                return (name, plus), layers
+            if 1 <= plus - estimate <= 4 and (len(possible) == 1 or plus == estimate + 1):
+                return (name, plus), plus - estimate
+    if not matched or extra:
+        return (name, estimate + support), support
+    if card.get("support_edge") and possible == {base - 1}:
+        support = 1
+    return (name, base), min(support, base)
 
 
 @dataclass(frozen=True)
@@ -178,6 +154,7 @@ class BattleFrame:
     obscured: tuple = ()
     reliable_score: bool = False
     drink_moves: tuple = ()
+    extra_turn_badge: bool | None = None
 
     @classmethod
     def read(cls, observed, rows, *, previous=None, levels=None, estimates=None, exam=None):
@@ -249,43 +226,49 @@ class BattleFrame:
                    tuple(c["available"] for c in cards), drinks, slots, gauges, statuses, tuple(ring.get("remaining_types", ())),
                    exchanges, tuple(visible), drink_exchanges, tuple(confirmed),
                    tuple(bool(c.get("overlap_pixels")) for c in cards),
-                   (state["fields"].get("score", {}).get("confidence") or 0) >= .95 and "score" in gauges, drink_moves)
+                   (state["fields"].get("score", {}).get("confidence") or 0) >= .95 and "score" in gauges, drink_moves,
+                   state.get("extra_turn_badge"))
+
+    def ordered_hand(self, entries, *observations):
+        """按身份绑定起手。等级只用于排列同名副本，不能否决已确认的身份。"""
+        if len(entries) > 5 or Counter(c["id"] for c in entries) != Counter(self.card_ids):
+            raise BattleConflict("牌区和手牌身份不一致")
+
+        def distance(order):
+            clear = estimated = support = 0
+            for i, card in enumerate(order):
+                for frame in (self, *observations):
+                    delta = abs(card["u"] - frame.hand[i][1])
+                    if frame.visible_levels and frame.visible_levels[i]:
+                        clear += delta
+                    else:
+                        estimated += delta
+                if "support_base_u" in card:
+                    support += abs(card["support_base_u"] - (self.hand[i][1] - self.support[i]))
+            return clear, estimated, support
+
+        orders = [order for order in permutations(entries) if tuple(c["id"] for c in order) == self.card_ids]
+        best = min(orders, key=distance)
+        mods = [c.get("c") for c in best]
+        if any([c.get("c") for c in order] != mods and distance(order) == distance(best) for order in orders):
+            raise BattleConflict("同名手牌改造无法唯一绑定")
+        return best
 
     def opening_hand(self, current, piles):
         """按身份分配详情页的显示等级，保留画面槽位。详情列表顺序可能与手牌相反。"""
         if (current.turn, current.card_ids, current.drinks, current.slots) != (self.turn, self.card_ids, self.drinks, self.slots):
             raise BattleConflict("详情关闭后手牌或饮料已变化")
-        entries = piles["hand"]
-        if len(entries) > 5 or Counter(c["id"] for c in entries) != Counter(self.card_ids):
-            raise BattleConflict("牌区和手牌身份不一致")
-        # 先匹配无遮挡的标题，再以两帧的加号数区分同名副本。每个实体只使用一次。
-        choices = []
-        for order in permutations(entries):
-            if tuple(c["id"] for c in order) != self.card_ids:
-                continue
-            clear_errors, weak_errors, support = 0, 0, []
-            for i, card in enumerate(order):
-                level = card["u"]
-                confirmed = {f.confirmed_support[i] for f in (self, current) if f.confirmed_support[i]}
-                if len(confirmed) > 1:
-                    break
-                layers = max(confirmed or {self.support[i], current.support[i]})
-                if not 0 <= layers <= min(level, 4) or card.get("support_base_u", level - layers) != level - layers:
-                    break
-                for f in (self, current):
-                    if f.visible_levels[i]:
-                        clear_errors += int(f.hand[i][1] != level)
-                    else:
-                        weak_errors += abs(f.hand[i][1] - level)
-                support.append(layers)
-            else:
-                choices.append(((clear_errors, weak_errors), tuple((c["id"], c["u"]) for c in order), tuple(support)))
-        if not choices:
-            raise BattleConflict("支援标记与牌区等级冲突")
-        _, hand, support = min(choices)
-        visible = tuple(any(f.visible_levels[i] and f.hand[i] == pair for f in (self, current)) for i, pair in enumerate(hand))
-        confirmed = tuple(max(self.confirmed_support[i], current.confirmed_support[i]) if visible[i] else 0 for i in range(len(hand)))
-        return replace(self, hand=hand, support=support, visible_levels=visible, confirmed_support=confirmed)
+        hand, support, visible, confirmed = [], [], [], []
+        for i, card in enumerate(self.ordered_hand(piles["hand"], current)):
+            source = next((f for f in (current, self) if f.visible_levels[i]), None)
+            level = source.hand[i][1] if source else card["u"]
+            layers = source.confirmed_support[i] if source else 0
+            marker = layers or max(self.support[i], current.support[i])
+            hand.append((card["id"], level))
+            support.append(min(level, marker, 4))
+            visible.append(source is not None)
+            confirmed.append(layers)
+        return replace(self, hand=tuple(hand), support=tuple(support), visible_levels=tuple(visible), confirmed_support=tuple(confirmed))
 
     def retained_indices(self, turn, action):
         """只在同回合且没有整手交换时沿用原槽位的实体。"""
@@ -313,8 +296,7 @@ class BattleFrame:
                 return self
             level = entity["current_upgrade_count"]
             layers = len(entity.get("support_upgrade_ids") or ())
-            if not self.confirmed_support[i] and (not visible[i] or hand[i][1] <= level):
-                visible[i] = visible[i] and hand[i][1] == level
+            if not visible[i]:
                 hand[i] = (hand[i][0], level)
                 support[i] = layers
 
@@ -330,9 +312,8 @@ class BattleFrame:
                     continue
                 base, j = min(options, key=lambda pair: abs(pair[0] - (level - support[i])))
                 pool.pop(j)
-                if not visible[i] or (not self.confirmed_support[i] and level < base + support[i]):
+                if not visible[i]:
                     hand[i] = (key, base + support[i])
-                    visible[i] = False
             start = stop
             if start >= len(hand):
                 break
@@ -455,21 +436,12 @@ def opening_loadout(observed, details, rows, *, audition_number, parameters, all
     piles = details["piles"]
     if frame.turn != 1 or details["played"] or details.get("play_count") or any(piles[z] for z in ("lost", "hold", "grave")):
         raise BattleConflict("只允许从未操作的新场建立初始会话")
-    if Counter((c["id"], c["u"]) for c in piles["hand"]) != Counter(frame.hand):
-        raise BattleConflict("牌区和手牌不一致")
-    # 同名同级的两张牌可能分别来自原生强化和临时支援，按实体多重集核对。
-    # 当前详情页只有显示等级，旧记录还可能带有已核实的原等级。保留同名同级的不同来源。
-    hand = [(key, level, level - int(marker)) for (key, level), marker in zip(frame.hand, frame.support, strict=True)]
-    known = Counter((c["id"], c["u"], c["support_base_u"]) for c in piles["hand"] if "support_base_u" in c)
-    if known - Counter(hand) or any(base < 0 for _, _, base in hand):
-        raise BattleConflict("手牌支援标记与初始等级不一致")
-
     def entity(card, base):
         grid = allow_grid and card.get("source") == "grid"
         if grid and "c" not in card and ("g" not in card or isinstance(card["g"], list)):
             return dict(produce_card_id=card["id"], current_upgrade_count=base)
         mods = card.get("c")
-        if not isinstance(mods, list) or not isinstance(card.get("g"), list):
+        if not isinstance(mods, list) or not isinstance(card.get("g", []), list):
             raise BattleConflict("缺少牌区成长或改造记录")
         custom = []
         for pair in mods:
@@ -485,15 +457,8 @@ def opening_loadout(observed, details, rows, *, audition_number, parameters, all
             custom.append(dict(id=pair[0], customize_count=pair[1]))
         return dict(produce_card_id=card["id"], current_upgrade_count=base, customizes=custom)
 
-    pool = list(piles["hand"])
-    cards = []
-    for key, level, base in hand:
-        options = [c for c in pool if (c["id"], c["u"]) == (key, level) and c.get("support_base_u", base) == base]
-        exact = [c for c in options if "support_base_u" in c] or options
-        if not exact or any(c.get("c") != exact[0].get("c") for c in exact):
-            raise BattleConflict("同名手牌改造无法唯一绑定")
-        cards.append(entity(exact[0], base))
-        pool.remove(exact[0])
+    cards = [entity(c, level - layers) for c, (_, level), layers in
+             zip(frame.ordered_hand(piles["hand"]), frame.hand, frame.support, strict=True)]
     cards.extend(entity(c, c["u"]) for c in piles["deck"])
     min_stamina = 0 if produce in {"produce-007", "produce-008"} else 1
     if (
@@ -559,18 +524,9 @@ class BattleSession:
         self._pending = tuple(action), card, frame
         self.selection = None
 
-    def _advance(self, after, prepare_draws, *, support=False):
+    def _advance(self, after, prepare_draws):
         action, card, before = self._pending
         trial = self.session.clone()
-        if support:
-            # 只在独立副本中重演已发出的动作，不能更改原会话或再次发送输入。
-            def upgrade(view):
-                entity = view.deck.hand[action[1]]
-                entity["support_upgrade_ids"].append(None)
-                view.deck.refresh_card(entity)
-
-            trial.edit(upgrade)
-            card = dict(card, u=trial.deck.hand[action[1]]["current_upgrade_count"])
         verify_draws = held = None
         if prepare_draws is not None and after is not None:
             # 只在收到后图后约束当前副本，推理阶段不能看到未来手牌。
@@ -584,55 +540,36 @@ class BattleSession:
                     raise BattleConflict("未取得饮料选牌结果")
                 key, level = selected
                 pool = [*trial.deck.deck, *trial.deck.grave]
-                matches = [i for i, c in enumerate(pool)
-                           if c["produce_card_id"] == key and (level is None or c["current_upgrade_count"] == level)]
-                if len(matches) != 1:
-                    raise BattleConflict("饮料选牌实体不唯一")
+                matches = [i for i, c in enumerate(pool) if c["produce_card_id"] == key]
+                if not matches:
+                    raise BattleConflict("饮料选牌实体缺失")
+                index = min(matches, key=lambda i: abs(pool[i]["current_upgrade_count"] - level) if level is not None else 0)
                 if move == "moveSelectedToHold":
-                    held = pool[matches[0]]
-                trial.step(("select", matches), observe=False)
+                    held = pool[index]
+                trial.step(("select", [index]), observe=False)
         trial.step(action)
-        if held and not any(c["produce_card_id"] == held["produce_card_id"] and card_tier(c) == card_tier(held) for c in trial.deck.hold):
+        if held and not any(c["produce_card_id"] == held["produce_card_id"] for c in trial.deck.hold):
             raise BattleConflict("原生保留区与选牌结果不符")
         if verify_draws is not None:
             verify_draws()
         return trial, card
 
-    def _check_hidden_support(self, trial, after, prepare_draws):
-        """遮挡导致强化号不可见时，用实际动作后的分数及好调变化核对一层支援。"""
+    def confirms_empty_extra_turn(self, frame):
+        """末格空手牌无法靠换牌判断回合。只用原生副本核对变化，不提交回执。"""
         action, _, before = self._pending
-        if action[0] != "play" or not before.obscured or not before.reliable_score or not after.reliable_score:
-            return None
-        index = action[1]
-        if not before.obscured[index] or before.support[index] or not before.visible_levels or before.visible_levels[index]:
-            return None
-        score = after.gauges.get("score")
-        turns = after.statuses.get("parameter_buff")
-        if score is None or turns is None or "parameter_buff" not in before.statuses or "block" not in after.gauges:
-            return None
-        if (before.gauges.get("score") != self.session.state.score
-                or before.statuses["parameter_buff"] != self.session.state.parameter_buff_remaining
-                or score < trial.state.score or turns < trial.state.parameter_buff_remaining
-                or (score, turns) == (trial.state.score, trial.state.parameter_buff_remaining)):
-            return None
-        deck = self.session.deck
-        entity = deck.hand[index]
-        key = entity["produce_card_id"], entity["current_upgrade_count"]
-        if entity["support_upgrade_ids"] or key != before.hand[index] or (key[0], key[1] + 1) not in (deck.card_master or {}):
-            return None
-        try:
-            candidate, card = self._advance(after, prepare_draws, support=True)
-        except (ValueError, RuntimeError):
-            # 推测的强化可能改变抽牌数或触发未支持的效果，保留已成功推进的原分支。
-            return None
-        state = candidate.state
-        if (state.score != score or state.parameter_buff_remaining != turns or candidate.finished
-                or ("lesson_buff" in after.statuses and state.lesson_buff != after.statuses["lesson_buff"])
-                or candidate.turn != after.turn or tuple(candidate.drinks) != after.drinks
-                or tuple(c["produce_card_id"] for c in candidate.deck.hand) != after.card_ids
-                or any(getattr(state, k) != v for k, v in after.gauges.items())):
-            return None
-        return candidate, card
+        if action[0] not in ("end", "play") or frame.drinks != before.drinks:
+            return False
+        keys = ("score", "stamina", "block")
+        # 满体力跳过可能不改变任何数值，末次追加回合可由 +N 徽标消失独立确认。
+        consumed = (action[0] == "end" and before.extra_turn_badge is True and frame.extra_turn_badge is False
+                    and before.turn + 1 == len(self.exam["types"]) + self.session.state.extra_turns)
+        if not consumed and not any(k in frame.gauges and k in before.gauges and frame.gauges[k] != before.gauges[k] for k in keys):
+            return False
+        trial, _ = self._advance(None, None)
+        return (
+            trial.turn == before.turn + 1 and not trial.finished and not trial.deck.hand
+            and all(frame.gauges.get(k) == getattr(trial.state, k) for k in keys)
+        )
 
     def confirm(self, revision, after, reconcile, *, finished=False, prepare_draws=None):
         """独立确认后在副本上推进。复核失败保留原会话与待确认动作，禁止重发输入。"""
@@ -641,8 +578,6 @@ class BattleSession:
         if finished != (after is None):
             raise BattleConflict("结束回执与后图不符")
         trial, card = self._advance(after, prepare_draws)
-        if after is not None and not trial.finished:
-            trial, card = self._check_hidden_support(trial, after, prepare_draws) or (trial, card)
         if trial.finished != finished:
             raise BattleConflict("战斗结束状态不一致")
         played = self.played.copy() if trial.turn == self.session.turn else []
@@ -696,21 +631,16 @@ class BattleShadow:
             raise BattleConflict("断点回合或饮料不符")
         self.reconcile(self.battle.session, frame)
         if getattr(self.battle, "alternate", None) is not None:
-            self.reconcile(self.battle.alternate, frame)
+            try:
+                self.reconcile(self.battle.alternate, frame)
+            except BattleConflict:
+                self.battle.alternate = None
         self.frame = frame
 
     def _suggest(self):
         request = self.battle.observe(self.frame)
         prediction = self.decide(request)
         target = self.frame.bind(request, prediction)
-        # 随机移除可能留下两个合法牌区。只有模型可见输入不同时才需要第二次决策。
-        alternate = getattr(self.battle, "alternate", None)
-        if alternate is not None:
-            other = self.battle._request(alternate, self.frame, self.battle.played)
-            if other != request:
-                choice = self.decide(other)
-                if self.frame.bind(other, choice) != target or choice["action"] != prediction["action"]:
-                    raise BattleConflict("候选牌区的合法决策不一致")
         return {"revision": self.battle.revision, "action": prediction["action"], "target": target,
                 "policy_choice": {"action": prediction["action"], "legal": request["legal"], "probs": prediction["probs"],
                                   "slots": list(self.frame.slots)}}
@@ -743,15 +673,31 @@ class BattleShadow:
                 estimates.setdefault(key, level)
         frame = BattleFrame.read(observed, self.rows, previous=self.frame, levels=levels, estimates=estimates, exam=self.battle.exam)
         pending = self.battle._pending
-        # 追加回合沿用末格色环。只有原生已记账且整手换新时才试算下一回合，仍须原生抽牌与回合回执通过。
+        # 追加回合沿用末格色环。先确定候选回合，仍须通过原生抽牌与回合回执核验。
         limit = len(self.battle.exam["types"])
-        if frame.turn == limit and self.frame.turn >= limit and len(frame.remaining) == 1:
+        extra = getattr(self.battle.session.state, "extra_turns", 0)
+        left = len(frame.remaining)
+        if extra > 1 and self.frame.turn >= limit and (left > 1 or self.frame.turn > limit):
+            # 进入追加段后色环从剩余追加数重新倒数，属性沿用末格。不能按原日程倒退或跨过回执。
+            turn = limit + extra - left + 1
+            if (not 1 <= left <= extra or frame.remaining != (self.battle.exam["types"][-1],) * left
+                    or not self.frame.turn <= turn <= self.frame.turn + int(pending is not None)):
+                raise BattleConflict("追加回合日程与本场记录不符")
+            frame = replace(frame, turn=turn, remaining=frame.remaining[-1:])
+        elif frame.turn == limit and self.frame.turn >= limit and left == 1:
             turn = self.frame.turn
-            extra = getattr(self.battle.session.state, "extra_turns", 0)
-            if pending and turn < limit + extra and frame.card_ids != self.frame.card_ids:
+            if pending and turn < limit + extra and not frame.hand:
+                if self.battle.confirms_empty_extra_turn(frame):
+                    turn += 1
+            elif pending and turn < limit + extra and frame.card_ids != self.frame.card_ids:
                 kept = self.frame.retained_indices(turn, pending[0])
                 if pending[0][0] == "end" or (kept and frame.card_ids[:len(kept)] != tuple(self.frame.hand[i][0] for i in kept)):
                     turn += 1
+                elif pending[0][0] == "play" and len(self.frame.hand) == 1:
+                    # 打完手牌后也可能在原回合补牌。只用副本判断是否换回合，实际抽牌仍由回执核验。
+                    trial, _ = self.battle._advance(None, None)
+                    if not trial.finished and trial.turn == turn + 1:
+                        turn += 1
             frame = replace(frame, turn=turn)
         return frame.with_history(self.frame, pending[0] if pending else None, deck)
 
@@ -864,7 +810,7 @@ class BattlePilot:
     def _retry_card(self, observed, before, frame, index, send):
         """稳定帧出现偏差即取消补点。选牌预览会改变分数，不能用它判断出牌。"""
         stamina = before.gauges.get("stamina")
-        if (self._identity(frame) != self._identity(before) or frame.hand != before.hand
+        if (self._identity(frame) != self._identity(before)
                 or frame.available != before.available or not frame.available[index]
                 or stamina is None or frame.gauges.get("stamina") != stamina):
             self._retry_at = None
@@ -940,7 +886,9 @@ class BattlePilot:
                 if time.monotonic() - started > .5:
                     return "wait"
             previous = shadow.frame
-            changed = frame.hand != previous.hand or frame.available != previous.available
+            changed = frame.card_ids != previous.card_ids or frame.available != previous.available
+            if not changed:
+                changed = any(clear and frame.hand[i] != previous.hand[i] for i, clear in enumerate(frame.visible_levels))
             if self._has_fixed_fields(observed):
                 changed |= any(previous.gauges.get(k) != v for k, v in frame.gauges.items())
                 changed |= any(previous.statuses.get(k) != v for k, v in frame.statuses.items())

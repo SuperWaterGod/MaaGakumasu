@@ -4,6 +4,7 @@ import json
 import time
 import uuid
 from contextlib import contextmanager
+from collections import Counter
 
 from utils import logger
 from utils.image_io import read_image
@@ -129,7 +130,7 @@ class OpeningPanels(ExamPanels):
         turn = ev.number(image, 100, 130, 17, 36, 17, dark=True)
         if not all(rates):
             raise BattleConflict("回合面板倍率未确认")
-        self.tap(360, 1160)
+        self.close_detail(lambda frame: ev.turn_rates(frame) == rates)
         return dict(turn=turn, permil=[rate*10 for rate in rates])
 
     def read_piles(self, grid):
@@ -141,9 +142,12 @@ class OpeningPanels(ExamPanels):
             return piles
         finally:
             if not self.tasker.stopping:
-                closed = self.tap(360, 1160)
-                if self.pile_view_button(closed) and self.pile_view_button(self.shot()):
-                    self.tap(360, 1160)
+                self.close_detail(self.pile_view_button)
+
+    def close_detail(self, visible):
+        """仅在连续两帧仍显示原面板时重试关闭一次。"""
+        if visible(self.tap(360, 1160)) and visible(self.shot()):
+            self.tap(360, 1160)
 
     def item_rows(self, sheet):
         entries = []
@@ -166,7 +170,7 @@ class OpeningPanels(ExamPanels):
         self.last = super().shot()
         return self.last
 
-    def opening(self, observed, frame, scenario, level, stage, number, rows, catalog, fresh):
+    def opening(self, observed, frame, scenario, level, stage, number, rows, catalog, fresh, prior=()):
         state = observed["battle_state"]
         idol = observed["idol_card"]
         if not {"stamina", "block"} <= frame.gauges.keys():
@@ -199,7 +203,7 @@ class OpeningPanels(ExamPanels):
         prefix = audition_enchants(tables, rt.master_directory(), idol, prefix, frame.turn)
         details.update(self.read_panel(44, 261, lambda sheet: ev.opening_status(sheet, prefix, rt.master_directory(), self.vision)))
         check()
-        grid = OpeningGrid(self.vision.hand_icons, rows, frame.hand, frame.support)
+        grid = OpeningGrid(self.vision.hand_icons, rows, frame.hand, frame.support, prior)
         piles = self.read_piles(grid)
         details.update(piles_source="grid", piles=piles)
         check()
@@ -212,6 +216,13 @@ class OpeningPanels(ExamPanels):
         resolved = frame.opening_hand(current, piles)
         if resolved.hand != frame.hand or resolved.support != frame.support or not all(frame.visible_levels):
             logger.debug(f"试镜强化核对：开窗 {frame.hand}，关窗 {current.hand}，采用 {resolved.hand}，支援 {resolved.support}")
+        if scenario == "NIA":
+            # 选档后至再挑战之间基础牌组不变。临时支援只作用于本次起手。
+            cards = [[c["id"], c["u"]] for c in piles["deck"]]
+            cards.extend([key, level - layers] for (key, level), layers in zip(resolved.hand, resolved.support, strict=True))
+            details["base_cards"] = sorted(cards)
+            if prior and Counter(k for k, _ in cards) != Counter(k for k, _ in prior):
+                raise BattleConflict("再挑战基础牌组与本阶段建档不符")
         return details, resolved
 
 
@@ -227,8 +238,7 @@ def create_trial(context, session, image):
     state = session["state"]
     bindings = state["bindings"]
     scenario = bindings["scenario"]
-    if (idol.get("planType") not in ("ProducePlanType_Plan1", "ProducePlanType_Plan2")
-            and not (scenario == "NIA" and idol.get("planType") == "ProducePlanType_Plan3")):
+    if idol.get("planType") not in ("ProducePlanType_Plan1", "ProducePlanType_Plan2", "ProducePlanType_Plan3"):
         logger.info("ONNX 暂未接管此编成，本场使用流派策略")
         return None
     level = bindings["difficulty"]
@@ -243,6 +253,7 @@ def create_trial(context, session, image):
         logger.debug(f"ONNX 未识别到试镜界面，使用流派策略：{hud.get('layout')}")
         return None
     retry = False
+    prior = ()
     if scenario == "NIA":
         selected = session.get("onnx_selection") or _resume_selection(session, context)
         number = capture.audition_number
@@ -250,6 +261,8 @@ def create_trial(context, session, image):
             raise BattleConflict("NIA 选档阶段、档位或属性缺失，无法确认本场试镜")
         session["onnx_selection"] = selected
         stage, stats, hp = selected
+        if (saved := state.get("onnx_selection")) and saved["stage"] == stage:
+            prior = saved.get("base_cards", ())
         lowered = state.get("nia_retry", session.get("legacy_retry"))
         retry = lowered is not None
         if retry:
@@ -316,15 +329,17 @@ def create_trial(context, session, image):
                 state.pop("nia_retry", None)
                 session.pop("legacy_retry", None)
                 state["audition_number"] = capture.audition_number = number
-                state["onnx_selection"] = dict(stage=stage, number=number, stats=[stats[i] for i in (1, 2, 3)], hp=hp)
+                state["onnx_selection"] = dict(stage=stage, number=number, stats=[stats[i] for i in (1, 2, 3)], hp=hp, base_cards=prior)
                 logger.info(f"ONNX 按选档记录恢复 NIA 再挑战 · 第 {stage} 阶段 · 第 {number} 档")
             state["onnx_exam"] = dict(stage=stage, number=number, opening=opening)
             SESSIONS.persist(session)
         with _using(capture, context):
             panel = OpeningPanels(context, vision)
-            details, frame = panel.opening(observed, frame, scenario, level, stage, number, rows, capture.skill_catalog, fresh)
+            details, frame = panel.opening(observed, frame, scenario, level, stage, number, rows, capture.skill_catalog, fresh, prior)
         battle = setup(observed, frame, details)
         if progress:
+            if scenario == "NIA" and state.get("onnx_selection"):
+                state["onnx_selection"]["base_cards"] = details.pop("base_cards")
             progress.open(observed, frame, details)
             state["onnx_exam"] = {"stage": details["audition_index"], "number": number, "attempt": attempt,
                                   "types": battle.exam["types"], "cards": sorted({c["id"] for pile in details["piles"].values() for c in pile})}
@@ -352,6 +367,9 @@ def create_trial(context, session, image):
             return False
         array = normalized_image(image)
         with _using(capture, context):
-            return ev.result_panel(array, scenario == "HIF" and level == "本战", vision.match_buff_templates if scenario == "NIA" else None)
+            return ev.result_panel(
+                array, scenario == "HIF" and level == "本战", vision.match_buff_templates if scenario == "NIA" else None,
+                hif_selection=scenario == "HIF" and level == "预选拔",
+            )
 
     return pilot, read, result_seen

@@ -728,6 +728,9 @@ class ProduceContextSink(ContextEventSink):
                 state["nia_retry"] = "pending"
             elif name == "ProduceNIAFailedRetryConfirm":
                 state["nia_retry"] = int(state.get("nia_retry") == "pending")
+            elif name == "ProduceHIFRetryBattleReady":
+                # 已从结算进入再挑战，续跑时也按新场核验首回合与零分。
+                session["battle_exit_seen"] = True
             session["state"].pop("onnx_exam", None)
             SESSIONS.persist(session)
         if session and name in PROCESS_NODES and name not in ROUTE_NODES:

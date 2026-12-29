@@ -3,6 +3,7 @@
 from collections import Counter
 
 import numpy as np
+from utils import logger
 from utils.task_control import wait_running
 
 from .catalog import normalize_name
@@ -13,16 +14,17 @@ from .onnx_runtime import master_directory
 
 
 class OpeningGrid:
-    """从当前场景独立读取。任何歧义都放弃整份缩略图结果，不能与详情列表混拼。"""
+    """缩略图确认身份和张数，强化版本与成长值按可见证据估计。"""
 
     columns = (47, 207, 368, 529)
     size = 143
     pitch = 154
 
-    def __init__(self, icons, rows, hand, support):
+    def __init__(self, icons, rows, hand, support, prior=()):
         self.icons = icons
         self.hand = hand
         self.support = support
+        self.prior = set(map(tuple, prior))
         self.names = {}
         self.reason = None
         self.swipes = 0
@@ -52,50 +54,36 @@ class OpeningGrid:
         versions = self.names.get(base, ())
         if len({key for key, _ in versions}) != 1:
             return None
-        plus = self._plus(tile)
-        if hit["variant_verified"]:
-            level = len(name) - len(base)
-            if plus and not level:
-                return None
-        elif plus and {level for _, level in versions} == {0, 1}:
-            level = 1
-        elif in_hand and not plus:
-            return next(iter(versions))[0], None
-        elif not plus:
-            # 已确认本体但版本分差不足时，在缩略图边缘误差内重对齐；不同版本同时通过则保留未知。
-            hits = {normalize_name(other["database_name"]) for dx in (-2, 0, 2) for dy in (-2, 0, 2)
-                    if (dx or dy) and (other := self.icons.lookup(frame, (x + dx, y + dy, self.size, self.size), "skill_card"))
-                    and other["similarity"] >= .80}
-            if len(hits) != 1 or (name := hits.pop()).rstrip("+") != base:
-                return None
-            level = len(name) - len(base)
-        else:
-            return None
-        return next(((key, u) for key, u in versions if u == level), None)
+        # 同一插画的版本差异不影响身份。卡图内的彩色图案不能否决已确认版本。
+        key = next(iter(versions))[0]
+        levels = {level for _, level in versions}
+        level = len(name) - len(base)
+        if not hit["variant_verified"]:
+            known = versions & self.prior
+            if len(known) == 1:
+                return next(iter(known))
+            if self._plus(tile) and 1 in levels:
+                level = 1
+            elif in_hand:
+                return key, None
+            else:
+                level = min(levels)
+        return key, min(levels, key=lambda u: (abs(u - level), u))
 
     def _opening_hand(self, frame, y):
-        """按身份逐张核对。只用剩余的唯一基础等级补全起手，山札仍须独立确认。"""
+        """保留缩略图顺序，使成长标记始终对应同一张牌。"""
         hand = [self.identify(frame, x, y, in_hand=True) for x in self.columns[:len(self.hand)]]
         if None in hand or Counter(k for k, _ in hand) != Counter(k for k, _ in self.hand):
             return None
-        # 缩略图可能显示支援前的基础等级，也可能与手牌一致。
-        if Counter(hand) == Counter(self.hand):
-            return hand, self.hand
-        display = list(self.hand)
-        for i, ((key, _), layers) in enumerate(zip(self.hand, self.support, strict=True)):
-            levels = [u for k, u in hand if k == key]
-            if not layers and len(levels) == 1 and levels[0] is not None:
-                display[i] = key, levels[0]
-        bases = Counter((k, u - s) for (k, u), s in zip(display, self.support, strict=True))
-        remaining = bases - Counter(hand)
-        for i, (key, level) in enumerate(hand):
-            if level is None:
-                options = [pair for pair in remaining if pair[0] == key and remaining[pair]]
-                if len(options) != 1:
-                    return None
-                hand[i] = options[0]
-                remaining[hand[i]] -= 1
-        return (hand, display) if Counter(hand) == bases else None
+        pool = list(zip(self.hand, self.support, strict=True))
+        cards = []
+        for key, level in hand:
+            choices = [(pair, layers) for pair, layers in pool if pair[0] == key]
+            pair, layers = min(choices, key=lambda c: 0 if level is None else abs(c[0][1] - c[1] - level))
+            pool.remove((pair, layers))
+            display = pair[1] if level is None or layers else level
+            cards.append({"id": key, "u": display, "source": "grid"})
+        return cards
 
     def _layout(self, frame):
         """先读常规布局，再试上方有空保留栏的布局。以手牌、山札与总数共同确认。"""
@@ -153,8 +141,8 @@ class OpeningGrid:
                         if not attempt:
                             continue
                         return None
-                    hand, display = opening
-                    marked_hand = [pair for x, pair in zip(self.columns, hand) if self._sprout(frame, x, hand_y)]
+                    hand = opening
+                    marked_hand = [c for x, c in zip(self.columns, hand) if self._sprout(frame, x, hand_y)]
                 self.reason = None
                 while len(deck) < count:
                     row, col = divmod(len(deck), 4)
@@ -175,15 +163,9 @@ class OpeningGrid:
                 if attempt:
                     return None
             if len(deck) == count:
-                hand = [{"id": key, "u": u, "source": "grid"} for key, u in display]
                 piles = {"deck": deck, "hand": hand, "grave": [], "hold": [], "lost": []}
-                if marked_hand or any(marked):
-                    targets = [((card["id"], card["u"]), card) for card, flag in zip(deck, marked, strict=True) if flag]
-                    for key, level in marked_hand:
-                        hits = [c for c, base in zip(hand, self.support, strict=True) if c["id"] == key and level in (c["u"], c["u"] - base)]
-                        if len(hits) != 1 or any(hits[0] is other for _, other in targets):
-                            raise ValueError("起手成长标记无法绑定")
-                        targets.append(((key, level), hits[0]))
+                targets = marked_hand + [c for c, flag in zip(deck, marked, strict=True) if flag]
+                if targets:
                     self.read_growth(panel, frame, targets, page_shift)
                 return piles
             if page == 6:
@@ -242,7 +224,7 @@ class OpeningGrid:
                 for r in master_rows(master_directory(), "ProduceCardGrowEffect")
                 if r["effectType"] == 1 and r.get("value") == value and value
             ]
-            pair = self.identify(sheet, 36, start + 16)
+            pair = self.identify(sheet, 36, start + 16, in_hand=True)
             if pair and len(matches) == 1:
                 yield int(y), pair, matches[0]
 
@@ -264,11 +246,27 @@ class OpeningGrid:
         raise ValueError("未确认目标牌区视图")
 
     def read_growth(self, panel, frame, targets, page_shift):
-        """按滚动位移去重，逐张核对标记数量。"""
+        """只分配实际读到的成长效果。无证据的实体不附加估算增益。"""
+        found = {}
+        try:
+            self._scan_growth(panel, frame, found, len(targets), page_shift)
+        except ValueError as exc:
+            logger.debug(f"成长详情读取不完整，保留已读行：{exc}")
+        pending = targets.copy()
+        # 先分配版本明确的行，同名副本按最近等级逐张消耗，不能复制增益。
+        for (key, level), growth in sorted(found.values(), key=lambda row: row[0][1] is None):
+            choices = [c for c in pending if c["id"] == key]
+            if choices:
+                card = min(choices, key=lambda c: abs(c["u"] - level) if level is not None else 0)
+                pending.remove(card)
+                card["g"] = [growth]
+        if pending:
+            logger.debug(f"成长值未读全，{len(pending)} 张暂不计额外成长，后续按实机核对")
+
+    def _scan_growth(self, panel, frame, found, count, page_shift):
         frame = self.view(panel, frame, "detail")
         top, bottom = 110, 990
         height = bottom - top
-        found = {}
         for reverse in (True, False):
             origin = 0
             if not reverse:
@@ -279,9 +277,8 @@ class OpeningGrid:
                 if not reverse:
                     for y, pair, growth in self.growth_rows(sheet, max(0, len(sheet) - height - origin), len(sheet)):
                         pos = next((p for p in found if abs(p - origin - y) <= 12), origin + y)
-                        if found.setdefault(pos, (pair, growth)) != (pair, growth):
-                            raise ValueError("成长牌重叠区域不一致")
-                    if len(found) >= len(targets):
+                        found.setdefault(pos, (pair, growth))
+                    if len(found) >= count:
                         break
                 start, end = (545, 785) if reverse else (785, 545)
                 if not panel.swipe(540, start, end, duration=540):
@@ -302,12 +299,3 @@ class OpeningGrid:
                     origin += shift
             else:
                 raise ValueError("成长牌列表未确认边界")
-        rows = list(found.values())
-        if len(rows) != len(targets):
-            raise ValueError("成长标记与详情数量不一致")
-        for pair, card in targets:
-            choices = [row for row in rows if row[0] == pair]
-            if len(set(choices)) != 1:
-                raise ValueError("成长牌实体不唯一")
-            rows.remove(choices[0])
-            card["g"] = [choices[0][1]]
