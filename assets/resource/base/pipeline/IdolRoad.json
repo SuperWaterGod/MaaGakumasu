@@ -186,11 +186,34 @@
       "param": {}
     },
     "next": [
-      "IdolRoadBackToList"
+      "IdolRoadBackToList",
+      "IdolRoadAutoNext",
+      "[JumpBack]IdolRoadRankingOk"
     ],
     "focus": {
       "Node.Recognition.Succeeded": "[color:LimeGreen]挑战成功，继续前进[/color]"
     }
+  },
+  "IdolRoadRankingOk": {
+    "doc": "过关后偶尔弹出「プロデューサーランキングPt更新」，点 OK 关闭后继续",
+    "recognition": {
+      "type": "TemplateMatch",
+      "param": {
+        "template": "produce/ok_1.png",
+        "roi": [
+          200,
+          1080,
+          320,
+          150
+        ],
+        "threshold": 0.9
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {}
+    },
+    "post_wait_freezes": 500
   },
   "IdolRoadBackToList": {
     "recognition": {
@@ -204,7 +227,9 @@
       "param": {}
     },
     "next": [
-      "IdolRoadStartNextFlag"
+      "IdolRoadStartNextFlag",
+      "IdolRoadBackToList",
+      "[JumpBack]IdolRoadRankingOk"
     ],
     "post_wait_freezes": 500
   },
