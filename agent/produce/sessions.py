@@ -1017,7 +1017,11 @@ class ProduceTaskSink(TaskerEventSink):
             for key, session in list(SESSIONS.active.items()):
                 if detail.task_id == session["state"]["root_task_id"]:
                     failed = bool(session["state"].get("failure_stop_observed"))
-                    SESSIONS.close(key, "failure_terminated" if failed else "task_ended_without_home", terminal=failed)
+                    reason = "failure_terminated" if failed else "task_ended_without_home"
+                    if not failed and noti_type == NotificationType.Cancelled:
+                        # 外部停止保留续跑指针，游戏内已确认的失败仍按终局处理。
+                        reason = "task_cancelled"
+                    SESSIONS.close(key, reason, terminal=failed)
             for key, origin in list(SESSIONS.task_origins.items()):
                 if origin.get("root_task_id") == detail.task_id:
                     SESSIONS.task_origins.pop(key, None)

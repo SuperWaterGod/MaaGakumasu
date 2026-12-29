@@ -2,8 +2,8 @@ import os
 import sys
 import json
 import subprocess
-from typing import Optional
 from pathlib import Path
+from importlib import metadata
 
 # 获取当前main.py所在路径并设置上级目录为工作目录
 current_file_path = os.path.abspath(__file__)
@@ -59,123 +59,63 @@ def read_pip_config() -> dict:
         return default_config
 
 
-def get_available_mirror(pip_config: dict | None) -> Optional[str]:
-    """
-    检查镜像源可用性并返回一个可用的镜像源
-    """
-    if pip_config is None:
-        return None
-    mirrors = [pip_config.get("mirror")] + pip_config.get("backup_mirrors", [])
-    for mirror in mirrors:
+def run_pip_install(args: list[str], pip_config: dict, operation: str) -> bool:
+    # pip list 只读取本地包，直接以安装结果判断镜像是否可用。
+    sources = [pip_config.get("mirror"), *(pip_config.get("backup_mirrors") or [])]
+    mirrors = list(dict.fromkeys(url for url in sources if isinstance(url, str) and url.strip()))
+    for index, mirror in enumerate(mirrors, 1):
+        logger.info(f"{operation}（镜像 {index}/{len(mirrors)}）")
+        cmd = [
+            sys.executable, "-m", "pip", "install", "--upgrade", *args,
+            "--disable-pip-version-check", "--no-warn-script-location", "--no-input",
+            "--retries", "1", "--index-url", mirror,
+        ]
         try:
-            logger.info(f"尝试连接镜像源: {mirror}")
-            response = subprocess.run(
-                [sys.executable, "-m", "pip", "list", "-i", mirror],
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                timeout=5,
-            )
-            if response.returncode == 0:
-                logger.info(f"镜像源可用: {mirror}")
-                return mirror
-        except Exception:
-            logger.warning(f"镜像源不可用: {mirror}")
-    logger.error("所有镜像源都不可用")
-    return None
+            with subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace") as process:
+                for line in process.stdout:
+                    if line.startswith("Collecting "):
+                        logger.info(f"正在安装 {line.split()[1]}")
+                    elif line.startswith("ERROR:"):
+                        logger.warning(line.strip())
+        except OSError:
+            logger.exception("无法启动 pip")
+            return False
+        if process.returncode == 0:
+            logger.info(f"{operation}完成")
+            return True
+        logger.warning(f"{operation}失败（镜像 {index}/{len(mirrors)}）")
+    if not mirrors:
+        logger.error("未配置 pip 镜像源")
+    return False
 
 
 def install_requirements(req_file="requirements.txt", pip_config=None) -> bool:
-    """
-    安装 requirements.txt 中的依赖
-    """
-    req_path = Path(req_file)
-    if not req_path.exists():
-        logger.error(f"requirements.txt 不存在")
+    if not Path(req_file).is_file():
+        logger.error(f"{req_file} 不存在")
         return False
-
-    # 获取可用的镜像源
-    mirror = get_available_mirror(pip_config)
-    if not mirror:
-        logger.error("没有可用的镜像源，安装依赖失败")
-        return False
-
-    try:
-        logger.info("开始安装依赖...")
-        cmd = [
-            sys.executable,
-            "-m",
-            "pip",
-            "install",
-            "-U",
-            "-r",
-            str(req_path),
-            "--no-warn-script-location",
-            "-i",
-            mirror,
-        ]
-
-        process = subprocess.Popen(
-            cmd,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-            text=True,
-            bufsize=1,
-        )
-        if process.stdout:
-            for line in process.stdout:
-                line = line.strip()
-                if not line:
-                    continue
-                if "Collecting" in line:
-                    pkg = line.replace("Collecting", "").strip()
-                    logger.info(f"正在安装: {pkg}")
-                elif "Downloading" in line:
-                    pkg = line.replace("Downloading", "").strip().split()[0]
-                    logger.info(f"下载: {pkg}")
-                elif "Installing collected packages" in line:
-                    pkg = line.replace("Installing collected packages:", "").strip()
-                    logger.info(f"安装完成: {pkg}")
-        process.wait()
-        if process.returncode == 0:
-            logger.info("依赖安装完成")
-            return True
-        else:
-            logger.error("依赖安装失败")
-            return False
-    except Exception as e:
-        logger.exception("pip 安装依赖时出错")
-        return False
+    return run_pip_install(["-r", str(req_file)], pip_config or read_pip_config(), "安装依赖")
 
 
-def update_pip(pip_config=None):
-    """
-    更新 pip 到最新版本
-    """
-    mirror = get_available_mirror(pip_config)
-    if not mirror:
-        logger.error("没有可用的镜像源，无法更新 pip")
-        return False
+def update_pip(pip_config=None) -> bool:
+    return run_pip_install(["pip"], pip_config or read_pip_config(), "更新 pip")
 
-    try:
-        logger.info("正在更新 pip...")
-        cmd = [
-            sys.executable,
-            "-m",
-            "pip",
-            "install",
-            "--upgrade",
-            "pip",
-            "--no-warn-script-location",
-            "-i",
-            mirror,
-        ]
 
-        subprocess.check_call(cmd)
-        logger.info("pip 更新成功")
+def maafw_version_matches() -> bool:
+    """同版本覆盖安装时，也要检查 Agent 绑定是否与发布包一致。"""
+    requirements = Path("requirements.txt")
+    if not requirements.is_file():
         return True
-    except Exception as e:
-        logger.exception("更新 pip 时出错")
-        return False
+    for line in requirements.read_text(encoding="utf-8").splitlines():
+        if line.startswith("maafw=="):
+            expected = line.removeprefix("maafw==").strip()
+            try:
+                installed = metadata.version("maafw").removeprefix("v")
+            except metadata.PackageNotFoundError:
+                installed = "未安装"
+            if installed != expected:
+                logger.warning(f"Agent 的 maafw 版本为 {installed}，发布包要求 {expected}")
+                return False
+    return True
 
 
 def check_and_install_dependencies():
@@ -192,7 +132,12 @@ def check_and_install_dependencies():
     logger.info(f"启用 pip 安装依赖: {enable_pip_install}")
     logger.info(f"当前版本: {current_version}, 上次运行版本: {last_version}")
 
-    need_install = enable_pip_install and (current_version != last_version or current_version == "unknown")
+    if not enable_pip_install:
+        if not maafw_version_matches():
+            raise RuntimeError("已禁用 pip 自动安装，请先按 requirements.txt 手动更新 maafw")
+        logger.info("已禁用 pip 自动安装")
+        return
+    need_install = current_version != last_version or current_version == "unknown" or not maafw_version_matches()
     if not need_install:
         logger.info("依赖已就绪，跳过依赖检查与 pip 更新")
         return
@@ -201,7 +146,10 @@ def check_and_install_dependencies():
         if not update_pip(pip_config=pip_config):
             logger.warning("pip 更新失败，继续尝试安装依赖...")
 
-    if install_requirements(pip_config=pip_config):
+    installed = install_requirements(pip_config=pip_config)
+    if not maafw_version_matches():
+        raise RuntimeError("Agent 的 maafw 版本与发布包不一致，请检查 pip 安装日志并按 requirements.txt 更新依赖")
+    if installed:
         update_pip_config(current_version)
         logger.info("依赖检查完成")
     else:
@@ -255,11 +203,11 @@ def agent():
     try:
         import custom
         from utils import logger
+        from maa.tasker import Tasker
         from maa.library import Library
-        from maa.toolkit import Toolkit
         from maa.agent.agent_server import AgentServer
 
-        Toolkit.init_option("./")
+        Tasker.set_log_dir("debug")
 
         try:
             from produce.resources import ResourceUpdater
@@ -279,7 +227,8 @@ def agent():
 
         socket_id = sys.argv[-1]
 
-        AgentServer.start_up(socket_id)
+        if not AgentServer.start_up(socket_id):
+            raise RuntimeError("AgentServer 启动失败，请检查 MaaFramework 版本和连接标识")
         logger.info("AgentServer 启动")
         AgentServer.join()
         from produce.sessions import SESSIONS

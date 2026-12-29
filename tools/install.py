@@ -29,19 +29,10 @@ def install_deps(platform: str):
 
     print(f"Installing MaaFramework dependencies for platform: {platform}")
 
-    # 将 Framework 的库文件复制到对应平台的 runtimes 目录
-    shutil.copytree(
-        working_dir / "deps" / "bin",
-        install_path / "runtimes" / platform / "native",
-        ignore=shutil.ignore_patterns(
-            "*MaaDbgControlUnit*",
-            "*MaaThriftControlUnit*",
-            "*MaaWin32ControlUnit*",
-            "*MaaRpc*",
-            "*MaaHttp*",
-        ),
-        dirs_exist_ok=True,
-    )
+    # 完整复制目标平台的 SDK，覆盖 MFA 自带的同名库。
+    sdk = working_dir / "deps" / "bin"
+    native = install_path / "runtimes" / platform / "native"
+    shutil.copytree(sdk, native, dirs_exist_ok=True)
 
     # 复制 MaaAgentBinary
     shutil.copytree(

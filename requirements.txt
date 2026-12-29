@@ -1,2 +1,2 @@
-maafw==5.16.1
+maafw
 loguru

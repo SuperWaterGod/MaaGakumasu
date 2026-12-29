@@ -11,6 +11,7 @@ on:
     paths:
       - ".github/workflows/install.yml"
       - "tools/ci/setup_embed_python.sh"
+      - "tools/ci/setup_embed_python.ps1"
       - "requirements.txt"
       - "pyproject.toml"
       - "assets/**"
@@ -22,6 +23,7 @@ on:
     paths:
       - ".github/workflows/install.yml"
       - "tools/ci/setup_embed_python.sh"
+      - "tools/ci/setup_embed_python.ps1"
       - "requirements.txt"
       - "pyproject.toml"
       - "assets/**"
@@ -66,7 +68,38 @@ jobs:
           echo tag=$tag | tee -a $GITHUB_OUTPUT
           echo is_release=$is_release | tee -a $GITHUB_OUTPUT
           echo is_prerelease=$is_prerelease | tee -a $GITHUB_OUTPUT
+      # 每次发布只解析一次，所有平台共用同一组稳定版。
+      - name: Resolve latest stable MFAAvalonia and MaaFramework
+        id: upstream
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mfa_tag=$(gh api repos/MaaXYZ/MFAAvalonia/releases/latest --jq .tag_name)
+          maa_tag=$(gh api repos/MaaXYZ/MaaFramework/releases/latest --jq .tag_name)
+          if [[ ! $mfa_tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ || ! $maa_tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Unexpected upstream tags: $mfa_tag, $maa_tag" >&2
+            exit 1
+          fi
+          echo "mfa_tag=$mfa_tag" | tee -a "$GITHUB_OUTPUT"
+          echo "maa_tag=$maa_tag" | tee -a "$GITHUB_OUTPUT"
+          echo "maafw_version=${maa_tag#v}" | tee -a "$GITHUB_OUTPUT"
+
+      - name: Verify matching maafw on PyPI
+        env:
+          MAAFW_VERSION: ${{ steps.upstream.outputs.maafw_version }}
+        run: |
+          for attempt in 1 2 3; do
+            if curl -fsS "https://pypi.org/pypi/maafw/$MAAFW_VERSION/json" | python -c "import json,sys; sys.exit(0 if any(not f['yanked'] for f in json.load(sys.stdin)['urls']) else 1)"; then
+              exit 0
+            fi
+            if [[ $attempt != 3 ]]; then sleep 60; fi
+          done
+          echo "No usable maafw $MAAFW_VERSION on PyPI" >&2
+          exit 1
     outputs:
+      mfa_tag: ${{ steps.upstream.outputs.mfa_tag }}
+      maa_tag: ${{ steps.upstream.outputs.maa_tag }}
+      maafw_version: ${{ steps.upstream.outputs.maafw_version }}
       tag: ${{ steps.set_tag.outputs.tag }}
       is_release: ${{ steps.set_tag.outputs.is_release }}
       is_prerelease: ${{ steps.set_tag.outputs.is_prerelease }}
@@ -144,43 +177,12 @@ jobs:
           name: produce-databases
           path: assets/data/bundled
 
-      - name: Resolve MaaFramework version
-        id: maa_version
-        shell: bash
-        run: |
-          # UI 尚未适配 6.x，原生库与 Python 绑定统一读取仓库锁定版本。
-          maafw_version=$(python -c "from pathlib import Path; print(next(line.removeprefix('maafw==') for line in Path('requirements.txt').read_text().splitlines() if line.startswith('maafw==')))")
-          if [[ ! $maafw_version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "Invalid pinned MaaFramework version: '${maafw_version}'" >&2
-            exit 1
-          fi
-          tag="v${maafw_version}"
-          echo "MaaFramework pinned: ${tag} -> maafw ${maafw_version}"
-          echo "tag=${tag}" | tee -a "$GITHUB_OUTPUT"
-          echo "maafw_version=${maafw_version}" | tee -a "$GITHUB_OUTPUT"
-
-      - name: Verify maafw version on PyPI
-        shell: bash
-        env:
-          MAAFW_VERSION: ${{ steps.maa_version.outputs.maafw_version }}
-        run: |
-          for i in 1 2 3; do
-            if curl -sf "https://pypi.org/pypi/maafw/json" | python -c "import json,sys,os; v=os.environ['MAAFW_VERSION']; files=(json.load(sys.stdin).get('releases') or {}).get(v) or []; sys.exit(0 if files else 1)"; then
-              echo "PyPI has maafw ${MAAFW_VERSION}"
-              exit 0
-            fi
-            echo "PyPI missing maafw ${MAAFW_VERSION} (attempt ${i}/3), retry in 60s..."
-            sleep 60
-          done
-          echo "ERROR: maafw ${MAAFW_VERSION} not found on PyPI" >&2
-          exit 1
-
       - name: Download MFAAvalonia
         uses: robinraju/release-downloader@v1
         with:
           repository: MaaXYZ/MFAAvalonia
-          fileName: "MFAAvalonia-*-win-x64*"
-          latest: true
+          fileName: "MFAAvalonia-*-win-${{ matrix.arch == 'x86_64' && 'x64' || 'arm64' }}*"
+          tag: ${{ needs.meta.outputs.mfa_tag }}
           out-file-path: "install"
           extract: true
 
@@ -189,14 +191,14 @@ jobs:
         with:
           repository: MaaXYZ/MaaFramework
           fileName: "MAA-win-${{ matrix.arch }}*"
-          tag: ${{ steps.maa_version.outputs.tag }}
+          tag: ${{ needs.meta.outputs.maa_tag }}
           out-file-path: "deps"
           extract: true
 
       - name: Setup Embed Python
         shell: powershell
         run: |
-          ./tools/ci/setup_embed_python.ps1
+          ./tools/ci/setup_embed_python.ps1 -Architecture ${{ matrix.arch == 'aarch64' && 'arm64' || 'amd64' }}
 
       - name: Rename MFAAvalonia to MaaGakumasu
         shell: bash
@@ -302,11 +304,11 @@ jobs:
           echo "Building for platform: ${platform_tag}"
           
           # 运行安装脚本，传入版本号和平台标签
-          python ./tools/install.py "${{ needs.meta.outputs.tag }}" ${platform_tag} "${{ steps.maa_version.outputs.maafw_version }}"
+          python ./tools/install.py "${{ needs.meta.outputs.tag }}" ${platform_tag} "${{ needs.meta.outputs.maafw_version }}"
 
           # 清理zip文件
           echo "Cleaning up zip files..."
-          find install -name "MFAAvalonia-*.zip" -delete 2>/dev/null || true
+          find install -maxdepth 1 -type f \( -name "MFAAvalonia-*.zip" -o -name "MFAAvalonia-*.tar.gz" \) -delete
 
       - uses: actions/upload-artifact@v7
         with:
@@ -334,43 +336,12 @@ jobs:
           name: produce-databases
           path: assets/data/bundled
 
-      - name: Resolve MaaFramework version
-        id: maa_version
-        shell: bash
-        run: |
-          # UI 尚未适配 6.x，原生库与 Python 绑定统一读取仓库锁定版本。
-          maafw_version=$(python -c "from pathlib import Path; print(next(line.removeprefix('maafw==') for line in Path('requirements.txt').read_text().splitlines() if line.startswith('maafw==')))")
-          if [[ ! $maafw_version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "Invalid pinned MaaFramework version: '${maafw_version}'" >&2
-            exit 1
-          fi
-          tag="v${maafw_version}"
-          echo "MaaFramework pinned: ${tag} -> maafw ${maafw_version}"
-          echo "tag=${tag}" | tee -a "$GITHUB_OUTPUT"
-          echo "maafw_version=${maafw_version}" | tee -a "$GITHUB_OUTPUT"
-
-      - name: Verify maafw version on PyPI
-        shell: bash
-        env:
-          MAAFW_VERSION: ${{ steps.maa_version.outputs.maafw_version }}
-        run: |
-          for i in 1 2 3; do
-            if curl -sf "https://pypi.org/pypi/maafw/json" | python -c "import json,sys,os; v=os.environ['MAAFW_VERSION']; files=(json.load(sys.stdin).get('releases') or {}).get(v) or []; sys.exit(0 if files else 1)"; then
-              echo "PyPI has maafw ${MAAFW_VERSION}"
-              exit 0
-            fi
-            echo "PyPI missing maafw ${MAAFW_VERSION} (attempt ${i}/3), retry in 60s..."
-            sleep 60
-          done
-          echo "ERROR: maafw ${MAAFW_VERSION} not found on PyPI" >&2
-          exit 1
-
       - name: Download MFAAvalonia
         uses: robinraju/release-downloader@v1
         with:
           repository: MaaXYZ/MFAAvalonia
           fileName: "MFAAvalonia-*-${{ matrix.target == 'linux' && 'linux' || 'osx' }}-${{ matrix.arch == 'x86_64' && 'x64' || 'arm64' }}*"
-          latest: true
+          tag: ${{ needs.meta.outputs.mfa_tag }}
           out-file-path: "install"
           extract: true
 
@@ -379,7 +350,7 @@ jobs:
         with:
           repository: MaaXYZ/MaaFramework
           fileName: "MAA-${{ matrix.target }}-${{ matrix.arch }}*"
-          tag: ${{ steps.maa_version.outputs.tag }}
+          tag: ${{ needs.meta.outputs.maa_tag }}
           out-file-path: "deps"
           extract: true
 
@@ -398,11 +369,21 @@ jobs:
           echo "Building for platform: ${platform_tag}"
           
           # 运行安装脚本，传入版本号和平台标签
-          python ./tools/install.py "${{ needs.meta.outputs.tag }}" ${platform_tag} "${{ steps.maa_version.outputs.maafw_version }}"
+          python ./tools/install.py "${{ needs.meta.outputs.tag }}" ${platform_tag} "${{ needs.meta.outputs.maafw_version }}"
 
           # 清理zip文件
           echo "Cleaning up zip files..."
-          find install -name "MFAAvalonia-*.zip" -delete 2>/dev/null || true
+          find install -maxdepth 1 -type f \( -name "MFAAvalonia-*.zip" -o -name "MFAAvalonia-*.tar.gz" \) -delete
+
+      - name: Package Linux with executable permissions
+        if: matrix.target == 'linux'
+        shell: bash
+        working-directory: install
+        run: |
+          chmod +x MFAAvalonia
+          if [[ -f MFAUpdater ]]; then chmod +x MFAUpdater; fi
+          zip -qry ../linux.zip .
+          unzip -tq ../linux.zip
 
       - name: Verify and package macOS
         if: matrix.target == 'macos'
@@ -422,7 +403,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: MaaGakumasu-${{ matrix.target }}-${{ matrix.arch }}
-          path: ${{ matrix.target == 'macos' && 'macos.zip' || 'install' }}
+          path: ${{ matrix.target }}.zip
 
   changelog:
     name: Generate changelog
@@ -463,7 +444,9 @@ jobs:
         run: |
           for f in MaaGakumasu-{win,linux,macos}-{aarch64,x86_64}; do
             zip_file="$f-${{ needs.meta.outputs.tag }}.zip"
-            if [[ "$f" == MaaGakumasu-macos-* ]]; then
+            if [[ "$f" == MaaGakumasu-linux-* ]]; then
+              mv "$f/linux.zip" "$zip_file"
+            elif [[ "$f" == MaaGakumasu-macos-* ]]; then
               mv "$f/macos.zip" "$zip_file"
             else
               (cd "$f" && zip -qr "../$zip_file" .)
