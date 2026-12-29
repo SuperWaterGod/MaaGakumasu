@@ -8,6 +8,7 @@ import hashlib
 import unicodedata
 from pathlib import Path
 from datetime import datetime, timezone
+from functools import lru_cache
 
 from utils import logger
 from maa.tasker import TaskerEventSink
@@ -111,6 +112,28 @@ def final_card_key(text):
     return "".join(unicodedata.normalize("NFKC", text).split())
 
 
+@lru_cache(maxsize=1)
+def shared_song_titles(cards_path):
+    """同名曲只有一种已知译名时，供尚未翻译的新卡兼容汉化画面。"""
+    try:
+        data = json.loads(cards_path.read_bytes())
+    except (OSError, ValueError):
+        return {}
+    titles = {}
+    missing = set()
+    for rarity in ("SSR", "SR", "R"):
+        for row in data.get(rarity, []):
+            if row.get("歌曲中文"):
+                titles.setdefault(row["歌曲名称"], set()).add(row["歌曲中文"])
+            else:
+                missing.add(row["歌曲名称"])
+    return {song: next(iter(names)) for song, names in titles.items() if song in missing and len(names) == 1}
+
+
+def translated_song_title(song):
+    return shared_song_titles(data_directory(ROOT) / "idols_cards.json").get(song)
+
+
 def final_card_labels(context, image):
     """本战只取姓名上方括号中的卡名，忽略服装后缀和下方音符栏。"""
     if image is None:
@@ -140,9 +163,10 @@ def final_memory_identity(context, image, cards_path):
     except (OSError, ValueError):
         logger.warning("本战回忆身份未核实，无法读取偶像卡片数据")
         return {}
+    shared = shared_song_titles(cards_path)
     matches = [row for rarity in ("SSR", "SR", "R") for row in data.get(rarity, [])
                if any(final_card_key(row[k]) in names for k in ("偶像名称", "偶像中文"))
-               and any(final_card_key(row[k]) in titles for k in ("歌曲名称", "歌曲中文"))]
+               and any(final_card_key(title) in titles for title in (row["歌曲名称"], row["歌曲中文"] or shared.get(row["歌曲名称"], "")))]
     if len(matches) != 1:
         return {}
     row = matches[0]
@@ -1031,7 +1055,11 @@ class ProduceTaskSink(TaskerEventSink):
             for key, session in list(SESSIONS.active.items()):
                 if detail.task_id == session["state"]["root_task_id"]:
                     failed = bool(session["state"].get("failure_stop_observed"))
-                    SESSIONS.close(key, "failure_terminated" if failed else "task_ended_without_home", terminal=failed)
+                    reason = "failure_terminated" if failed else "task_ended_without_home"
+                    if not failed and noti_type == NotificationType.Cancelled:
+                        # 外部停止保留续跑指针，游戏内已确认的失败仍按终局处理。
+                        reason = "task_cancelled"
+                    SESSIONS.close(key, reason, terminal=failed)
             for key, origin in list(SESSIONS.task_origins.items()):
                 if origin.get("root_task_id") == detail.task_id:
                     SESSIONS.task_origins.pop(key, None)

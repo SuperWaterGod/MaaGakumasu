@@ -493,6 +493,16 @@
             }
           },
           "label": "$[小さな野望]十王星南"
+        },
+        {
+          "name": "[理論武装して]雨夜燕",
+          "description": "![](resource/base/image/items/tsubame_amaya_shards.png)",
+          "pipeline_override": {
+            "ShoppingDailyExchangeItemsTsubameAmaya": {
+              "enabled": true
+            }
+          },
+          "label": "$[理論武装して]雨夜燕"
         }
       ],
       "label": "$金币兑换列表"

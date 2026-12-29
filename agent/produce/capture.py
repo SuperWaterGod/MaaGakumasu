@@ -188,7 +188,8 @@ class DecisionCapture:
             idols = json.loads(idols_path.read_bytes()) if idols_path.is_file() else {}
             pid, _ = song_identity(idols, idol.get("idol_name", ""), idol.get("song_name", ""))
             if bindings.get("difficulty") == "本战":
-                params = {"effect": idol.get("effect")} if pid else {}
+                # 新歌可能尚未收录到歌曲索引，仍可按确认页或中途接管配置的推荐效果选流派。
+                params = {"effect": idol.get("effect") or ""}
             elif bindings.get("difficulty") == "预选拔" and not bindings.get("idol_selection_enabled"):
                 pid = None
                 params = {}

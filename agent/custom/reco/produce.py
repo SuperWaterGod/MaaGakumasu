@@ -13,7 +13,7 @@ from maa.context import Context
 from maa.pipeline import JOCR, JRecognitionType
 from produce.state import read_produce_health
 from produce.rewards import shop_exit_visible
-from produce.sessions import SESSIONS
+from produce.sessions import SESSIONS, translated_song_title
 from produce.selection import debug_choice
 from produce.settlement import HIF_FINAL_NODES, read_hif_exam, read_hif_final, highlighted_player_row
 from maa.agent.agent_server import AgentServer
@@ -85,6 +85,24 @@ class ProduceRuleChoice(CustomRecognition):
         policy = capture.selection
         if not policy:
             return None
+        if argv.node_name == "ProduceHIFChangeTarget":
+            icons = capture.reward_reader.icons if capture.reward_reader else None
+            if not icons or not policy.effect:
+                return None
+            # 三选一的换入页。未确认全部候选时保留游戏推荐，不把候选计入持牌。
+            candidates = []
+            for x in (158, 296, 434):
+                box = [x, 837, 128, 128]
+                match = icons.lookup(argv.image, box, "skill_card", allow_unverified_variant=True)
+                if not match:
+                    return None
+                candidates.append({**match, "box": box})
+            choice = policy.choose(candidates, "receive")
+            if not choice:
+                return None
+            name = choice.get("display_name") or choice["database_name"]
+            logger.info(f"HIF 换入 · {name}，{choice['reason']}")
+            return choice["box"]
         if argv.node_name == "ProduceRuleShopDone":
             if session.get("shop_rule_active"):
                 points = session.get("shop_balance")
@@ -236,7 +254,8 @@ class ProduceRuleChoice(CustomRecognition):
             session["shop_balance"] = actual
             policy = session["capture"].selection
             if pending["operation"] == "buy":
-                if target and (target.get("catalog_id") or target.get("base_name")):
+                # 已换出但未识别出牌名时，旧持牌下限不再可靠，按未知换出处理后再登记新牌。
+                if target is not None:
                     policy.apply_edit("exchange", target.get("catalog_id"), target.get("base_name"))
                 policy.acquired(pending["catalog_id"], pending.get("base_name"))
             elif target is not None:
@@ -375,6 +394,9 @@ class ProduceChooseIdolAuto(CustomRecognition):
                     recognized_song = title.group(1)
             recognized_song = recognized_song.replace("[", "").replace("]", "")
             song_score = self.song_similarity_ratio(recognized_song, song_name)
+            if song_score < self.SIMILARITY_THRESHOLD and (alias := translated_song_title(song_name)):
+                if self.normalize_text(alias) == self.normalize_text(recognized_song):
+                    song_score = 1.0
             logger.info(f"识别到歌曲名称: {recognized_song}，相似度: {song_score:.2f}")
 
         if name_score >= self.SIMILARITY_THRESHOLD and song_score >= self.SIMILARITY_THRESHOLD:

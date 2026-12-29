@@ -214,6 +214,7 @@ class ShoppingDailyExchangeMoneyAuto(CustomAction):
         "himezaki_rinami_shards": "[clumsy trick]姬崎莉波",
         "misuzu_hataya_shards": "[ツキノカメ]秦谷美鈴",
         "sena_juo_shards": "[小さな野望]十王星南",
+        "tsubame_amaya_shards": "[理論武装して]雨夜燕",
     }
 
     def run(
@@ -261,6 +262,7 @@ class ShoppingDailyExchangeMoneyAuto(CustomAction):
             "himezaki_rinami_shards": context.get_node_data("ShoppingDailyExchangeItemsHimezakiRinami").get("enabled", False),
             "misuzu_hataya_shards": context.get_node_data("ShoppingDailyExchangeItemsMisuzuHataya").get("enabled", False),
             "sena_juo_shards": context.get_node_data("ShoppingDailyExchangeItemsSenaJuo").get("enabled", False),
+            "tsubame_amaya_shards": context.get_node_data("ShoppingDailyExchangeItemsTsubameAmaya").get("enabled", False),
         }
 
         wishlist = []

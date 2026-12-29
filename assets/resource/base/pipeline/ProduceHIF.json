@@ -1065,8 +1065,31 @@
     },
     "pre_wait_freezes": 300,
     "next": [
+      "ProduceHIFChangeTarget",
       "ProduceHIFChangeRecommend",
       "ProduceHIFChangeFirst"
+    ]
+  },
+  "ProduceHIFChangeTarget": {
+    "recognition": {
+      "type": "Custom",
+      "param": {
+        "custom_recognition": "ProduceRuleChoice"
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {
+        "target_offset": [
+          55,
+          55,
+          -110,
+          -110
+        ]
+      }
+    },
+    "next": [
+      "ProduceHIFChangeNext"
     ]
   },
   "ProduceHIFChangeRecommend": {

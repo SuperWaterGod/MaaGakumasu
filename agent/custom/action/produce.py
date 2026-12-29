@@ -58,14 +58,17 @@ class ProduceEditChoice(CustomAction):
             choice = None
             pending = session.get("shop_pending") if session else None
             hif_exchange = argv.node_name == "ProduceHIFChangeSource"
-            if capture and capture.selection and capture.reward_reader.icons:
+            if hif_exchange:
+                operation = "exchange"
+                if capture and capture.selection:
+                    # 缺少读取器时仍会点第一张，确认变换后须按未知换出更新持牌。
+                    target = {}
+            if capture and capture.selection and capture.reward_reader and capture.reward_reader.icons:
                 image = context.tasker.controller.post_screencap().wait().get()
                 layout = "hif_exchange" if hif_exchange else operation
                 candidates = capture.reward_reader.icons.scan(image, layout, allow_unverified_variant=True)
                 policy = capture.selection
-                if hif_exchange:
-                    operation = "exchange"
-                elif operation == "delete_copy_exchange":
+                if operation == "delete_copy_exchange":
                     for kind in ("delete", "copy", "exchange"):
                         header = context.run_recognition("ProduceChooseDeleteFlag", image, pipeline_override={
                             "ProduceChooseDeleteFlag": {"recognition": {"param": {"template": [f"produce/{kind}_icon.png"]}}},
@@ -81,9 +84,6 @@ class ProduceEditChoice(CustomAction):
                     point = [x + w // 2, y + h // 2]
                 target = choice or next((c for c in candidates if c["box"][0] <= point[0] < c["box"][0] + c["box"][2]
                                          and c["box"][1] <= point[1] < c["box"][1] + c["box"][3]), {})
-            if hif_exchange and not choice and not produce_fast_mode(context):
-                logger.warning("HIF 换牌未找到可安全换出的卡，请手动选择后继续培育")
-                return False
             if pending and pending["operation"] == "delete" and operation in {"delete", "delete_copy_exchange"} and not choice:
                 image = context.tasker.controller.post_screencap().wait().get()
                 cancel = context.run_recognition("ProduceShoppingCancelEdit", image)
@@ -225,8 +225,6 @@ class ProduceResourcesReady(CustomAction):
                     fallback += f"{'、'.join(degraded)}按默认方式操作。"
                 warnings.append(fallback + "缺图的奖励会尝试读取详情页的文字。")
         if warnings:
-            if database_error is not None or not icon_operation_available(status, "hif_exchange"):
-                warnings.append("HIF 换牌需要手动接管，无法识别牌组时不会自动换出第一张。")
             warnings.append("下次培育前，在「一键培育」中勾选并运行「培育资源管理」即可补齐。")
         if use_rules:
             try:

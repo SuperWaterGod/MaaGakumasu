@@ -1,10 +1,11 @@
-# 嵌入式Python安装脚本
+param(
+    [ValidateSet("amd64", "arm64")]
+    [string]$Architecture = "amd64"
+)
 
-# 基本变量
+$ErrorActionPreference = "Stop"
 $PythonVersion = "3.12.9"
-$Architecture = "amd64" # 可选 "win32"
 $DestDir = "install/python"
-$ScriptsDir = "tools/ci"  # 存放准备好的文件的目录
 
 # 创建目标目录
 if (-not (Test-Path $DestDir)) {
@@ -15,7 +16,7 @@ Write-Host "create directory: $DestDir" -ForegroundColor Cyan
 # 检查Python是否已经存在
 $PythonExePath = Join-Path $DestDir "python.exe"
 if (Test-Path $PythonExePath) {
-    Write-Host "Python already exitst in $DestDir, skip install." -ForegroundColor Yellow
+    Write-Host "Python already exists in $DestDir, skip install." -ForegroundColor Yellow
 } else {
     # 下载Python嵌入式包
     $PythonUrl = "https://www.python.org/ftp/python/$PythonVersion/python-$PythonVersion-embed-$Architecture.zip"
@@ -29,71 +30,32 @@ if (Test-Path $PythonExePath) {
     Remove-Item $PythonZip
 }
 
-# 修改_pth文件
+# 校验目标解释器架构，避免覆盖已有目录时混入不同架构的 Python。
+$Image = [System.IO.File]::ReadAllBytes((Resolve-Path $PythonExePath).Path)
+$Machine = [BitConverter]::ToUInt16($Image, [BitConverter]::ToInt32($Image, 0x3c) + 4)
+$Expected = @{ amd64 = 0x8664; arm64 = 0xaa64 }
+if ($Machine -ne $Expected[$Architecture]) {
+    throw "Embedded Python does not match $Architecture"
+}
+
 $PthFile = Get-ChildItem -Path $DestDir -Filter "python*._pth" | Select-Object -First 1
-if (-not $PthFile) {
-    Write-Host "error: don't find _pth file" -ForegroundColor Red
-    exit 1
+if (-not $PthFile) { throw "Missing embedded Python ._pth file" }
+$Paths = @(Get-Content $PthFile.FullName | Where-Object { $_ -and $_ -notmatch '^#|^import site$' })
+$Paths += @(".\Lib", ".\Lib\site-packages", ".\DLLs", "import site")
+$Paths | Select-Object -Unique | Set-Content -Path $PthFile.FullName -Encoding ascii
+
+# x64 构建机不能直接运行 ARM64 Python。用宿主 Python 下载通用 pip wheel。
+$WheelDir = Join-Path ([System.IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString())
+$SitePackages = Join-Path $DestDir "Lib/site-packages"
+python -m pip download --no-deps --only-binary=:all: --python-version 3.12 --dest $WheelDir pip
+if ($LASTEXITCODE -ne 0) { throw "Cannot download pip" }
+$Wheel = Get-ChildItem -Path $WheelDir -Filter "pip-*-py3-none-any.whl" | Select-Object -First 1
+if (-not $Wheel) { throw "Missing universal pip wheel" }
+python -m zipfile -e $Wheel.FullName $SitePackages
+if ($LASTEXITCODE -ne 0 -or -not (Test-Path "$SitePackages/pip/__main__.py")) {
+    throw "Cannot install embedded pip"
 }
-
-Write-Host "modify _pth file: $($PthFile.FullName)" -ForegroundColor Cyan
-$PthContent = Get-Content $PthFile.FullName -Raw
-$PthContent = $PthContent -replace '#\s*import\s+site', 'import site'
-
-# 添加搜索路径
-$RequiredPaths = @(".", ".\Lib", ".\Lib\site-packages", ".\DLLs")
-foreach ($Path in $RequiredPaths) {
-    if ($PthContent -notmatch [regex]::Escape($Path)) {
-        $PthContent += "`r`n$Path"
-    }
+if ($Architecture -eq "amd64") {
+    & $PythonExePath -m pip --version
+    if ($LASTEXITCODE -ne 0) { throw "Embedded pip is unavailable" }
 }
-
-# 写入_pth文件
-Set-Content -Path $PthFile.FullName -Value $PthContent -NoNewline
-
-# 复制准备好的文件
-Write-Host "copy scripts..." -ForegroundColor Cyan
-
-# 复制setup_pip.py
-$SetupPipSource = Join-Path $ScriptsDir "setup_pip.py"
-$SetupPipDest = Join-Path $DestDir "setup_pip.py"
-if (Test-Path $SetupPipSource) {
-    Copy-Item -Path $SetupPipSource -Destination $SetupPipDest -Force
-} else {
-    Write-Host "error: don't find $SetupPipSource" -ForegroundColor Red
-    exit 1
-}
-
-# 运行pip安装脚本
-Write-Host "run setup_pip.py..." -ForegroundColor Green
-$CurrentLocation = Get-Location
-Set-Location $DestDir
-$PythonExe = Join-Path (Get-Location) "python.exe"
-
-# 检查pip是否已经安装
-$PipInstalled = $false
-try {
-    $PipCheckOutput = & $PythonExe -m pip --version 2>&1
-    if ($LASTEXITCODE -eq 0) {
-        Write-Host "pip already installed, edition: $PipCheckOutput" -ForegroundColor Yellow
-        $PipInstalled = $true
-    }
-} catch {
-    # 如果出错，则认为pip未安装
-    $PipInstalled = $false
-}
-
-try {
-    if (-not $PipInstalled) {
-        Write-Host "install pip..." -ForegroundColor Cyan
-        & $PythonExe setup_pip.py
-        Write-Host "pip installed" -ForegroundColor Green
-    }
-    Write-Host "install finished" -ForegroundColor Green
-} catch {
-    Write-Host "install failed: $_" -ForegroundColor Red
-} finally {
-    Set-Location $CurrentLocation
-}
-
-Write-Host "all done" -ForegroundColor Green
