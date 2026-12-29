@@ -999,9 +999,122 @@
     },
     "next": [
       "ProduceChooseFullDrink",
+      "ProduceChooseDrinkPending",
       "[JumpBack]ProduceGuideHide",
       "ProduceChooseConfirm"
     ]
+  },
+  "ProduceChooseDrinkPending": {
+    "recognition": {
+      "type": "And",
+      "param": {
+        "all_of": [
+          "ProduceChooseSkip",
+          {
+            "recognition": "ColorMatch",
+            "method": 4,
+            "roi": [
+              285,
+              1075,
+              150,
+              40
+            ],
+            "lower": [
+              160,
+              65,
+              35
+            ],
+            "upper": [
+              220,
+              155,
+              115
+            ],
+            "count": 2500
+          }
+        ]
+      }
+    },
+    "pre_delay": 0,
+    "post_delay": 0,
+    "rate_limit": 200,
+    "timeout": 5000,
+    "next": [
+      "ProduceChooseFullDrink",
+      "ProduceChooseDrinkReady"
+    ],
+    "on_error": [
+      "ProduceChooseDrinkRecheck"
+    ]
+  },
+  "ProduceChooseDrinkRecheck": {
+    "recognition": {
+      "type": "DirectHit",
+      "param": {}
+    },
+    "pre_delay": 0,
+    "post_delay": 0,
+    "timeout": 1000,
+    "next": [
+      "ProduceChooseFullDrink",
+      "ProduceChooseDrinkReady",
+      "ProduceChooseDrinkSkipAfterWait"
+    ],
+    "focus": {
+      "Node.NextList.Failed": "未能重新确认饮料选择界面，请手动检查。"
+    }
+  },
+  "ProduceChooseDrinkSkipAfterWait": {
+    "recognition": {
+      "type": "And",
+      "param": {
+        "all_of": [
+          "ProduceChooseDrinkPending"
+        ]
+      }
+    },
+    "pre_delay": 0,
+    "post_delay": 0,
+    "timeout": 2000,
+    "next": [
+      "ProduceChooseSkip"
+    ],
+    "focus": {
+      "Node.Recognition.Succeeded": "饮料领取按钮持续不可用，选择不领取。"
+    }
+  },
+  "ProduceChooseDrinkReady": {
+    "recognition": {
+      "type": "ColorMatch",
+      "param": {
+        "method": 4,
+        "roi": [
+          285,
+          1075,
+          150,
+          40
+        ],
+        "lower": [
+          235,
+          90,
+          25
+        ],
+        "upper": [
+          255,
+          195,
+          110
+        ],
+        "count": 2500
+      }
+    },
+    "pre_delay": 0,
+    "post_delay": 0,
+    "timeout": 3000,
+    "next": [
+      "ProduceChooseConfirm"
+    ],
+    "focus": {
+      "Node.NextList.Failed": "饮料领取状态未确认，已停止培育，请手动检查。"
+    }
   },
   "ProduceChooseFullDrink": {
     "recognition": {
@@ -1038,6 +1151,8 @@
       }
     },
     "next": [
+      "ProduceChooseFullDrink",
+      "ProduceChooseDrinkPending",
       "[JumpBack]ProduceGuideHide",
       "ProduceChooseConfirm"
     ]
@@ -1070,6 +1185,8 @@
       }
     },
     "next": [
+      "ProduceChooseFullDrink",
+      "ProduceChooseDrinkPending",
       "[JumpBack]ProduceGuideHide",
       "ProduceChooseConfirm"
     ]
@@ -1101,6 +1218,8 @@
       }
     },
     "next": [
+      "ProduceChooseFullDrink",
+      "ProduceChooseDrinkPending",
       "[JumpBack]ProduceGuideHide",
       "ProduceChooseConfirm"
     ]
