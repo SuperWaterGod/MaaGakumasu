@@ -82,12 +82,28 @@
   },
   "ShoppingPackBuyFreePack": {
     "recognition": {
-      "type": "TemplateMatch",
+      "type": "And",
       "param": {
-        "template": "free_pack.png",
-        "method": 10001,
-        "threshold": 0.98,
-        "order_by": "Score"
+        "all_of": [
+          {
+            "sub_name": "FreePackLabel",
+            "recognition": "TemplateMatch",
+            "template": "free_pack.png",
+            "method": 10001,
+            "threshold": 0.98,
+            "order_by": "Score"
+          },
+          {
+            "recognition": "OCR",
+            "roi": "FreePackLabel",
+            "only_rec": true,
+            "expected": [
+              "^無料$",
+              "^免费$"
+            ]
+          }
+        ],
+        "box_index": 1
       }
     },
     "action": {
