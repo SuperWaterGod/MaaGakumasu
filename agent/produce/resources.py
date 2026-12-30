@@ -69,6 +69,19 @@ def managed_path(directory, name):
     return path
 
 
+def validate_pointer(value):
+    """校验资源入口，兼容尚未初始化 Mirror 发布号的旧版本。"""
+    if not isinstance(value, dict) or type(value.get("protocol")) is not int or value["protocol"] != PROTOCOL:
+        raise ValueError("不兼容的更新入口")
+    for key in ("version", "manifest_sha256"):
+        if not isinstance(value.get(key), str) or not SHA256.fullmatch(value[key]):
+            raise ValueError(f"更新入口字段无效：{key}")
+    size = value.get("manifest_size")
+    if type(size) is not int or not 0 < size <= MAX_MANIFEST:
+        raise ValueError("更新入口的清单大小无效")
+    return value
+
+
 def validate_manifest(value):
     if not isinstance(value, dict) or value.get("protocol") != PROTOCOL or not SHA256.fullmatch(str(value.get("version", ""))):
         raise ValueError("不兼容的资源清单")
@@ -179,10 +192,14 @@ def validate_catalogs(directory):
 class ResourceUpdater:
     """同步检查、下载和事务安装；网络失败不得破坏原有资源。"""
 
-    def __init__(self, root, base_url=DEFAULT_URL, *, stopping=None, log=None, debug=None, timeout=20):
+    def __init__(self, root, base_url=DEFAULT_URL, *, source="mirror", mirror_cdk="", stopping=None, log=None, debug=None, timeout=20):
         self.root = Path(root).resolve()
         self.data = data_directory(self.root)
         self.temp = self.root / "temp/produce_update"
+        self.source = source
+        self.mirror_cdk = ""
+        if source == "mirror":
+            self.mirror_cdk = mirror_cdk or os.environ.get("MIRRORCHYAN_CDK", "").strip()
         self.base_url = base_url.rstrip("/")
         parsed = urllib.parse.urlsplit(self.base_url)
         if parsed.scheme != "https" and not (parsed.scheme == "http" and parsed.hostname in {"127.0.0.1", "localhost"}):
@@ -463,14 +480,10 @@ class ResourceUpdater:
             self.repairing = True
             self.log("上次安装无法恢复，将按远程完整清单修复；完成前不允许开始培育")
         self.check_stop()
-        latest = self.read_json("/v1/latest.json")
-        version = latest.get("version", "")
-        digest = latest.get("manifest_sha256", "")
-        manifest_size = latest.get("manifest_size")
-        if (latest.get("protocol") != PROTOCOL or not isinstance(version, str) or not SHA256.fullmatch(version)
-                or not isinstance(digest, str) or not SHA256.fullmatch(digest)
-                or type(manifest_size) is not int or not 0 < manifest_size <= MAX_MANIFEST):
-            raise ValueError("不兼容的更新入口")
+        latest = validate_pointer(self.read_json("/v1/latest.json"))
+        version = latest["version"]
+        digest = latest["manifest_sha256"]
+        manifest_size = latest["manifest_size"]
         self.work = self.temp / version
         self.work.mkdir(parents=True, exist_ok=True)
         manifest_file = self.work / "manifest.json"
@@ -520,8 +533,8 @@ class ResourceUpdater:
             raise OSError("磁盘空间不足，保留原有资源")
         stage = self.work / "stage"
         base = None
-        if (release and previous and previous.get("release_version") and not self.repairing
-                and os.environ.get("MIRRORCHYAN_CDK") and files_valid(self.data, previous)):
+        if (self.source == "mirror" and release and previous and previous.get("release_version") and not self.repairing
+                and self.mirror_cdk and files_valid(self.data, previous)):
             base = previous
         if not stage_update(self, stage, release, manifest, base, changed):
             self.log(f"准备{'整包' if full else '增量'}更新：{len(changed)} 个文件，下载约 {(bundle['size'] if full else required) / 1024**2:.1f} MiB")

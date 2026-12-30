@@ -260,12 +260,19 @@ class ProduceUpdateResources(CustomAction):
         if SESSIONS.active:
             logger.warning("存在活动培育会话，跳过资源管理")
             return not onnx
+
+        def make_updater():
+            return configured_updater(
+                ROOT, source=options.get("source", "mirror"), mirror_cdk=options.get("mirror_cdk", ""),
+                stopping=lambda: context.tasker.stopping, log=logger.info, debug=logger.debug,
+            )
+
         onnx_ok = True
         if onnx:
             try:
                 from produce import onnx_distribution
 
-                updater = configured_updater(ROOT, stopping=lambda: context.tasker.stopping, log=logger.info)
+                updater = make_updater()
                 with updater.locked():
                     component = data_directory(ROOT) / "gkmsuinet"
                     if onnx_distribution.KEY_FILE.is_file():
@@ -280,7 +287,7 @@ class ProduceUpdateResources(CustomAction):
         if not database or context.tasker.stopping:
             return onnx_ok and not context.tasker.stopping
         try:
-            updater = configured_updater(ROOT, stopping=lambda: context.tasker.stopping, log=logger.info, debug=logger.debug)
+            updater = make_updater()
             updater.update()
             load_gallery.cache_clear()
             produce_resources_status.cache_clear()
