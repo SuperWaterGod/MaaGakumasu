@@ -232,9 +232,16 @@ def create_trial(context, session, image):
     vision = capture.battle_vision
     selection = capture.selection
     idol = capture._idol_card
-    if not vision or not selection or not idol or not idol.get("idolCardId") or not capture.skill_catalog:
-        logger.warning("ONNX 未确认偶像或数据库，本场使用流派策略")
+    if not vision or image is None:
+        logger.warning("ONNX 缺少画面或识别器，无法判断场次")
         return None
+    with _using(capture, context):
+        hud = ev.exam_state(vision.state_reader, normalized_image(image), True)
+    if hud.get("layout") != "exam" or not hud.get("hud_present"):
+        logger.debug(f"ONNX 未识别到试镜界面，使用流派策略：{hud.get('layout')}")
+        return None
+    if not capture.battle_profile or not selection or not idol or not idol.get("idolCardId") or not capture.skill_catalog:
+        raise BattleConflict("ONNX 未确认试镜编成、偶像或数据库")
     state = session["state"]
     bindings = state["bindings"]
     scenario = bindings["scenario"]
@@ -244,13 +251,8 @@ def create_trial(context, session, image):
     level = bindings["difficulty"]
     if isinstance(level, list):
         level = level[0] if len(level) == 1 else None
-    if (scenario, level) not in rt.NATIVE_EXAMS or image is None:
+    if (scenario, level) not in rt.NATIVE_EXAMS:
         logger.warning(f"ONNX 剧本、难度或画面未确认，使用流派策略：{scenario} {level}")
-        return None
-    with _using(capture, context):
-        hud = ev.exam_state(vision.state_reader, normalized_image(image), True)
-    if hud.get("layout") != "exam" or not hud.get("hud_present"):
-        logger.debug(f"ONNX 未识别到试镜界面，使用流派策略：{hud.get('layout')}")
         return None
     retry = False
     prior = ()

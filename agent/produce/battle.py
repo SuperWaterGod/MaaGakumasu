@@ -10,7 +10,7 @@ from utils.task_control import wait_running, click_running
 from maa.agent.agent_server import AgentServer
 
 from .state import selected_card
-from .capture import DecisionCapture, produce_fast_mode, produce_onnx_enabled, produce_battle_rules_enabled
+from .capture import DecisionCapture, produce_fast_mode, produce_onnx_enabled, produce_onnx_fallback, produce_battle_rules_enabled
 from .sessions import SESSIONS
 from .battle_policy import possible_item_uses, choose_battle_action, choose_retrieved_card
 
@@ -211,7 +211,7 @@ class ProduceCardsAuto(CustomAction):
         self._reset_window()
         if (self.model_factory or self._onnx) and getattr(argv, "node_name", None) != "IdolRoadAuto":
             try:
-                outcome = self._model_loop(context) if self._profile else None
+                outcome = self._model_loop(context) if self._profile or self._onnx else None
             finally:
                 self._in_trial = False
                 if self._onnx and self._capture and self._capture.battle_vision:
@@ -219,6 +219,14 @@ class ProduceCardsAuto(CustomAction):
             if outcome is None and getattr(self.model_factory, "pause_on_conflict", False) is True:
                 logger.warning("试镜模型－实验暂停，保留当前画面，不交回流派")
                 outcome = False
+            if outcome in ("game", "rules"):
+                if context.tasker.stopping:
+                    return True
+                try:
+                    outcome = None if self._switch_policy(context, outcome) else False
+                except Exception as exc:
+                    logger.warning(f"ONNX 兜底切换失败：{exc}")
+                    outcome = False
             if outcome is not None:
                 if outcome is False and not context.tasker.stopping:
                     # 避免外层流水线重新命中出牌节点，在动作回调内不等待自身停止。
@@ -235,9 +243,49 @@ class ProduceCardsAuto(CustomAction):
             SESSIONS.persist(session)
         return self._play_loop(context)
 
+    def _switch_policy(self, context, fallback):
+        """仅本场切换。复核期间只截图，不点击弹窗或重发模型动作。"""
+        session = SESSIONS.get(context)
+        if not session or session.get("manual_audition"):
+            return False
+        for _ in range(2):
+            if not wait_running(context.tasker, self.CLICK_DELAY):
+                return False
+            image = context.tasker.controller.post_screencap().wait().get()
+            ready = context.run_recognition("ProduceRecognitionSkipRound", image) if image is not None else None
+            if not (ready and ready.hit and self._is_playing_card(context, image)):
+                logger.warning("ONNX 兜底－未确认可出牌画面，保留现场")
+                return False
+        if context.tasker.stopping:
+            return False
+        if session["state"].pop("onnx_exam", None):
+            SESSIONS.persist(session)
+        self._flush_decision()
+        self._record("onnx_fallback", strategy=fallback)
+        policy = "游戏推荐" if fallback == "game" else "流派策略"
+        logger.warning(f"ONNX 失效，本场改用{policy}")
+        if fallback == "game":
+            self._profile = None
+            self._rules_without_profile = False
+            self._read_ahead_enabled = True
+            self._use_opening_drinks(context)
+        return True
+
     def _model_loop(self, context):
-        """控制器只接管一场。返回 None 时交回原流派循环，后续不再进入模型。"""
+        """None 表示非接管场次，game / rules 表示本场交接策略，False 必须停止。"""
         pilot = None
+
+        def failure():
+            if pilot is not None and pilot.pending is not None:
+                return False
+            if not self._onnx:
+                return None
+            session = SESSIONS.get(context)
+            if pilot is None and session and (session["state"].get("onnx_exam") or {}).get("attempt"):
+                return False
+            fallback = produce_onnx_fallback(context)
+            return False if fallback == "stop" else fallback
+
         try:
             if self.model_factory:
                 trial = self.model_factory(context)
@@ -271,7 +319,7 @@ class ProduceCardsAuto(CustomAction):
                     if pilot.pending and result_seen(context.tasker.controller.post_screencap().wait().get()):
                         return finish()
                     logger.warning(f"试镜模型－{pilot.wait_reason}，等待超时")
-                    return False if self._onnx or pilot.pending is not None else None
+                    return failure()
                 # 等待结束时已确认的画面只作一次首样，第二样仍须独立截图。
                 sampled = time.monotonic()
                 if self._wait_ready and 0 <= time.time_ns() - self._frame_observed_at_ns <= 500_000_000:
@@ -323,14 +371,14 @@ class ProduceCardsAuto(CustomAction):
                     deadline = time.monotonic() + self.TIME_OUT
                 if outcome in ("rules", "blocked"):
                     logger.warning(f"试镜模型－{pilot.reason}")
-                    return None if outcome == "rules" and not self._onnx else False
+                    return failure() if self._onnx or outcome == "rules" else False
                 delay = self.CLICK_DELAY - (time.monotonic() - sampled)
                 if outcome == "wait" and delay > 0 and not wait_running(context.tasker, delay):
                     return True
             return True
         except Exception as exc:
             logger.warning(f"试镜模型－{exc}")
-            return False if self._onnx or (pilot and pilot.pending is not None) else None
+            return failure()
 
     def _send_model_action(self, context, image, results, observed, kind, target):
         """复用正式出牌及弹窗处理，回传饮料选牌结果。"""
@@ -400,7 +448,7 @@ class ProduceCardsAuto(CustomAction):
                 if context.tasker.stopping:
                     return True
                 self._record("battle_exit_observation", reason="health_flag_not_detected")
-                if self._profile and (session := SESSIONS.get(context)):
+                if (self._profile or self._onnx) and (session := SESSIONS.get(context)):
                     session["battle_exit_seen"] = True
                 self._log_battle_exit(context)
                 break

@@ -27,6 +27,12 @@ def produce_onnx_enabled(context):
     return not produce_fast_mode(context) and (context.get_node_data("Produce") or {}).get("attach", {}).get("battle_strategy") == "onnx"
 
 
+def produce_onnx_fallback(context):
+    """仅显式选择自动兜底时允许切换，旧配置及未知值保留停止行为。"""
+    value = (context.get_node_data("Produce") or {}).get("attach", {}).get("onnx_fallback")
+    return value if value in ("game", "rules") else "stop"
+
+
 def produce_battle_rules_enabled(context):
     """完整模式默认使用流派策略，旧配置也沿用此默认值。"""
     return not produce_fast_mode(context) and (context.get_node_data("Produce") or {}).get("attach", {}).get("battle_strategy") != "game"

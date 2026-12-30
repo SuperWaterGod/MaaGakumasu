@@ -8,7 +8,7 @@ from maa.context import Context
 from produce.icons import load_gallery, icon_operation_available
 from produce.battle import ProduceCardsAuto
 from produce.events import ProduceChooseEventAuto, ProduceChooseEventBase, ProduceChooseHIFEventAuto, ProduceChooseNIAEventAuto
-from produce.capture import ROOT, produce_fast_mode, produce_onnx_enabled, produce_battle_rules_enabled
+from produce.capture import ROOT, produce_fast_mode, produce_onnx_enabled, produce_onnx_fallback, produce_battle_rules_enabled
 from produce.console import reward_title
 from produce.options import ProduceHIFItemAuto, ProduceKeepDrinkAuto, ProduceChooseWorkAuto, ProduceChooseMirrorAuto, ProduceChooseOptionsAuto
 from produce.rewards import observe_reward_page
@@ -174,26 +174,29 @@ class ProduceResourcesReady(CustomAction):
             return False
         if produce_fast_mode(context):
             return not context.tasker.stopping
+        warnings = []
         if produce_onnx_enabled(context):
             from produce.cli_native import load_engine
 
             data = data_directory(ROOT)
+            engine_ready = False
             try:
                 load_engine(data / "gkms-cli")
-            except Exception as exc:
-                onnx_runtime.close_worker()
-                message = f"GakumasCLI 校验失败（{exc}），请从同平台同版本客户端补齐 data/gkms-cli"
-                return onnx_runtime.report_failure(context, message, logger.error, install_hint=False)
-            try:
+                engine_ready = True
                 onnx_runtime.prepare(data / "gkmsuinet", require_current=True)
             except Exception as exc:
                 onnx_runtime.close_worker()
-                return onnx_runtime.report_failure(context, exc, logger.error)
+                message = str(exc) if engine_ready else f"GakumasCLI 校验失败（{exc}），请从同平台同版本客户端补齐 data/gkms-cli"
+                fallback = produce_onnx_fallback(context)
+                attach = (context.get_node_data("Produce") or {}).get("attach", {})
+                if fallback == "stop" or not context.override_pipeline({"Produce": {"attach": {**attach, "battle_strategy": fallback}}}):
+                    return onnx_runtime.report_failure(context, message, logger.error, install_hint=engine_ready)
+                policy = "游戏推荐" if fallback == "game" else "流派策略"
+                warnings.append(f"ONNX 不可用，本次任务改用{policy}。{message}")
         use_rules = produce_battle_rules_enabled(context)
         produce_resources_status.cache_clear()
         load_gallery.cache_clear()
         status, database_error = produce_resources_status(ROOT)
-        warnings = []
         if database_error is not None:
             logger.warning("培育数据库校验未通过：{}", database_error)
             warnings.append("培育数据库无法读取。奖励按任务设置的优先级选择，商店会尝试购买折扣商品，卡牌调整按默认方式操作。")

@@ -756,7 +756,7 @@ class BattlePilot:
 
     def _fail(self, reason):
         self.reason = str(reason)
-        # 正式接管后即使刚完成回执，也不因持久化或下一次推理失败而切换策略。
+        # 正式控制器停止推理，由出牌入口核对待确认输入和兜底选项。
         self._closed = "blocked" if self.progress or self.pending is not None else "rules"
         return self._closed
 
