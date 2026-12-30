@@ -1,0 +1,84 @@
+name: MirrorChyan resource
+
+on:
+  workflow_call:
+    inputs:
+      artifact:
+        type: string
+        required: true
+      version:
+        type: string
+        required: true
+      digest:
+        type: string
+        required: true
+      os:
+        type: string
+        default: ''
+      arch:
+        type: string
+        default: ''
+    secrets:
+      upload_token:
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  upload:
+    if: github.repository == 'SuperWaterGod/MaaGakumasu'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: ${{ inputs.artifact }}
+      - name: Verify artifact and check published version
+        id: check
+        env:
+          VERSION: ${{ inputs.version }}
+          DIGEST: ${{ inputs.digest }}
+          TARGET_OS: ${{ inputs.os }}
+          TARGET_ARCH: ${{ inputs.arch }}
+        run: |
+          python - <<'PY'
+          import hashlib, json, os, re, urllib.parse, urllib.request
+          from urllib.error import HTTPError
+          version = os.environ["VERSION"]
+          digest = os.environ["DIGEST"]
+          if not re.fullmatch(r"v[0-9]+[.][0-9]+[.][0-9]+", version):
+              raise SystemExit("无效的资源发布版本")
+          with open("full.zip", "rb") as archive:
+              if hashlib.file_digest(archive, "sha256").hexdigest() != digest:
+                  raise SystemExit("资源包 SHA256 不符")
+          query = urllib.parse.urlencode(dict(os=os.environ["TARGET_OS"], arch=os.environ["TARGET_ARCH"], current_version="", cdk=""))
+          try:
+              with urllib.request.urlopen("https://mirrorchyan.com/api/resources/MaaGakumasu-resource/latest?" + query, timeout=20) as response:
+                  result = json.load(response)
+          except HTTPError as error:
+              if error.code != 404:
+                  raise
+              result = {}
+          data = result.get("data") or {}
+          remote = data.get("version_name", "")
+          if remote == version:
+              if data.get("sha256") and data["sha256"].lower() != digest:
+                  raise SystemExit("同一版本存在不同资源包，请核对发布记录")
+              if not data.get("sha256"):
+                  print("::warning::匿名查询未返回整包摘要，按已有版本号跳过，文件一致性由客户端下载时核对")
+              print("Mirror 酱已有相同版本，跳过上传")
+              with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+                  print("skip=true", file=output)
+          elif re.fullmatch(r"v[0-9]+[.][0-9]+[.][0-9]+", remote) and tuple(map(int, remote[1:].split("."))) > tuple(map(int, version[1:].split("."))):
+              raise SystemExit("Mirror 酱已有更新版本，禁止补发过期资源")
+          PY
+      - uses: MirrorChyan/uploading-action@v1
+        if: steps.check.outputs.skip != 'true'
+        with:
+          filetype: local
+          filename: full.zip
+          version_name: ${{ inputs.version }}
+          mirrorchyan_rid: MaaGakumasu-resource
+          os: ${{ inputs.os }}
+          arch: ${{ inputs.arch }}
+          upload_token: ${{ secrets.upload_token }}

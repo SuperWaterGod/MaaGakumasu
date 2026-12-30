@@ -23,6 +23,7 @@ from produce.cli_native import check_assets
 from produce.onnx_runtime import POLICY_DATA, policy_assets
 
 install_path = working_dir / Path("install")
+external_onnx = os.getenv("ONNX_EXTERNAL") == "true"
 version = len(sys.argv) > 1 and sys.argv[1] or "v0.0.1"
 platform_tag = len(sys.argv) > 2 and sys.argv[2] or ""
 maafw_version = len(sys.argv) > 3 and sys.argv[3] or None
@@ -58,6 +59,7 @@ def install_resource():
     shutil.copytree(
         working_dir / "assets" / "resource",
         install_path / "resource",
+        ignore=shutil.ignore_patterns("gkms_uinet*.onnx") if external_onnx else None,
         dirs_exist_ok=True,
     )
     shutil.copytree(
@@ -86,21 +88,22 @@ def install_resource():
     data_dst.mkdir(parents=True, exist_ok=True)
     for name in ("idols_cards.json", "battle_buff_templates.json", REWARD_RULES_NAME, BATTLE_RULES_NAME):
         shutil.copy2(data_src / name, data_dst / name)
-    for _, path in policy_assets(working_dir / "assets"):
-        dest = install_path / path.relative_to(working_dir / "assets")
-        if path.is_relative_to(data_src):
+    if not external_onnx:
+        for _, path in policy_assets(working_dir / "assets"):
+            dest = install_path / path.relative_to(working_dir / "assets")
+            if path.is_relative_to(data_src):
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(path, dest)
+        shutil.copy2(working_dir / "assets" / POLICY_DATA / "files.json", install_path / POLICY_DATA / "files.json")
+        # 只复制 CLI 清单内的源码、绑定、当前平台动态库和考试表，验收安装目录里的实际文件。
+        cli = data_src / "gkms-cli"
+        check_assets(cli)
+        for name in (*json.loads((cli / "manifest.json").read_bytes())["files"], "manifest.json"):
+            dest = data_dst / "gkms-cli" / name
             dest.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(path, dest)
-    shutil.copy2(working_dir / "assets" / POLICY_DATA / "files.json", install_path / POLICY_DATA / "files.json")
-    # 只复制 CLI 清单内的源码、绑定、当前平台动态库和考试表，验收安装目录里的实际文件。
-    cli = data_src / "gkms-cli"
-    check_assets(cli)
-    for name in (*json.loads((cli / "manifest.json").read_bytes())["files"], "manifest.json"):
-        dest = data_dst / "gkms-cli" / name
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(cli / name, dest)
-    check_assets(data_dst / "gkms-cli")
-    list(policy_assets(install_path))
+            shutil.copyfile(cli / name, dest)
+        check_assets(data_dst / "gkms-cli")
+        list(policy_assets(install_path))
     bundled = data_src / "bundled"
     manifest = validate_manifest(json.loads((bundled / STATE_NAME).read_text(encoding="utf-8")))
     if {entry["path"] for entry in manifest["files"]} != DATABASES or not files_valid(bundled, manifest):
@@ -164,12 +167,20 @@ def install_agent():
     shutil.copytree(
         working_dir / "agent",
         install_path / "agent",
+        ignore=shutil.ignore_patterns("onnx_public_key.txt", "__pycache__"),
         dirs_exist_ok=True,
     )
 
     with open(install_path / "interface.json", "r", encoding="utf-8") as f:
         interface = json.load(f)
 
+    if external_onnx:
+        key = os.environ["ONNX_PUBLIC_KEY"].strip()
+        if len(bytes.fromhex(key)) != 32:
+            raise ValueError("ONNX 验签公钥长度无效")
+        (install_path / "agent/produce/onnx_public_key.txt").write_text(key, encoding="ascii")
+        with (install_path / "requirements.txt").open("a", encoding="utf-8") as requirements:
+            requirements.write("\ncryptography>=44\n")
     # 跨平台打包时按客户端目标选择解释器。
     executables = {"win": r"./python/python.exe", "osx": "./python/bin/python3", "linux": "python3"}
     interface["agent"]["child_exec"] = executables[platform_tag.split("-", 1)[0]]

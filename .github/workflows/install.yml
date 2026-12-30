@@ -35,6 +35,10 @@ on:
       - "config.template.json"
   workflow_dispatch:
 
+env:
+  ONNX_EXTERNAL: ${{ vars.ONNX_EXTERNAL }}
+  ONNX_PUBLIC_KEY: ${{ vars.ONNX_PUBLIC_KEY }}
+
 permissions:
   contents: write
   actions: write
@@ -162,10 +166,12 @@ jobs:
           path: build-databases/payload
 
       - name: Build GKMSUINet assets
+        if: vars.ONNX_EXTERNAL != 'true'
         run: |
           python tools/build_gkmsuinet_bundle.py --output build-policy
           python -B tools/build_gakumas_cli.py --output build-policy
       - uses: actions/upload-artifact@v7
+        if: vars.ONNX_EXTERNAL != 'true'
         with:
           name: gkmsuinet-assets
           path: build-policy
@@ -194,6 +200,7 @@ jobs:
           path: assets/data/bundled
 
       - uses: actions/download-artifact@v8
+        if: vars.ONNX_EXTERNAL != 'true'
         with:
           name: gkmsuinet-assets
           path: assets
@@ -202,6 +209,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Build GakumasCLI observation core
+        if: vars.ONNX_EXTERNAL != 'true'
         shell: bash
         run: |
           python -m pip install ziglang==0.13.0
@@ -367,6 +375,7 @@ jobs:
           path: assets/data/bundled
 
       - uses: actions/download-artifact@v8
+        if: vars.ONNX_EXTERNAL != 'true'
         with:
           name: gkmsuinet-assets
           path: assets
@@ -375,6 +384,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Build GakumasCLI observation core
+        if: vars.ONNX_EXTERNAL != 'true'
         shell: bash
         run: |
           python -m pip install ziglang==0.13.0
@@ -509,9 +519,14 @@ jobs:
           draft: false
           prerelease: ${{ needs.meta.outputs.is_prerelease == 'true' }}
 
-      - name: Trigger MirrorChyanUploading
-        run: |
-          gh workflow run --repo $GITHUB_REPOSITORY mirrorchyan
-          gh workflow run --repo $GITHUB_REPOSITORY mirrorchyan_release_note
+      - name: Dispatch MirrorChyan package and release notes
+        shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ needs.meta.outputs.tag }}
+        run: |
+          status=0
+          for workflow in mirrorchyan_release.yml mirrorchyan_release_note.yml; do
+            gh workflow run --repo "$GITHUB_REPOSITORY" "$workflow" -f "tag=$RELEASE_TAG" || status=1
+          done
+          exit "$status"

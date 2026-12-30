@@ -189,7 +189,7 @@ class OpeningPanels(ExamPanels):
         if details["turn"] != frame.turn:
             raise BattleConflict("回合详情与主画面不一致")
         produce = "produce-" + rt.NATIVE_EXAMS[scenario, level]
-        tables = self.vision.hand_icons.directory / "gkms-cli/tables"
+        tables = rt.cli_directory(self.vision.hand_icons.directory) / "tables"
         if not stage:
             configs = {r["id"] for r in master_rows(tables,"ProduceExamBattleConfig") if r.get("turn")==len(frame.remaining)}
             stages = {r["stepType"]["number"]-15 for r in master_rows(tables,"ProduceStepAuditionDifficulty")
@@ -288,7 +288,7 @@ def create_trial(context, session, image):
     if not hp or not all(type(v) is int and v >= 0 for v in stats.values()):
         raise BattleConflict("ONNX 缺少体力上限或三维，无法核对试镜编成")
     data = data_directory(ROOT)
-    engine = load_engine(data / "gkms-cli")
+    engine = load_engine(rt.cli_directory(data))
     name = idol["偶像名称"].replace(" ", "")
     vision.hand_icons = UpstreamIcons(data, IDOL_NAMES.index(name) + 1 if name in IDOL_NAMES else None)
     rows = dict(selection.rows)

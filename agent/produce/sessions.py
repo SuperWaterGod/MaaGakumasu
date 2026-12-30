@@ -319,6 +319,7 @@ class ProduceSessions:
             *sorted(Path(__file__).parent.glob("*.py")),
             Path(__file__).with_name("onnx_version.json"),
             package_data / "gkms-cli/manifest.json",
+            package_data / "gkmsuinet/active.json",
             Path(__file__).with_name("replay.html"),
             ROOT / "agent/custom/reco/produce.py",
             ROOT / "agent/utils/image_io.py",

@@ -53,17 +53,35 @@ def report_failure(context, exc, log, *, install_hint=True):
     return False
 
 
-def active_bundle(root, *, require_current=False):
-    from .resources import file_hash
-
+def bundle_directory(root):
     pointer = root / "active.json"
     if not pointer.is_file():
         raise FileNotFoundError("尚未安装 ONNX 推理（CPU）")
     name = json.loads(pointer.read_bytes())
     if not isinstance(name, str) or not name.startswith("bundle-") or Path(name).name != name:
         raise ValueError("ONNX 安装记录无效")
-    bundle = root / name
+    return root / name
+
+
+def cli_directory(data):
+    from .onnx_distribution import KEY_FILE
+
+    if KEY_FILE.is_file():
+        return bundle_directory(data / "gkmsuinet") / "gkms-cli"
+    return data / "gkms-cli"
+
+
+def active_bundle(root, *, require_current=False):
+    from .resources import file_hash
+    from .onnx_distribution import KEY_FILE, verify
+
+    bundle = bundle_directory(root)
     manifest = json.loads((bundle / "manifest.json").read_bytes())
+    if KEY_FILE.is_file():
+        record = json.loads((bundle / "distribution.json").read_bytes())
+        signed = verify(record["raw"].encode(), record["signature"], KEY_FILE.read_text(encoding="ascii").strip())
+        if manifest["files"] != {row["path"]: row["sha256"] for row in signed["files"]}:
+            raise ValueError("ONNX 组件与签名清单不符")
     if manifest.get("release") == RELEASE:
         if not set(MODEL_PATHS).issubset(manifest["files"]):
             raise ValueError("ONNX 缺少初、NIA 或 HIF 权重")

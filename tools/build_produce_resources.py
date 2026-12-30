@@ -1,6 +1,7 @@
 """从固定上游检出生成培育资源，并发布到 R2；客户端不依赖此维护工具。"""
 
 import os
+import re
 import sys
 import json
 import shutil
@@ -225,28 +226,46 @@ class Publisher:
         print("全部独立文件已就绪，开始发布整包和清单", flush=True)
         self.verified_upload(f"v1/releases/{version}/full.zip", output / "full.zip")
         self.verified_upload(f"v1/releases/{version}/manifest.json", output / "manifest.json")
-        self.verified_upload("v1/latest.json", output / "latest.json", immutable=False)
-        # 发布完成后才清理；任何清理失败不影响已发布版本。
+        self.activate(output, manifest)
         self.prune(version)
 
-    def rollback(self, version, output):
-        manifest = self.get_json(f"v1/releases/{version}/manifest.json")
-        validate_manifest(manifest)
+    def activate(self, output, manifest):
+        pointer = json.loads((output / "latest.json").read_bytes())
+        release = os.environ["RESOURCE_VERSION"]
+        current = self.get_json("v1/latest.json") or {}
+        if release_number(release) <= release_number(current.get("release_version", "v0.0.0")):
+            raise ValueError("发布版本未递增，请新建工作流运行；仅补发时使用 sync_mirror")
+        pointer["release_version"] = release
+        atomic_json(output / "latest.json", pointer)
+        self.verified_upload("v1/latest.json", output / "latest.json", immutable=False)
+        mirror_output(release, manifest)
+
+    def restore(self, version, output, *, sync=False):
+        """补发复用当前版本；回退与旧版初始化在完整校验后切换发布指针。"""
+        if not re.fullmatch("[0-9a-f]{64}", version):
+            raise ValueError("无效的资源版本")
+        prefix = f"v1/releases/{version}"
+        output.mkdir(parents=True, exist_ok=True)
+        path = output / "manifest.json"
+        self.client.download_file(self.bucket, f"{prefix}/manifest.json", str(path))
+        manifest = validate_manifest(json.loads(path.read_bytes()))
         if manifest["version"] != version:
             raise ValueError("回退清单版本不一致")
-        raw = self.client.get_object(Bucket=self.bucket, Key=f"v1/releases/{version}/manifest.json")["Body"]
-        try:
-            content = raw.read()
-        finally:
-            raw.close()
-        output = Path(output)
-        output.mkdir(parents=True, exist_ok=True)
-        atomic_json(output / "latest.json", {"protocol": PROTOCOL, "version": version, "manifest_size": len(content),
-                                             "manifest_sha256": hashlib.sha256(content).hexdigest()})
-        # 发布时已校验过不可变对象；回退前确认整包和每个独立对象仍存在。
-        for key in [f"v1/releases/{version}/full.zip", *(f"v1/objects/{row['sha256']}" for row in manifest["files"])]:
-            self.client.head_object(Bucket=self.bucket, Key=key)
-        self.verified_upload("v1/latest.json", output / "latest.json", immutable=False)
+        pointer = {"protocol": PROTOCOL, "version": version, "manifest_size": path.stat().st_size, "manifest_sha256": file_hash(path)}
+        current = self.get_json("v1/latest.json") or {}
+        if sync and any(current.get(key) != value for key, value in pointer.items()):
+            raise ValueError("当前发布指针与资源清单不一致")
+        bundle = output / "full.zip"
+        self.client.download_file(self.bucket, f"{prefix}/full.zip", str(bundle))
+        if bundle.stat().st_size != manifest["bundle"]["size"] or file_hash(bundle) != manifest["bundle"]["sha256"]:
+            raise ValueError("历史资源包大小或 SHA256 不符")
+        if sync and current.get("release_version"):
+            mirror_output(current["release_version"], manifest)
+            return
+        for row in manifest["files"]:
+            self.client.head_object(Bucket=self.bucket, Key=f"v1/objects/{row['sha256']}")
+        atomic_json(output / "latest.json", pointer)
+        self.activate(output, manifest)
 
     def prune(self, current):
         objects = []
@@ -269,6 +288,21 @@ class Publisher:
             self.client.delete_objects(Bucket=self.bucket, Delete={"Objects": [{"Key": key} for key in stale[start:start + 1000]]})
 
 
+def release_number(value):
+    if not re.fullmatch(r"v[0-9]+[.][0-9]+[.][0-9]+", value):
+        raise ValueError("无效的发布版本")
+    return tuple(map(int, value[1:].split(".")))
+
+
+def mirror_output(release, manifest):
+    release_number(release)
+    print(f"准备同步 Mirror 酱：{release}，内容版本 {manifest['version']}")
+    if os.environ.get("GITHUB_OUTPUT"):
+        with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as stream:
+            print(f"release={release}", file=stream)
+            print(f"digest={manifest['bundle']['sha256']}", file=stream)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source", type=Path)
@@ -278,7 +312,10 @@ def main():
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--publish", action="store_true")
     parser.add_argument("--rollback", help="将最新版指针回退到保留版本")
+    parser.add_argument("--sync-mirror", action="store_true", help="按当前 R2 发布指针补发整包")
     args = parser.parse_args()
+    if args.sync_mirror and (not args.publish or args.rollback or args.source or args.databases_only):
+        parser.error("补发只允许与 --publish 一起使用")
     if bool(args.game_source) != bool(args.translation_source):
         parser.error("--game-source 和 --translation-source 必须同时指定")
     if args.databases_only and (args.publish or args.rollback):
@@ -287,7 +324,10 @@ def main():
     if args.rollback:
         if not publisher:
             parser.error("--rollback 需要 --publish")
-        publisher.rollback(args.rollback, args.output)
+        publisher.restore(args.rollback, args.output)
+        return
+    if args.sync_mirror:
+        publisher.restore(publisher.get_json("v1/latest.json")["version"], args.output, sync=True)
         return
     if not args.source:
         parser.error("构建需要 --source")
@@ -299,7 +339,10 @@ def main():
     manifest = build(args.source, args.output, previous, game_source=args.game_source, translation_source=args.translation_source,
                      databases_only=args.databases_only)
     if manifest and publisher:
-        publisher.publish(args.output, manifest)
+        if previous and previous["version"] == manifest["version"]:
+            print("资源内容未变化，跳过发布；如需同步请使用 sync_mirror")
+        else:
+            publisher.publish(args.output, manifest)
 
 
 if __name__ == "__main__":

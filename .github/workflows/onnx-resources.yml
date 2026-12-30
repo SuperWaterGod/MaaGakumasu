@@ -1,0 +1,90 @@
+name: Publish ONNX resources
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: "自检通过后发布到 R2（默认只构建）"
+        type: boolean
+        default: false
+      sync_mirror:
+        description: "仅从 R2 补发当前兼容版本至 Mirror 酱"
+        type: boolean
+        default: false
+      mirror:
+        description: "发布后同步 Mirror 酱（确认平台划分后启用）"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: onnx-resources-publish
+  cancel-in-progress: false
+
+jobs:
+  common:
+    if: github.repository == 'SuperWaterGod/MaaGakumasu'
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Validate inputs
+        if: (inputs.publish && inputs.sync_mirror) || (inputs.mirror && !inputs.publish)
+        run: exit 1
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Check ONNX build sources on selected branch
+        shell: bash
+        run: |
+          for file in agent/produce/onnx_version.json agent/produce/onnx_runtime.py agent/produce/cli_native.py \
+                      tools/build_gkmsuinet_bundle.py tools/build_gakumas_cli.py tools/gakumas_observed.patch; do
+            if [[ ! -f "$file" ]]; then
+              echo "::error::缺少 $file，请在 Run workflow 选择已包含 ONNX 构建源码的分支。"
+              exit 1
+            fi
+          done
+      - uses: actions/setup-python@v6
+        if: '!inputs.sync_mirror'
+        with:
+          python-version: "3.12"
+      - name: Build shared policy and CLI
+        if: '!inputs.sync_mirror'
+        run: |
+          python -m pip install PyYAML numpy
+          python tools/build_gkmsuinet_bundle.py --output build-policy
+          python -B tools/build_gakumas_cli.py --output build-policy
+      - uses: actions/upload-artifact@v7
+        if: '!inputs.sync_mirror'
+        with:
+          name: onnx-common
+          path: build-policy
+          if-no-files-found: error
+          retention-days: 3
+
+  platform:
+    needs: common
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: win, arch: x86_64, runner: windows-2025, target: windows-gnu }
+          - { os: win, arch: aarch64, runner: windows-11-arm, target: windows-gnu }
+          - { os: linux, arch: x86_64, runner: ubuntu-24.04, target: linux-gnu }
+          - { os: linux, arch: aarch64, runner: ubuntu-24.04-arm, target: linux-gnu }
+          - { os: macos, arch: x86_64, runner: macos-15-intel, target: macos }
+          - { os: macos, arch: aarch64, runner: macos-15, target: macos }
+    uses: ./.github/workflows/onnx-platform.yml
+    with:
+      os: ${{ matrix.os }}
+      arch: ${{ matrix.arch }}
+      runner: ${{ matrix.runner }}
+      target: ${{ matrix.target }}
+      publish: ${{ inputs.publish }}
+      sync: ${{ inputs.sync_mirror }}
+      mirror: ${{ inputs.mirror }}
+    secrets:
+      access_key: ${{ secrets.R2_ACCESS_KEY_ID }}
+      secret_key: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      signing_key: ${{ secrets.ONNX_SIGNING_KEY }}
+      upload_token: ${{ secrets.MirrorChyanUploadToken }}

@@ -17,7 +17,6 @@ from maa.custom_action import CustomAction
 from produce.resources import (
     BATTLE_RULES_NAME,
     RecoveryError,
-    ResourceUpdater,
     UpdateCancelled,
     data_directory,
     configured_updater,
@@ -179,18 +178,16 @@ class ProduceResourcesReady(CustomAction):
             from produce.cli_native import load_engine
 
             data = data_directory(ROOT)
-            engine_ready = False
             try:
-                load_engine(data / "gkms-cli")
-                engine_ready = True
                 onnx_runtime.prepare(data / "gkmsuinet", require_current=True)
+                load_engine(onnx_runtime.cli_directory(data))
             except Exception as exc:
                 onnx_runtime.close_worker()
-                message = str(exc) if engine_ready else f"GakumasCLI 校验失败（{exc}），请从同平台同版本客户端补齐 data/gkms-cli"
+                message = str(exc)
                 fallback = produce_onnx_fallback(context)
                 attach = (context.get_node_data("Produce") or {}).get("attach", {})
                 if fallback == "stop" or not context.override_pipeline({"Produce": {"attach": {**attach, "battle_strategy": fallback}}}):
-                    return onnx_runtime.report_failure(context, message, logger.error, install_hint=engine_ready)
+                    return onnx_runtime.report_failure(context, message, logger.error)
                 policy = "游戏推荐" if fallback == "game" else "流派策略"
                 warnings.append(f"ONNX 不可用，本次任务改用{policy}。{message}")
         use_rules = produce_battle_rules_enabled(context)
@@ -266,9 +263,15 @@ class ProduceUpdateResources(CustomAction):
         onnx_ok = True
         if onnx:
             try:
-                updater = ResourceUpdater(ROOT, stopping=lambda: context.tasker.stopping)
+                from produce import onnx_distribution
+
+                updater = configured_updater(ROOT, stopping=lambda: context.tasker.stopping, log=logger.info)
                 with updater.locked():
-                    onnx_runtime.install(data_directory(ROOT) / "gkmsuinet", updater.check_stop, logger.info)
+                    component = data_directory(ROOT) / "gkmsuinet"
+                    if onnx_distribution.KEY_FILE.is_file():
+                        onnx_distribution.install(component, updater)
+                    else:
+                        onnx_runtime.install(component, updater.check_stop, logger.info)
             except UpdateCancelled:
                 return False
             except Exception as exc:

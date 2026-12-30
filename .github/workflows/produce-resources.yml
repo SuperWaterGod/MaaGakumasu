@@ -16,6 +16,10 @@ on:
         description: "插件汉化完整提交 SHA（留空使用 main）"
         required: false
         type: string
+      sync_mirror:
+        description: "仅同步 R2 当前整包至 Mirror 酱（旧版首次同步时初始化发布号）"
+        type: boolean
+        default: false
       rollback:
         description: "回退到保留的资源版本（检查更新时留空）"
         required: false
@@ -32,11 +36,9 @@ jobs:
   publish:
     if: github.repository == 'SuperWaterGod/MaaGakumasu'
     runs-on: ubuntu-latest
-    env:
-      CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
-      R2_BUCKET: ${{ vars.PRODUCE_R2_BUCKET || 'maagakumasu-produce-resources' }}
-      R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
-      R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+    outputs:
+      release: ${{ steps.publish.outputs.release }}
+      digest: ${{ steps.publish.outputs.digest }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v6
@@ -58,10 +60,13 @@ jobs:
           REVISION: ${{ inputs.revision }}
           GAME_REVISION: ${{ inputs.game_revision }}
           TRANSLATION_REVISION: ${{ inputs.translation_revision }}
+          SYNC: ${{ inputs.sync_mirror }}
           ROLLBACK: ${{ inputs.rollback }}
         run: |
           python - <<'PY'
           import os, re
+          if os.environ["SYNC"] == "true" and any(os.environ[key] for key in ("ROLLBACK", "REVISION", "GAME_REVISION", "TRANSLATION_REVISION")):
+              raise SystemExit('sync_mirror cannot be combined with other inputs')
           for key, width in [('REVISION', 40), ('GAME_REVISION', 40), ('TRANSLATION_REVISION', 40), ('ROLLBACK', 64)]:
               value = os.environ[key]
               if value and not re.fullmatch('[0-9a-f]{%d}' % width, value):
@@ -70,7 +75,7 @@ jobs:
               raise SystemExit('source revisions and rollback are mutually exclusive')
           PY
       - name: Check out fixed upstream source
-        if: inputs.rollback == ''
+        if: inputs.rollback == '' && !inputs.sync_mirror
         uses: actions/checkout@v4
         with:
           repository: gakumas-tools/gakumas-tools
@@ -82,7 +87,7 @@ jobs:
             packages/gakumas-images/images/pDrinks/icons
             packages/gakumas-images/images/pItems/icons
       - name: Check out fixed game names
-        if: inputs.rollback == ''
+        if: inputs.rollback == '' && !inputs.sync_mirror
         uses: actions/checkout@v4
         with:
           repository: vertesan/gakumasu-diff
@@ -97,7 +102,7 @@ jobs:
             /ProduceCustomizeItem.yaml
             /SupportCard.yaml
       - name: Check out fixed plugin translations
-        if: inputs.rollback == ''
+        if: inputs.rollback == '' && !inputs.sync_mirror
         uses: actions/checkout@v4
         with:
           repository: chinosk6/GakumasTranslationData
@@ -110,14 +115,54 @@ jobs:
             /local-files/masterTrans/ProduceItem.json
             /local-files/masterTrans/ProduceCustomizeItem.json
             /local-files/masterTrans/SupportCard.json
-      - name: Build and publish
-        if: inputs.rollback == ''
-        run: >-
-          python tools/build_produce_resources.py --source upstream-produce
-          --game-source upstream-game --translation-source upstream-translations
-          --output "$RUNNER_TEMP/produce-resources" --publish
-      - name: Roll back published pointer
-        if: inputs.rollback != ''
+      - name: Publish or prepare current bundle
+        id: publish
         env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          R2_BUCKET: ${{ vars.PRODUCE_R2_BUCKET || 'maagakumasu-produce-resources' }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          RESOURCE_VERSION: v1.${{ github.run_number }}.${{ github.run_attempt }}
           ROLLBACK: ${{ inputs.rollback }}
-        run: python tools/build_produce_resources.py --rollback "$ROLLBACK" --output "$RUNNER_TEMP/produce-resources" --publish
+          SYNC: ${{ inputs.sync_mirror }}
+        run: |
+          args=(--source upstream-produce --game-source upstream-game --translation-source upstream-translations)
+          if [[ "$SYNC" == true ]]; then
+            args=(--sync-mirror)
+          elif [[ -n "$ROLLBACK" ]]; then
+            args=(--rollback "$ROLLBACK")
+          fi
+          python tools/build_produce_resources.py "${args[@]}" --output "$RUNNER_TEMP/produce-resources" --publish
+      - uses: actions/upload-artifact@v7
+        if: steps.publish.outputs.release != ''
+        with:
+          name: produce-full
+          path: ${{ runner.temp }}/produce-resources/full.zip
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 3
+          overwrite: true
+
+  mirror:
+    needs: publish
+    if: needs.publish.outputs.release != ''
+    uses: ./.github/workflows/mirrorchyan_resource.yml
+    with:
+      artifact: produce-full
+      version: ${{ needs.publish.outputs.release }}
+      digest: ${{ needs.publish.outputs.digest }}
+    secrets:
+      upload_token: ${{ secrets.MirrorChyanUploadToken }}
+
+  summary:
+    needs: [publish, mirror]
+    if: always() && github.repository == 'SuperWaterGod/MaaGakumasu'
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          VERSION: ${{ needs.publish.outputs.release }}
+          R2: ${{ needs.publish.result }}
+          MIRROR: ${{ needs.mirror.result }}
+          DIGEST: ${{ needs.publish.outputs.digest }}
+        run: |
+          echo "版本 $VERSION | R2 作业 $R2 | Mirror 酱 $MIRROR | SHA256 $DIGEST" >> "$GITHUB_STEP_SUMMARY"
