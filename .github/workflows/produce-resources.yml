@@ -121,3 +121,35 @@ jobs:
         env:
           ROLLBACK: ${{ inputs.rollback }}
         run: python tools/build_produce_resources.py --rollback "$ROLLBACK" --output "$RUNNER_TEMP/produce-resources" --publish
+      - name: Prepare MirrorChyan upload
+        id: resource
+        working-directory: tools
+        env:
+          ROLLBACK: ${{ inputs.rollback }}
+        run: |
+          python - <<'PY'
+          import os
+          from pathlib import Path
+          from build_produce_resources import Publisher, file_hash
+
+          bundle = Path(os.environ["RUNNER_TEMP"]) / "produce-resources/full.zip"
+          if version := os.environ["ROLLBACK"]:
+              publisher = Publisher()
+              prefix = f"v1/releases/{version}"
+              publisher.client.download_file(publisher.bucket, f"{prefix}/full.zip", str(bundle))
+              manifest = publisher.get_json(f"{prefix}/manifest.json")
+              if file_hash(bundle) != manifest["bundle"]["sha256"]:
+                  raise SystemExit("回退资源包校验失败")
+          if bundle.is_file():
+              with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+                  print(f"bundle={bundle}", file=output)
+          PY
+      - name: Upload produce resources to MirrorChyan
+        if: steps.resource.outputs.bundle != ''
+        uses: MirrorChyan/uploading-action@v1
+        with:
+          filetype: local
+          filename: ${{ steps.resource.outputs.bundle }}
+          version_name: v1.${{ github.run_number }}.${{ github.run_attempt }}
+          mirrorchyan_rid: MaaGakumasu-resource
+          upload_token: ${{ secrets.MirrorChyanUploadToken }}
