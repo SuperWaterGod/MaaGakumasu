@@ -1,29 +1,33 @@
-name: mirrorchyan
+name: mirrorchyan_release
 
 on:
   workflow_dispatch:
+    inputs:
+        tag:
+            default: ''
+            required: false
 
 jobs:
   mirrorchyan:
-    runs-on: ubuntu-24.04
+    if: ${{ github.repository_owner == 'SuperWaterGod' }}
+    runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
         os: [win, macos, linux]
         arch: [aarch64, x86_64]
     steps:
-      - uses: actions/setup-python@v6
-        with:
-          python-version: "3.12"
       - uses: MirrorChyan/uploading-action@v1
         with:
           filetype: latest-release
-          filename: "MaaGakumasu-${{ matrix.os }}-${{ matrix.arch }}*"
+          filename: ${{ format('MaaGakumasu-{0}-{1}-*', matrix.os, matrix.arch) }}
           mirrorchyan_rid: MaaGakumasu
+          tag: ${{ inputs.tag }}
 
-          github_token: ${{ secrets.GITHUB_TOKEN }}
-          owner: SuperWaterGod
-          repo: MaaGakumasu
-          upload_token: ${{ secrets.MirrorChyanUploadToken }}
           os: ${{ matrix.os }}
           arch: ${{ matrix.arch }}
+
+          owner: SuperWaterGod
+          repo: MaaGakumasu
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          upload_token: ${{ secrets.MirrorChyanUploadToken }}
