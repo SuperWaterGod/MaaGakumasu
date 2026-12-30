@@ -1,4 +1,4 @@
-name: Publish produce resources
+name: 发布 · 培育资源
 
 on:
   # 所有输入留空时，检查默认上游并按内容变化发布资源。

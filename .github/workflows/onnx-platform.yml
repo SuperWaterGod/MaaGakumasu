@@ -1,4 +1,4 @@
-name: Build ONNX platform package
+name: 子流程 · 构建 ONNX 平台包
 
 on:
   workflow_call:

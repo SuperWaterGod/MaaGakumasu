@@ -1,4 +1,4 @@
-name: Publish ONNX resources
+name: 发布 · ONNX 组件
 
 on:
   workflow_dispatch:

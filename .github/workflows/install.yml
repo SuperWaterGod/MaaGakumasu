@@ -1,4 +1,4 @@
-name: install
+name: 构建 · 客户端安装包
 
 # Ubuntu runner 固定为 24.04：ubuntu-latest 将于 2026-10-19 起迁移到 Ubuntu 26，
 # 固定版本可避免构建环境在迁移当天被静默替换。
