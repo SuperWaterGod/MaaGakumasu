@@ -462,6 +462,7 @@ class ResourceUpdater:
         except RecoveryError:
             self.repairing = True
             self.log("上次安装无法恢复，将按远程完整清单修复；完成前不允许开始培育")
+        self.check_stop()
         latest = self.read_json("/v1/latest.json")
         version = latest.get("version", "")
         digest = latest.get("manifest_sha256", "")
@@ -474,19 +475,29 @@ class ResourceUpdater:
         self.work.mkdir(parents=True, exist_ok=True)
         manifest_file = self.work / "manifest.json"
         state_file = self.data / STATE_NAME
-        if state_file.is_file() and state_file.stat().st_size == manifest_size and file_hash(state_file) == digest:
-            manifest = validate_manifest(json.loads(state_file.read_text(encoding="utf-8")))
-        else:
-            self.download(f"/v1/releases/{version}/manifest.json", manifest_file, manifest_size, digest)
-            manifest = validate_manifest(json.loads(manifest_file.read_text(encoding="utf-8")))
-        if manifest["version"] != version:
-            raise ValueError("下载清单版本不一致")
+        from .mirror import RELEASE, stage_update
+
         previous = None
         if state_file.exists():
             try:
-                previous = validate_manifest(json.loads(state_file.read_text(encoding="utf-8")))
-            except (ValueError, TypeError, KeyError):
+                previous = validate_manifest(json.loads(state_file.read_bytes()))
+            except (OSError, ValueError, KeyError, TypeError):
                 self.log("本地版本清单损坏，按远程清单修复；不删除无法确认归属的文件")
+        cached = dict(previous or {})
+        cached.pop("release_version", None)
+        raw = (json.dumps(cached, ensure_ascii=False, sort_keys=True, indent=2) + "\n").encode()
+        if previous and len(raw) == manifest_size and hashlib.sha256(raw).hexdigest() == digest:
+            manifest = cached
+        else:
+            self.download(f"/v1/releases/{version}/manifest.json", manifest_file, manifest_size, digest)
+            manifest = validate_manifest(json.loads(manifest_file.read_bytes()))
+        if manifest["version"] != version:
+            raise ValueError("下载清单版本不一致")
+        release = latest.get("release_version")
+        if isinstance(release, str) and RELEASE.fullmatch(release):
+            manifest["release_version"] = release
+        else:
+            release = None
         by_name = {entry["path"]: entry for entry in manifest["files"]}
         changed = [name for name, entry in by_name.items() if not (path := managed_path(self.data, name)).is_file()
                    or path.stat().st_size != entry["size"] or file_hash(path) != entry["sha256"]]
@@ -508,26 +519,31 @@ class ResourceUpdater:
         if shutil.disk_usage(self.work).free < needed + 32 * 1024**2:
             raise OSError("磁盘空间不足，保留原有资源")
         stage = self.work / "stage"
-        self.log(f"准备{'整包' if full else '增量'}更新：{len(changed)} 个文件，下载约 {(bundle['size'] if full else required) / 1024**2:.1f} MiB")
-        if full:
-            archive = self.work / "full.zip.part"
-            self.download(f"/v1/releases/{version}/full.zip", archive, bundle["size"], bundle["sha256"])
-            self.unpack(archive, stage, manifest)
-        else:
-            last_notice = time.monotonic()
-            prepared = 0
-            for index, name in enumerate(changed, 1):
-                entry = by_name[name]
-                self.debug(f"下载资源 {index}/{len(changed)}：{name}")
-                try:
-                    self.download(f"/v1/objects/{entry['sha256']}", managed_path(stage, name), entry["size"], entry["sha256"], progress=False)
-                except (OSError, ValueError):
-                    self.log(f"资源下载失败：{name}")
-                    raise
-                prepared += entry["size"]
-                if time.monotonic() - last_notice >= 2 or index == len(changed):
-                    self.log(f"增量更新进度：{index}/{len(changed)} 个文件，{prepared / 1024**2:.1f}/{required / 1024**2:.1f} MiB")
-                    last_notice = time.monotonic()
+        base = None
+        if (release and previous and previous.get("release_version") and not self.repairing
+                and os.environ.get("MIRRORCHYAN_CDK") and files_valid(self.data, previous)):
+            base = previous
+        if not stage_update(self, stage, release, manifest, base, changed):
+            self.log(f"准备{'整包' if full else '增量'}更新：{len(changed)} 个文件，下载约 {(bundle['size'] if full else required) / 1024**2:.1f} MiB")
+            if full:
+                archive = self.work / "full.zip.part"
+                self.download(f"/v1/releases/{version}/full.zip", archive, bundle["size"], bundle["sha256"])
+                self.unpack(archive, stage, manifest)
+            else:
+                last_notice = time.monotonic()
+                prepared = 0
+                for index, name in enumerate(changed, 1):
+                    entry = by_name[name]
+                    self.debug(f"下载资源 {index}/{len(changed)}：{name}")
+                    try:
+                        self.download(f"/v1/objects/{entry['sha256']}", managed_path(stage, name), entry["size"], entry["sha256"], progress=False)
+                    except (OSError, ValueError):
+                        self.log(f"资源下载失败：{name}")
+                        raise
+                    prepared += entry["size"]
+                    if time.monotonic() - last_notice >= 2 or index == len(changed):
+                        self.log(f"增量更新进度：{index}/{len(changed)} 个文件，{prepared / 1024**2:.1f}/{required / 1024**2:.1f} MiB")
+                        last_notice = time.monotonic()
         # 数据库有未变化文件时借用正式文件校验，但不把整库复制进正式版本目录。
         for name in DATABASES:
             path = stage / name

@@ -3,9 +3,10 @@ name: mirrorchyan_release
 on:
   workflow_dispatch:
     inputs:
-        tag:
-            default: ''
-            required: false
+      tag:
+        type: string
+        default: ''
+        required: false
 
 jobs:
   mirrorchyan:

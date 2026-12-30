@@ -1,0 +1,108 @@
+name: Build ONNX platform package
+
+on:
+  workflow_call:
+    inputs:
+      os:
+        type: string
+        required: true
+      arch:
+        type: string
+        required: true
+      runner:
+        type: string
+        required: true
+      target:
+        type: string
+        required: true
+      publish:
+        type: boolean
+      sync:
+        type: boolean
+      mirror:
+        type: boolean
+    secrets:
+      access_key:
+        required: false
+      secret_key:
+        required: false
+      signing_key:
+        required: false
+      upload_token:
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: ${{ inputs.runner }}
+    env:
+      PYTHONUTF8: "1"
+      RESOURCE_VERSION: v1.${{ github.run_number }}.${{ github.run_attempt }}
+      TARGET: ${{ inputs.arch }}-${{ inputs.target }}
+      TARGET_OS: ${{ inputs.os }}
+      TARGET_ARCH: ${{ inputs.arch }}
+    outputs:
+      version: ${{ steps.publish.outputs.release }}
+      digest: ${{ steps.publish.outputs.digest }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Prepare publishing tools and verify platform
+        shell: bash
+        run: |
+          python -m pip install Pillow boto3 PyYAML cryptography
+          python -c "import sys,os; sys.path.insert(0,'agent'); from produce.onnx_distribution import target; assert target() == (os.environ['TARGET_OS'],os.environ['TARGET_ARCH'])"
+      - uses: actions/download-artifact@v8
+        if: '!inputs.sync'
+        with:
+          name: onnx-common
+          path: build-policy
+      - name: Compile CLI and assemble runtime
+        if: '!inputs.sync'
+        shell: bash
+        run: |
+          python -m pip install ziglang==0.13.0
+          python -B tools/build_gakumas_cli.py --output build-policy --native-only --target "$TARGET"
+          ort=$(python -c "import json; print(json.load(open('agent/produce/onnx_version.json'))['onnxruntime_version'])")
+          python -m pip install --only-binary=:all: --no-compile --target runtime-packages "onnxruntime==$ort"
+          python -B tools/build_onnx_resources.py build --assets build-policy --output build-onnx
+      - name: Publish verified bundle or restore existing release
+        id: publish
+        if: inputs.publish || inputs.sync
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          R2_BUCKET: ${{ vars.PRODUCE_R2_BUCKET || 'maagakumasu-produce-resources' }}
+          R2_ACCESS_KEY_ID: ${{ secrets.access_key }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.secret_key }}
+          ONNX_SIGNING_KEY: ${{ inputs.publish && secrets.signing_key || '' }}
+          ONNX_PUBLIC_KEY: ${{ vars.ONNX_PUBLIC_KEY }}
+          MODE: ${{ inputs.sync && 'sync' || 'publish' }}
+        shell: bash
+        run: python -B tools/build_onnx_resources.py "$MODE" --output build-onnx
+      - uses: actions/upload-artifact@v7
+        with:
+          name: onnx-${{ inputs.os }}-${{ inputs.arch }}
+          path: build-onnx/full.zip
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 3
+          overwrite: true
+
+  mirror:
+    needs: package
+    if: inputs.mirror || inputs.sync
+    uses: ./.github/workflows/mirrorchyan_resource.yml
+    with:
+      artifact: onnx-${{ inputs.os }}-${{ inputs.arch }}
+      version: ${{ needs.package.outputs.version }}
+      digest: ${{ needs.package.outputs.digest }}
+      os: ${{ inputs.os }}
+      arch: ${{ inputs.arch }}
+    secrets:
+      upload_token: ${{ secrets.upload_token }}

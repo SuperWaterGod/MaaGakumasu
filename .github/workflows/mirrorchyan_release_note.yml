@@ -3,9 +3,10 @@ name: mirrorchyan_release_note
 on:
   workflow_dispatch:
     inputs:
-        tag:
-            default: ''
-            required: false
+      tag:
+        type: string
+        default: ''
+        required: false
   release:
     types: [edited]
 
@@ -19,7 +20,7 @@ jobs:
         uses: MirrorChyan/release-note-action@v1
         with:
           mirrorchyan_rid: MaaGakumasu
-          version_name: ${{ inputs.tag }}
+          version_name: ${{ inputs.tag || github.event.release.tag_name }}
 
           owner: SuperWaterGod
           repo: MaaGakumasu

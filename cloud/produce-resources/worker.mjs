@@ -8,7 +8,9 @@ export default {
             });
         }
         const path = new URL(request.url).pathname;
+        const onnx = /^\/onnx\/v1\/(objects\/[a-f0-9]{64}|(win|linux|macos)\/(x86_64|aarch64)\/[a-f0-9]{64}\/(latest\.json|releases\/[a-f0-9]{64}\/(manifest\.json|full\.zip)))$/;
         if (
+            !onnx.test(path) &&
             !/^\/v1\/(latest\.json|releases\/[a-f0-9]{64}\/(manifest\.json|full\.zip)|objects\/[a-f0-9]{64})$/.test(
                 path,
             )
@@ -29,7 +31,7 @@ export default {
             ETag: etag,
             "Accept-Ranges": "bytes",
             "Cache-Control":
-                key === "v1/latest.json"
+                key.endsWith("/latest.json")
                     ? "no-cache"
                     : "public, max-age=31536000, immutable",
             "Content-Type":

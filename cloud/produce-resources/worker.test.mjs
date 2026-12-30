@@ -174,3 +174,16 @@ test("只读路由、指针缓存及并发切换", async () => {
     );
     assert.deepEqual(missing.calls, { head: 0, get: 1, cancelled: 0 });
 });
+
+test("ONNX 仅开放指定平台的兼容版本和公共对象", async () => {
+    const base = "https://mag.2j.hk/onnx/v1";
+    const prefix = base + "/win/x86_64/" + hash;
+    const get = (url) => worker.fetch(new Request(url), environment());
+    const latest = await get(prefix + "/latest.json");
+    assert.equal(latest.status, 200);
+    assert.equal(latest.headers.get("Cache-Control"), "no-cache");
+    assert.equal((await get(prefix + "/releases/" + hash + "/full.zip")).status, 200);
+    assert.equal((await get(base + "/objects/" + hash)).status, 200);
+    assert.equal((await get(prefix.replace("x86_64", "x86") + "/latest.json")).status, 404);
+    assert.equal((await get(prefix + "/private.key")).status, 404);
+});

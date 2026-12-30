@@ -465,10 +465,14 @@ jobs:
           draft: false
           prerelease: ${{ needs.meta.outputs.is_prerelease == 'true' }}
 
-      - name: Trigger MirrorChyanUploading
+      - name: Dispatch MirrorChyan package and release notes
         shell: bash
-        run: |
-          gh workflow run --repo $GITHUB_REPOSITORY mirrorchyan_release.yml -f tag=${{ needs.meta.outputs.tag }}
-          gh workflow run --repo $GITHUB_REPOSITORY mirrorchyan_release_note.yml -f tag=${{ needs.meta.outputs.tag }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ needs.meta.outputs.tag }}
+        run: |
+          status=0
+          for workflow in mirrorchyan_release.yml mirrorchyan_release_note.yml; do
+            gh workflow run --repo "$GITHUB_REPOSITORY" "$workflow" -f "tag=$RELEASE_TAG" || status=1
+          done
+          exit "$status"
