@@ -69,6 +69,19 @@ def managed_path(directory, name):
     return path
 
 
+def validate_pointer(value):
+    """校验资源入口，兼容尚未初始化 Mirror 发布号的旧版本。"""
+    if not isinstance(value, dict) or type(value.get("protocol")) is not int or value["protocol"] != PROTOCOL:
+        raise ValueError("不兼容的更新入口")
+    for key in ("version", "manifest_sha256"):
+        if not isinstance(value.get(key), str) or not SHA256.fullmatch(value[key]):
+            raise ValueError(f"更新入口字段无效：{key}")
+    size = value.get("manifest_size")
+    if type(size) is not int or not 0 < size <= MAX_MANIFEST:
+        raise ValueError("更新入口的清单大小无效")
+    return value
+
+
 def validate_manifest(value):
     if not isinstance(value, dict) or value.get("protocol") != PROTOCOL or not SHA256.fullmatch(str(value.get("version", ""))):
         raise ValueError("不兼容的资源清单")
@@ -467,14 +480,10 @@ class ResourceUpdater:
             self.repairing = True
             self.log("上次安装无法恢复，将按远程完整清单修复；完成前不允许开始培育")
         self.check_stop()
-        latest = self.read_json("/v1/latest.json")
-        version = latest.get("version", "")
-        digest = latest.get("manifest_sha256", "")
-        manifest_size = latest.get("manifest_size")
-        if (latest.get("protocol") != PROTOCOL or not isinstance(version, str) or not SHA256.fullmatch(version)
-                or not isinstance(digest, str) or not SHA256.fullmatch(digest)
-                or type(manifest_size) is not int or not 0 < manifest_size <= MAX_MANIFEST):
-            raise ValueError("不兼容的更新入口")
+        latest = validate_pointer(self.read_json("/v1/latest.json"))
+        version = latest["version"]
+        digest = latest["manifest_sha256"]
+        manifest_size = latest["manifest_size"]
         self.work = self.temp / version
         self.work.mkdir(parents=True, exist_ok=True)
         manifest_file = self.work / "manifest.json"

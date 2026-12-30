@@ -20,8 +20,17 @@ sys.path.insert(0, str(ROOT / "agent"))
 
 from sync_skill_cards import read_table, add_upgrades
 from sync_skill_cards import build_database as build_skills
-from produce.resources import (PNG_PATH, PROTOCOL, STATE_NAME, ResourceUpdater, atomic_json, file_hash,
-                               validate_catalogs, validate_manifest)
+from produce.resources import (
+    PNG_PATH,
+    PROTOCOL,
+    STATE_NAME,
+    ResourceUpdater,
+    file_hash,
+    atomic_json,
+    validate_pointer,
+    validate_catalogs,
+    validate_manifest,
+)
 from sync_reward_items import build_database as build_items
 from produce_translations import enrich
 from produce_translations import selected_sources as translation_sources
@@ -173,13 +182,26 @@ class Publisher:
         try:
             response = self.client.get_object(Bucket=self.bucket, Key=key)
             try:
-                return json.loads(response["Body"].read())
+                value = json.loads(response["Body"].read())
+                if not isinstance(value, dict):
+                    raise ValueError(f"R2 元数据不是 JSON 对象：{key}")
+                return value
             finally:
                 response["Body"].close()
         except ClientError as exc:
             if exc.response["Error"]["Code"] in {"NoSuchKey", "404"}:
                 return None
             raise
+
+    def latest_pointer(self):
+        """只有 R2 对象不存在才按首次发布处理，损坏的指针不能绕过版本检查。"""
+        latest = self.get_json("v1/latest.json")
+        if latest is None:
+            return None
+        validate_pointer(latest)
+        if "release_version" in latest:
+            release_number(latest["release_version"])
+        return latest
 
     def verified_upload(self, key, path, *, immutable=True):
         from botocore.exceptions import ClientError
@@ -231,9 +253,9 @@ class Publisher:
         self.prune(version)
 
     def activate(self, output, manifest):
-        pointer = json.loads((output / "latest.json").read_bytes())
+        pointer = validate_pointer(json.loads((output / "latest.json").read_bytes()))
         release = os.environ["RESOURCE_VERSION"]
-        current = self.get_json("v1/latest.json") or {}
+        current = self.latest_pointer() or {}
         if release_number(release) <= release_number(current.get("release_version", "v0.0.0")):
             raise ValueError("发布版本未递增，请新建工作流运行；仅补发时使用 sync_mirror")
         pointer["release_version"] = release
@@ -252,7 +274,7 @@ class Publisher:
         if manifest["version"] != version:
             raise ValueError("回退清单版本不一致")
         pointer = {"protocol": PROTOCOL, "version": version, "manifest_size": path.stat().st_size, "manifest_sha256": file_hash(path)}
-        current = self.get_json("v1/latest.json") or {}
+        current = self.latest_pointer() or {}
         if sync and any(current.get(key) != value for key, value in pointer.items()):
             raise ValueError("当前发布指针与资源清单不一致")
         bundle = output / "full.zip"
@@ -274,10 +296,11 @@ class Publisher:
 
     def publish_prepared(self, output, *, history):
         manifest = validate_manifest(json.loads((output / "manifest.json").read_bytes()))
-        pointer = json.loads((output / "latest.json").read_bytes())
-        if pointer["manifest_sha256"] != file_hash(output / "manifest.json") or pointer["version"] != manifest["version"]:
+        pointer = validate_pointer(json.loads((output / "latest.json").read_bytes()))
+        if (pointer["manifest_size"] != (output / "manifest.json").stat().st_size
+                or pointer["manifest_sha256"] != file_hash(output / "manifest.json") or pointer["version"] != manifest["version"]):
             raise ValueError("发布指针与构建清单不一致")
-        current = self.get_json("v1/latest.json") or {}
+        current = self.latest_pointer() or {}
         release = os.environ["RESOURCE_VERSION"]
         if current.get("release_version") == release and current["version"] == manifest["version"]:
             print("R2 已发布该版本，跳过重复写入")
@@ -317,7 +340,7 @@ class Publisher:
 
 
 def release_number(value):
-    if not re.fullmatch(r"v[0-9]+[.][0-9]+[.][0-9]+", value):
+    if not isinstance(value, str) or not re.fullmatch(r"v[0-9]+[.][0-9]+[.][0-9]+", value):
         raise ValueError("无效的发布版本")
     return tuple(map(int, value[1:].split(".")))
 
@@ -359,21 +382,27 @@ def main():
         if not publishing:
             parser.error("--rollback 需要 --publish 或 --prepare")
         publisher = Publisher()
-        version = args.rollback or publisher.get_json("v1/latest.json")["version"]
+        latest = publisher.latest_pointer() if args.sync_mirror else None
+        if args.sync_mirror and latest is None:
+            parser.error("R2 尚无可补发的资源版本")
+        version = args.rollback or latest["version"]
         publisher.restore(version, args.output, sync=args.sync_mirror, prepare=args.prepare)
         return
     if not args.source:
         parser.error("构建需要 --source")
     previous = None
     if publishing:
-        from botocore.exceptions import BotoCoreError, ClientError
+        from botocore.exceptions import ClientError, BotoCoreError
 
         # 普通构建只用 R2 判断是否需要跳过，读取失败仍可独立分发整包。
         try:
             publisher = Publisher()
-            latest = publisher.get_json("v1/latest.json")
+            latest = publisher.latest_pointer()
             if latest:
-                previous = publisher.get_json(f"v1/releases/{latest['version']}/manifest.json")
+                candidate = validate_manifest(publisher.get_json(f"v1/releases/{latest['version']}/manifest.json"))
+                if candidate["version"] != latest["version"]:
+                    raise ValueError("R2 版本与旧清单不一致")
+                previous = candidate
         except (BotoCoreError, ClientError, OSError, ValueError, KeyError) as error:
             if not args.prepare:
                 raise
