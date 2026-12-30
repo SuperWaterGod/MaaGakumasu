@@ -88,7 +88,7 @@ def seed_hand(view, frame):
     view.deck.deck = pool
 
 
-def prepare(trial, draws):
+def prepare(trial, draws, *, generated=(), conflicts=None):
     n = len(draws)
     api = trial._lib.lab_set_draws
     api.argtypes = [C.c_void_p, C.c_int] + [C.POINTER(C.c_int32)] * 3
@@ -102,9 +102,11 @@ def prepare(trial, draws):
     levels = []
     markers = []
     tiers = []
+    drawn = 0
     for index, (key, visible, marker) in enumerate(draws):
         # 旧手牌只有在洗牌后才可能抽到，不能让旧牌的同名等级挤掉山札中的实体。
-        pool = deck if index < initial else recycled
+        # 生成直接入手，不消耗山札实体，也不提前触发洗牌区匹配。
+        pool = () if index in generated else (deck if drawn < initial else recycled)
         matches = [c for c in pool if c["produce_card_id"] == key]
         # 洗牌时支援离手清除，临时强化仍在。先找符合可见等级的实体，再比较原等级。
         observed = visible - int(marker)
@@ -112,6 +114,10 @@ def prepare(trial, draws):
         options = {c["base_upgrade_count"] for c in fitting or matches}
         expected = min(options, key=lambda u: (abs(u - observed), u), default=observed)
         candidates = [c for c in matches if c["base_upgrade_count"] == expected]
+        if candidates:
+            drawn += 1
+            if conflicts is not None and expected != observed:
+                conflicts.add(index)
         different = len({card_tier(c) for c in candidates}) > 1
         tiers.append(observed if different and fitting else -1)
         if candidates:
@@ -524,6 +530,36 @@ def configure(engine, rows, o, frame, d, number, stats):
     return battle
 
 
+class _ObservedBranch(BattleSession):
+    """只在原生副本上核对一次已发动作，不重新推理或发送输入。"""
+
+    def _advance(self, after, prepare_draws):
+        from GakumasCLI.native.native_session import NativeUnsupported
+
+        if after is None or prepare_draws is not prepare:
+            return super()._advance(after, prepare_draws)
+        generated = set()
+        conflicts = set()
+        trial = None
+
+        def bind(session, draws):
+            nonlocal trial
+            trial = session
+            conflicts.clear()
+            return prepare(session, draws, generated=generated, conflicts=conflicts)
+
+        while True:
+            try:
+                return super()._advance(after, bind)
+            except NativeUnsupported:
+                # 原生按实际效果分别查山札实体和生成候选。只对尚未入手且同名等级冲突的
+                # 当前位置改用画面基础等级，每个位置至多尝试一次，仍由原生核验来源和数量。
+                index = trial._lib.lab_consumed(trial._core) if trial is not None else -1
+                if index not in conflicts or index in generated:
+                    raise
+                generated.add(index)
+
+
 class ObservedSession(BattleSession):
     """仅当一次随机移除可能来自两个牌区时保留一份原生副本，不手工搬牌或凭空补牌。"""
 
@@ -538,7 +574,7 @@ class ObservedSession(BattleSession):
         action, _, before = self._pending
 
         def branch(session):
-            b = BattleSession(session, self.exam, self.snapshot)
+            b = _ObservedBranch(session, self.exam, self.snapshot)
             b.revision = self.revision
             b.played = self.played.copy()
             b.record_input(revision, before, action)
