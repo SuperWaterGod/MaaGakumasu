@@ -33,12 +33,13 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  publish:
+  build:
     if: github.repository == 'SuperWaterGod/MaaGakumasu'
     runs-on: ubuntu-latest
     outputs:
-      release: ${{ steps.publish.outputs.release }}
-      digest: ${{ steps.publish.outputs.digest }}
+      release: ${{ steps.prepare.outputs.release }}
+      digest: ${{ steps.prepare.outputs.digest }}
+      write_r2: ${{ steps.prepare.outputs.write_r2 }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v6
@@ -53,8 +54,6 @@ jobs:
           PY
       - name: Install publishing dependencies
         run: python -m pip install Pillow boto3 PyYAML
-      - name: Verify distribution worker
-        run: node --test cloud/produce-resources/worker.test.mjs
       - name: Validate inputs
         env:
           REVISION: ${{ inputs.revision }}
@@ -115,8 +114,8 @@ jobs:
             /local-files/masterTrans/ProduceItem.json
             /local-files/masterTrans/ProduceCustomizeItem.json
             /local-files/masterTrans/SupportCard.json
-      - name: Publish or prepare current bundle
-        id: publish
+      - name: Prepare shared resource bundle
+        id: prepare
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
           R2_BUCKET: ${{ vars.PRODUCE_R2_BUCKET || 'maagakumasu-produce-resources' }}
@@ -132,37 +131,71 @@ jobs:
           elif [[ -n "$ROLLBACK" ]]; then
             args=(--rollback "$ROLLBACK")
           fi
-          python tools/build_produce_resources.py "${args[@]}" --output "$RUNNER_TEMP/produce-resources" --publish
+          python tools/build_produce_resources.py "${args[@]}" --output "$RUNNER_TEMP/produce-resources" --prepare
+          if [[ -f "$RUNNER_TEMP/produce-resources/latest.json" ]]; then
+            echo "write_r2=true" >> "$GITHUB_OUTPUT"
+          fi
       - uses: actions/upload-artifact@v7
-        if: steps.publish.outputs.release != ''
+        if: steps.prepare.outputs.release != ''
         with:
           name: produce-full
-          path: ${{ runner.temp }}/produce-resources/full.zip
+          path: |
+            ${{ runner.temp }}/produce-resources/full.zip
+            ${{ runner.temp }}/produce-resources/manifest.json
+            ${{ runner.temp }}/produce-resources/latest.json
           if-no-files-found: error
           compression-level: 0
           retention-days: 3
           overwrite: true
 
+  r2:
+    needs: build
+    if: needs.build.outputs.release != '' && needs.build.outputs.write_r2 == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: python -m pip install Pillow boto3 PyYAML
+      - name: Verify distribution worker
+        run: node --test cloud/produce-resources/worker.test.mjs
+      - uses: actions/download-artifact@v8
+        with:
+          name: produce-full
+          path: ${{ runner.temp }}/produce-resources
+      - name: Publish prepared resources to R2
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          R2_BUCKET: ${{ vars.PRODUCE_R2_BUCKET || 'maagakumasu-produce-resources' }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          RESOURCE_VERSION: ${{ needs.build.outputs.release }}
+        run: >-
+          python tools/build_produce_resources.py --output "$RUNNER_TEMP/produce-resources"
+          --publish-prepared ${{ (inputs.rollback != '' || inputs.sync_mirror) && 'history' || 'build' }}
+
   mirror:
-    needs: publish
-    if: needs.publish.outputs.release != ''
+    needs: build
+    if: needs.build.outputs.release != ''
     uses: ./.github/workflows/mirrorchyan_resource.yml
     with:
       artifact: produce-full
-      version: ${{ needs.publish.outputs.release }}
-      digest: ${{ needs.publish.outputs.digest }}
+      version: ${{ needs.build.outputs.release }}
+      digest: ${{ needs.build.outputs.digest }}
     secrets:
       upload_token: ${{ secrets.MirrorChyanUploadToken }}
 
   summary:
-    needs: [publish, mirror]
+    needs: [build, r2, mirror]
     if: always() && github.repository == 'SuperWaterGod/MaaGakumasu'
     runs-on: ubuntu-latest
     steps:
       - env:
-          VERSION: ${{ needs.publish.outputs.release }}
-          R2: ${{ needs.publish.result }}
+          VERSION: ${{ needs.build.outputs.release }}
+          BUILD: ${{ needs.build.result }}
+          R2: ${{ needs.r2.result }}
           MIRROR: ${{ needs.mirror.result }}
-          DIGEST: ${{ needs.publish.outputs.digest }}
+          DIGEST: ${{ needs.build.outputs.digest }}
         run: |
-          echo "版本 $VERSION | R2 作业 $R2 | Mirror 酱 $MIRROR | SHA256 $DIGEST" >> "$GITHUB_STEP_SUMMARY"
+          echo "版本 $VERSION | 构建 $BUILD | R2 作业 $R2 | Mirror 酱 $MIRROR | SHA256 $DIGEST" >> "$GITHUB_STEP_SUMMARY"
