@@ -106,7 +106,7 @@ class SupportCardsAuto(CustomAction):
                     names[name] = card["id"] if name not in names or names[name] == card["id"] else None
             return names
         except Exception as e:
-            logger.error(f"支援卡数据库加载失败，请先执行“更新数据库和素材”：{e}")
+            logger.error(f"支援卡数据库加载失败，请先执行“培育资源管理”：{e}")
             return {}
 
     def match_card(self, name: str, star: int, card_data: dict) -> str | None:

@@ -207,7 +207,7 @@ class ProduceResourcesReady(CustomAction):
                     fallback += f"{'、'.join(degraded)}按默认方式操作。"
                 warnings.append(fallback + "缺图的奖励会尝试读取详情页的文字。")
         if warnings:
-            warnings.append("下次培育前，在「一键培育」中勾选并运行「更新数据库和素材」即可补齐。")
+            warnings.append("下次培育前，在「一键培育」中勾选并运行「培育资源管理」即可补齐。")
         if use_rules:
             try:
                 load_battle_rules(data_directory(ROOT) / BATTLE_RULES_NAME)
@@ -233,11 +233,18 @@ class ProduceResourcesReady(CustomAction):
 @AgentServer.custom_action("ProduceUpdateResources")
 class ProduceUpdateResources(CustomAction):
     def run(self, context, argv):
+        options = (context.get_node_data(argv.node_name) or {}).get("attach", {}) if argv is not None else {}
+        if not options.get("database", True):
+            logger.info("未选择管理项目")
+            return True
         if SESSIONS.active:
-            logger.warning("存在活动培育会话，跳过数据库和素材更新")
+            logger.warning("存在活动培育会话，跳过资源管理")
             return True
         try:
-            updater = configured_updater(ROOT, stopping=lambda: context.tasker.stopping, log=logger.info, debug=logger.debug)
+            updater = configured_updater(
+                ROOT, source=options.get("source", "mirror"), mirror_cdk=options.get("mirror_cdk", ""),
+                stopping=lambda: context.tasker.stopping, log=logger.info, debug=logger.debug,
+            )
             updater.update()
             load_gallery.cache_clear()
             produce_resources_status.cache_clear()

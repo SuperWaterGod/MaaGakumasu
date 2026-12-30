@@ -179,10 +179,14 @@ def validate_catalogs(directory):
 class ResourceUpdater:
     """同步检查、下载和事务安装；网络失败不得破坏原有资源。"""
 
-    def __init__(self, root, base_url=DEFAULT_URL, *, stopping=None, log=None, debug=None, timeout=20):
+    def __init__(self, root, base_url=DEFAULT_URL, *, source="mirror", mirror_cdk="", stopping=None, log=None, debug=None, timeout=20):
         self.root = Path(root).resolve()
         self.data = data_directory(self.root)
         self.temp = self.root / "temp/produce_update"
+        self.source = source
+        self.mirror_cdk = ""
+        if source == "mirror":
+            self.mirror_cdk = mirror_cdk or os.environ.get("MIRRORCHYAN_CDK", "").strip()
         self.base_url = base_url.rstrip("/")
         parsed = urllib.parse.urlsplit(self.base_url)
         if parsed.scheme != "https" and not (parsed.scheme == "http" and parsed.hostname in {"127.0.0.1", "localhost"}):
@@ -374,7 +378,7 @@ class ResourceUpdater:
                 raise ValueError("内置数据库文件与清单不一致")
             validate_catalogs(bundled)
         except (OSError, ValueError, KeyError, TypeError) as exc:
-            raise RecoveryError(f"内置数据库校验失败，请执行“更新数据库和素材”：{exc}") from exc
+            raise RecoveryError(f"内置数据库校验失败，请执行“培育资源管理”：{exc}") from exc
         self.work = self.temp / manifest["version"]
         stage = self.work / "stage"
         stage.mkdir(parents=True, exist_ok=True)
@@ -382,7 +386,7 @@ class ResourceUpdater:
             shutil.copyfile(bundled / name, stage / name)
         self.install(manifest, sorted(DATABASES), [])
         self.finish_work(self.work)
-        self.log("已安装内置数据库，可通过“更新数据库和素材”获取更新及图标")
+        self.log("已安装内置数据库，可通过“培育资源管理”获取更新及图标")
 
     def discard_bundled_database(self):
         """正式数据确认可用后清理内置副本，仅删除打包白名单内的文件。"""
@@ -520,8 +524,8 @@ class ResourceUpdater:
             raise OSError("磁盘空间不足，保留原有资源")
         stage = self.work / "stage"
         base = None
-        if (release and previous and previous.get("release_version") and not self.repairing
-                and os.environ.get("MIRRORCHYAN_CDK") and files_valid(self.data, previous)):
+        if (self.source == "mirror" and release and previous and previous.get("release_version") and not self.repairing
+                and self.mirror_cdk and files_valid(self.data, previous)):
             base = previous
         if not stage_update(self, stage, release, manifest, base, changed):
             self.log(f"准备{'整包' if full else '增量'}更新：{len(changed)} 个文件，下载约 {(bundle['size'] if full else required) / 1024**2:.1f} MiB")
@@ -572,7 +576,7 @@ def ensure_resources_ready(root):
     updater.recover()
     state = updater.data / STATE_NAME
     if not state.is_file():
-        raise RecoveryError("尚未安装培育数据库和素材，请先执行“更新数据库和素材”")
+        raise RecoveryError("尚未安装培育数据库和素材，请先执行“培育资源管理”")
     manifest = validate_manifest(json.loads(state.read_text(encoding="utf-8")))
     # 数据库必须有效；图库由培育入口另行核验并按缺失范围降级。
     core = {**manifest, "files": [row for row in manifest["files"] if row["path"] in DATABASES]}

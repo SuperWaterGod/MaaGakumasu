@@ -64,8 +64,17 @@ def extract_verified(archive, stage, files, old, check_stop):
 
 def stage_update(updater, stage, release, manifest, previous, changed, *, system="", arch=""):
     """仅将已校验的差异文件交给调用方，失败时让原有 CF 流程接管。"""
-    cdk = os.environ.get("MIRRORCHYAN_CDK", "").strip()
-    if not cdk or not release or not RELEASE.fullmatch(release):
+    if updater.source != "mirror":
+        return False
+    cdk = updater.mirror_cdk
+    if not cdk:
+        updater.log("未配置 Mirror 酱订阅码，改用 CF")
+        return False
+    if not isinstance(cdk, str) or not re.fullmatch(r"[A-Za-z0-9]{24}", cdk):
+        updater.log("Mirror 酱订阅码格式不正确，改用 CF")
+        return False
+    if not release or not RELEASE.fullmatch(release):
+        updater.log("当前资源尚无 Mirror 酱发布号，改用 CF")
         return False
     current = (previous or {}).get("release_version", "")
     if not isinstance(current, str) or not RELEASE.fullmatch(current) or current == release:

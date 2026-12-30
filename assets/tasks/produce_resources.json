@@ -5,7 +5,96 @@
       "entry": "ProduceUpdateResources",
       "default_check": false,
       "label": "$更新数据库和素材",
-      "doc": "$更新数据库和素材说明"
+      "doc": "$更新数据库和素材说明",
+      "option": [
+        "培育资源更新源",
+        "更新培育数据库和图标素材"
+      ]
     }
-  ]
+  ],
+  "option": {
+    "培育资源更新源": {
+      "type": "select",
+      "default_case": "MirrorChyan",
+      "cases": [
+        {
+          "name": "Cloudflare",
+          "label": "$培育下载Cloudflare",
+          "pipeline_override": {
+            "ProduceUpdateResources": {
+              "attach": {
+                "source": "cf"
+              }
+            }
+          }
+        },
+        {
+          "name": "MirrorChyan",
+          "label": "$培育下载MirrorChyan",
+          "pipeline_override": {
+            "ProduceUpdateResources": {
+              "attach": {
+                "source": "mirror"
+              }
+            }
+          },
+          "option": [
+            "培育资源Mirror订阅码"
+          ]
+        }
+      ],
+      "label": "$培育资源更新源",
+      "description": "$培育资源更新源说明"
+    },
+    "培育资源Mirror订阅码": {
+      "type": "input",
+      "label": "$培育资源Mirror订阅码",
+      "description": "$培育资源Mirror订阅码说明",
+      "inputs": [
+        {
+          "name": "mirror_cdk",
+          "label": "$培育资源Mirror订阅码",
+          "password": true,
+          "default": "",
+          "pipeline_type": "string",
+          "verify": "^(?:[A-Za-z0-9]{24})?$(?![\\r\\n])",
+          "pattern_msg": "$培育资源Mirror订阅码格式"
+        }
+      ],
+      "pipeline_override": {
+        "ProduceUpdateResources": {
+          "attach": {
+            "mirror_cdk": "{mirror_cdk}"
+          }
+        }
+      }
+    },
+    "更新培育数据库和图标素材": {
+      "type": "switch",
+      "label": "$更新培育数据库和图标素材",
+      "default_case": "Yes",
+      "cases": [
+        {
+          "name": "Yes",
+          "pipeline_override": {
+            "ProduceUpdateResources": {
+              "attach": {
+                "database": true
+              }
+            }
+          }
+        },
+        {
+          "name": "No",
+          "pipeline_override": {
+            "ProduceUpdateResources": {
+              "attach": {
+                "database": false
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
 }
