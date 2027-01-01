@@ -1,4 +1,4 @@
-name: MirrorChyan resource
+name: 子流程 · 上传资源至 Mirror 酱
 
 on:
   workflow_call:

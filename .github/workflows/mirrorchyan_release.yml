@@ -1,4 +1,4 @@
-name: mirrorchyan_release
+name: Mirror 酱 · 同步客户端安装包
 
 on:
   workflow_dispatch:
