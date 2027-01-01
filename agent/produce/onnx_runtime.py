@@ -6,6 +6,7 @@ import json
 import math
 import atexit
 import shutil
+import platform
 import tempfile
 import threading
 import subprocess
@@ -15,7 +16,10 @@ VERSION = json.loads(Path(__file__).with_name("onnx_version.json").read_bytes())
 POLICY_REV = VERSION["policy_revision"]
 POLICY_MODEL = VERSION["model_file"]
 MASTER_REV = VERSION["master_revision"]
-RUNTIME_VERSION = VERSION["onnxruntime_version"]
+# Intel Mac 的 CPython 3.12 只能使用较早的官方二进制包，构建与安装共用同一选择。
+RUNTIME_VERSION = (
+    VERSION["onnxruntime_macos_x86_64"] if sys.platform == "darwin" and platform.machine() == "x86_64" else VERSION["onnxruntime_version"]
+)
 RELEASE_BASE = f"{POLICY_REV}-{MASTER_REV}-ort{RUNTIME_VERSION}"
 RELEASE = f"{RELEASE_BASE}-v{VERSION['bundle_version']}"
 COMPATIBLE_RUNTIME = {f"{RELEASE_BASE}-v{version}" for version in VERSION["compatible_bundle_versions"]}

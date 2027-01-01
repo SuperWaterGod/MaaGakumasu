@@ -2,6 +2,7 @@
   "policy_revision": "58127593cbde3c7c538d1ebdec3e639597cffa1e",
   "master_revision": "41a909eeb117262a7b768d7c94dadc653a22cac1",
   "onnxruntime_version": "1.32.0",
+  "onnxruntime_macos_x86_64": "1.23.2",
   "bundle_version": 6,
   "compatible_bundle_versions": [
     6
