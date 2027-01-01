@@ -11,8 +11,8 @@ from concurrent.futures import ThreadPoolExecutor
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'agent'))
 
-from produce import onnx_distribution as dist
 from produce import onnx_runtime as rt
+from produce import onnx_distribution as dist
 from produce.resources import file_hash, atomic_json
 from build_produce_resources import Publisher, mirror_output, release_number
 
