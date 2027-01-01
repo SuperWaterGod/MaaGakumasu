@@ -8,7 +8,8 @@
       "doc": "$更新数据库和素材说明",
       "option": [
         "培育资源更新源",
-        "更新培育数据库和图标素材"
+        "更新培育数据库和图标素材",
+        "安装ONNX推理"
       ]
     }
   ],
@@ -90,6 +91,33 @@
             "ProduceUpdateResources": {
               "attach": {
                 "database": false
+              }
+            }
+          }
+        }
+      ]
+    },
+    "安装ONNX推理": {
+      "type": "switch",
+      "label": "$安装ONNX推理",
+      "default_case": "No",
+      "cases": [
+        {
+          "name": "Yes",
+          "pipeline_override": {
+            "ProduceUpdateResources": {
+              "attach": {
+                "onnx": true
+              }
+            }
+          }
+        },
+        {
+          "name": "No",
+          "pipeline_override": {
+            "ProduceUpdateResources": {
+              "attach": {
+                "onnx": false
               }
             }
           }

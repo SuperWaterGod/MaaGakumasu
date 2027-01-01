@@ -8,6 +8,7 @@ from functools import lru_cache
 from collections import Counter, defaultdict
 
 from .resources import REWARD_RULES_NAME, data_directory
+from .deck_build import DeckOutput, score_terms, direct_actions
 from .item_effects import item_opportunities
 
 RESOURCES = {
@@ -45,24 +46,18 @@ def stage_item_effect(row):
     return next((fallback[g["id"]] for g in row.get("game_keys", ()) if g.get("table") == "ProduceItem" and g.get("id") in fallback), "")
 
 
-def direct_actions(text):
-    """移除条件、目标和未来时点的块，只保留当前层的语句。"""
-    while "{" in text:
-        stripped = re.sub(r"[^;{}]*\{[^{}]*\}", "", text)
-        if stripped == text:
-            return ""
-        text = stripped
-    return text
-
-
 def face_roles(row, actions=None):
     if actions is None:
         actions = row.get("actions", "")
     direct = direct_actions(actions)
     roles = {}
     for name, value in re.findall(r"(?<![\w.])(\w+)\+=(\d+(?:\.\d+)?)(?=\s*(?:;|$))", direct):
-        if name in RESOURCES or name == "score":
-            roles[RESOURCES.get(name, name)] = float(value)
+        if name in RESOURCES:
+            roles[RESOURCES[name]] = float(value)
+    fixed, _, scales = score_terms(direct)
+    if fixed:
+        roles["score"] = fixed
+    roles.update(scales)
     # 如「思い出し笑い」先加好印象，单凭本牌就满足紧接着的干劲条件。
     own_gate = re.fullmatch(r"(\w+)\+=(\d+);\s*if:\1>=(\d+)\s*\{\s*(\w+)\+=(\d+)\s*\}", actions)
     if own_gate and int(own_gate[2]) >= int(own_gate[3]) and own_gate[4] in RESOURCES:
@@ -70,10 +65,6 @@ def face_roles(row, actions=None):
     for stance, role in (("strength", "fire"), ("preservation", "ice")):
         if re.search(rf"setStance\({stance}2?\)", direct):
             roles[role] = 1
-    for name, role in (("genki", "guard_score"), ("goodImpressionTurns", "impression_score"), ("cumulativeFullPowerCharge", "charge_score")):
-        scale = re.search(rf"score\+={name}\b(?:\*([\d.]+))?", direct)
-        if scale:
-            roles[role] = float(scale[1] or 1)
     focus = re.search(r"concentrationMultiplier=([\d.]+)", direct)
     if focus and "score+=" in direct:
         roles["focus_score"] = float(focus[1])
@@ -90,17 +81,35 @@ def face_roles(row, actions=None):
     return roles
 
 
-def song_id(data, idol, song):
+def song_identity(data, idol, song):
+    """按实际偶像定位歌曲；完整标题后的皮肤附加文案不参与卡片身份。"""
     def key(value):
-        return "".join(unicodedata.normalize("NFKC", value).split())
+        return "".join(unicodedata.normalize("NFKC", value or "").split())
 
-    # 配置可以使用简中译名。先在同一条记录中还原偶像和歌曲，再按稀有度精确关联。
-    ids = set()
-    for rarity, singers in rules()["song_index"].items():
-        for row in data.get(rarity, []):
-            if key(idol) in (key(row["偶像名称"]), key(row["偶像中文"])) and key(song) in (key(row["歌曲名称"]), key(row["歌曲中文"])):
-                ids.add(singers.get(key(row["偶像名称"]), {}).get(key(row["歌曲名称"])))
-    return ids.pop() if len(ids) == 1 else None
+    matches = []
+    decorated = []
+    if idol and song:
+        observed = "".join(char for char in key(song) if char.isalnum())
+        for rarity, singers in rules()["song_index"].items():
+            for row in data.get(rarity, []):
+                if key(idol) not in (key(row.get("偶像名称")), key(row.get("偶像中文"))):
+                    continue
+                pid = singers.get(key(row["偶像名称"]), {}).get(key(row["歌曲名称"]))
+                names = (key(row["歌曲名称"]), key(row.get("歌曲中文")))
+                if key(song) in names:
+                    matches.append((pid, row))
+                    continue
+                # 选卡 OCR 可包含标题后方的皮肤名。仅接受完整标题前缀，按最长标题消除包含关系。
+                titles = ["".join(char for char in name if char.isalnum()) for name in names if name]
+                lengths = [len(title) for title in titles if title and observed.startswith(title)]
+                if lengths:
+                    decorated.append((max(lengths), pid, row))
+    if matches:
+        return matches[0] if len(matches) == 1 else (None, {})
+    if decorated:
+        longest = max(length for length, _, _ in decorated)
+        matches = [(pid, row) for length, pid, row in decorated if length == longest]
+    return matches[0] if len(matches) == 1 else (None, {})
 
 
 # ProduceCustomizeItem 同名动物的触发条件随颜色变化。按颜色和父形态核对，不能只看动物名。
@@ -185,6 +194,7 @@ class SelectionPolicy:
                 for key in versions.get(0, ()):
                     self.upgrades[key] = next(iter(versions[1]))
 
+        self.output = DeckOutput(self)
         # HIF 的转分来源按永久牌统计。生成牌只用于判断母牌的用途，不计入持有张数。
         self.conversion_role = {"理性·干劲": "guard_score", "理性·好印象": "impression_score"}.get(effect) if scenario == "HIF" else None
         self.conversion_cards = set()
@@ -253,11 +263,38 @@ class SelectionPolicy:
                     self.supply[role] = max(amount, self.supply.get(role, 0))
 
     def observe_card_list(self, ids, unresolved_names=()):
+        # 列表可能只展示可选子集。张数下限只取同屏合计，不能累加跨页、跨强化版本的峰值。
         counts = Counter(key for key in ids if key in self.rows)
-        self.deck_copies |= counts
-        self.deck_families |= self.family_counts(counts) + Counter(name for name in unresolved_names if name)
-        self.deck_families |= self.family_counts(self.deck_copies)
+        visible = self.family_counts(counts) + Counter(name for name in unresolved_names if name)
+        previous = set(self.deck_copies)
+        for name, total in visible.items():
+            self.deck_families[name] = max(self.deck_families[name], total)
+            versions = self.skill_versions.get(name, ())
+            for key in versions:
+                self.deck_copies[key] = max(self.deck_copies[key], counts[key])
+            if sum(self.deck_copies[k] for k in versions) > self.deck_families[name]:
+                # 两次观察的版本分布相互冲突，旧版本退回到只知牌名。
+                for key in versions:
+                    self.deck_copies[key] = counts[key]
+        self.deck_copies += Counter()
+        stale = previous - self.deck_copies.keys()
+        if stale:
+            self.refresh_supply(self.owned - stale)
         self.observe(counts)
+
+    def refresh_supply(self, retained):
+        self.owned.clear()
+        self.supply.clear()
+        self.observe(retained)
+
+    def holdings(self):
+        """每张永久牌只占一个名额，版本未知的余量按牌名提供给商店和构筑估算。"""
+        known = self.family_counts(self.deck_copies)
+        for key, count in sorted(self.deck_copies.items()):
+            if count:
+                yield {"catalog_id": key}, count
+        for name, count in (self.deck_families - known).items():
+            yield {"base_name": name}, count
 
     def observe_battle(self, observation):
         self.observe(card["identity"].get("card_id") for card in observation.get("cards") or () if card["identity"]["status"] == "matched")
@@ -315,15 +352,15 @@ class SelectionPolicy:
             return
         if removed or base_name:
             variants = {removed} if removed else set(self.skill_versions[base_name])
+            if removed and not self.deck_copies[removed]:
+                variants = set(self.skill_versions[name])
             retained = self.owned - variants
             for key in variants:
                 self.deck_copies.pop(key, None)
         else:
             self.deck_copies.clear()
             retained = {k for k in self.owned if self.catalog.ids[k][0] == "p_item"}
-        self.owned.clear()
-        self.supply.clear()
-        self.observe(retained)
+        self.refresh_supply(retained)
 
     def typed_cost(self, key):
         return [(RESOURCES[name], int(n)) for name, n in re.findall(r"(\w+)-=(\d+)", self.rows[key].get("cost", ""))
@@ -336,6 +373,11 @@ class SelectionPolicy:
             elif base_name:
                 self.deck_families[base_name] += 1
             return
+        if operation == "strengthen" and not key:
+            # 强化列表只含可强化的版本。只有一个可能的基础版时才能确定版本迁移。
+            possible = [v for v in self.skill_versions.get(base_name, ()) if v in self.upgrades]
+            if len(possible) == 1:
+                key = possible[0]
         self.forget_card(key, base_name, preserve_family=operation == "strengthen")
         if operation == "strengthen" and (upgraded := self.upgrades.get(key)):
             self.deck_copies[upgraded] += 1
@@ -397,7 +439,7 @@ class SelectionPolicy:
             return True
         return bool(threshold and reachable(RESOURCES.get(threshold[1])) >= int(threshold[2]))
 
-    def hif_exchange_score(self, key):
+    def exchange_score(self, key):
         """换牌必须选出一张时，优先舍弃障碍、基础牌及偏离流派的低收益牌。"""
         row = self.rows[key]
         name = row["name"].rstrip("+")
@@ -407,9 +449,6 @@ class SelectionPolicy:
                 or roles.keys() & {"guard_score", "impression_score"}
                 or roles.keys() & {"extra", "extend", "draw", "full_score", "charge_score", "focus_score", "switch_score"}):
             return NO_MATCH
-        grade, reason = self.removal_score(key)
-        if grade:
-            return grade, reason
         if row.get("sourceType") == "default":
             return (40 if row.get("upgraded") else 45), "优先换出基础牌"
         if row.get("sourceType") != "produce" or row.get("rarity") not in {"R", "SR"}:
@@ -424,14 +463,18 @@ class SelectionPolicy:
             return 30, "换出多余副本"
         return max(1, 20 - value // 5 - (5 if row.get("upgraded") else 0)), "保留核心牌，换出较低收益牌"
 
-    def removal_score(self, key):
+    def removal_score(self, key, operation):
         row = self.rows[key]
+        if operation == "delete" and self.output.protects(key):
+            return NO_MATCH
         if row.get("type") == "trouble" and not row.get("actions") and not row.get("effects"):
             return 82, "移除障碍牌"
+        if operation == "exchange":
+            return self.exchange_score(key)
         # 同费用或更便宜的纯得分牌已实见，才考虑舍弃基础得分牌。
         if row.get("sourceType") == "default" and set(self.roles[key]) == {"score"}:
             cost = re.fullmatch(r"cost-=(\d+)", row["cost"])
-            for held in self.owned:
+            for held in self.deck_copies:
                 other = self.rows[held]
                 price = re.fullmatch(r"cost-=(\d+)", other.get("cost", ""))
                 if (cost and price and int(price[1]) <= int(cost[1]) and not other["conditions"]
@@ -456,10 +499,8 @@ class SelectionPolicy:
         if key not in self.rows:
             return NO_MATCH
         row = self.rows[key]
-        if operation == "exchange" and self.scenario == "HIF":
-            return self.hif_exchange_score(key)
         if operation in {"delete", "exchange"}:
-            return self.removal_score(key)
+            return self.removal_score(key, operation)
         if operation == "copy" and row.get("unique"):
             return NO_MATCH
         if operation == "strengthen":
@@ -478,6 +519,8 @@ class SelectionPolicy:
         offers = self.roles[key]
         ranked = [NO_MATCH]
         kind = self.catalog.ids[key][0]
+        if kind == "skill_card" and operation in {"receive", "buy", "copy", "upgrade_result"}:
+            ranked.append(self.output.acquisition(key, operation))
         if kind == "drink":
             hp = re.search(r"fixedStamina-=(\d+)", row["actions"])
             if hp and self.health and self.health["current"] <= int(hp[1]):
@@ -646,15 +689,11 @@ class SelectionPolicy:
 
     def choose(self, candidates, operation, *, shop_estimate=False):
         """强化先看流派核心，再比较稀有度。删除只为超过目标的副本加分。"""
-        if operation == "delete":
-            copies = self.deck_copies
-            families = self.deck_families | self.family_counts(copies)
-            if not shop_estimate:
-                candidates = list(candidates)
-                visible = Counter(c.get("catalog_id") or c.get("base_name") for c in candidates)
-                # 持有记录与本页可能是同一批卡，同名总数和精确版本数分别取下限的较大值。
-                copies = copies | visible
-                families |= self.family_counts(visible)
+        # 只有实际打开持牌列表才登记。商店预估、奖励和战斗选牌不改变永久持有量。
+        if operation in {"delete", "exchange", "strengthen", "copy"} and not shop_estimate:
+            candidates = list(candidates)
+            self.observe_card_list((c.get("catalog_id") for c in candidates),
+                                   (c.get("base_name") for c in candidates if not c.get("catalog_id")))
         best = None
         best_rank = ()
         for candidate in candidates:
@@ -671,13 +710,25 @@ class SelectionPolicy:
                 if self.build.get("cards", {}).get(name, {}).get("upgrade"):
                     priority += len(self.upgrade_priority)
                 reason = f"{rarity} · {reason}"
-            elif (operation == "delete" and name and families[name] > self.copy_target(name)
-                  and not any(self.rows[v].get("unique") for v in self.skill_versions.get(name, ()))):
-                duplicate_grade = rules()["card_edits"]["duplicate_delete_grade"]
-                if duplicate_grade > grade and (not row.get("upgraded") or copies[key] > 1):
-                    grade = duplicate_grade
-                    reason = f"同名牌至少 {families[name]} 张，移除一张"
-                    tie = (not row.get("upgraded"), families[name])
+            elif operation in {"delete", "exchange"} and name:
+                versions = [key] if key in self.rows else self.skill_versions.get(name, ())
+                count = self.deck_families[name]
+                if (operation == "delete" and count > self.copy_target(name) and versions
+                        and not any(self.rows[v].get("unique") or self.output.protects(v) for v in versions)
+                        and (not row.get("upgraded") or self.deck_copies[key] > 1)):
+                    duplicate_grade = rules()["card_edits"]["duplicate_delete_grade"]
+                    if duplicate_grade > grade:
+                        grade = duplicate_grade
+                        reason = f"同名牌至少 {count} 张，移除一张"
+                        tie = (not row.get("upgraded"), count)
+                if grade:
+                    cost = self.output.removal_cost(versions)
+                    if operation == "exchange" and any(self.output.protects(v) for v in versions):
+                        # 变换页必须交出一张牌。没有其他可换目标时，保留循环能力更强的牌。
+                        priority, grade, tie = -1, 1, (-cost,)
+                        reason = "必须变换，优先保留可循环的主力输出"
+                    else:
+                        grade = max(1, grade - cost)
             if operation == "receive" and self.conversion_role == "guard_score" and key and self.catalog.ids[key][0] == "skill_card":
                 roles = self.roles[key]
                 tie = (roles.get("guard_score", 0), roles.get("extra", 0), roles.get("drive", 0), roles.get("guard", 0),

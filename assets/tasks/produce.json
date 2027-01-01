@@ -135,6 +135,47 @@
       "label": "$精简模式",
       "description": "$精简模式说明"
     },
+    "ONNX失效时的兜底": {
+      "type": "select",
+      "default_case": "退出自动接管",
+      "cases": [
+        {
+          "name": "游戏推荐",
+          "label": "$游戏推荐",
+          "pipeline_override": {
+            "Produce": {
+              "attach": {
+                "onnx_fallback": "game"
+              }
+            }
+          }
+        },
+        {
+          "name": "流派策略",
+          "label": "$流派策略",
+          "pipeline_override": {
+            "Produce": {
+              "attach": {
+                "onnx_fallback": "rules"
+              }
+            }
+          }
+        },
+        {
+          "name": "退出自动接管",
+          "label": "$退出自动接管",
+          "pipeline_override": {
+            "Produce": {
+              "attach": {
+                "onnx_fallback": "stop"
+              }
+            }
+          }
+        }
+      ],
+      "label": "$ONNX失效时的兜底",
+      "description": "$ONNX兜底说明"
+    },
     "出牌策略": {
       "type": "select",
       "default_case": "流派策略",
@@ -157,6 +198,20 @@
             "Produce": {
               "attach": {
                 "battle_strategy": "rules"
+              }
+            }
+          }
+        },
+        {
+          "name": "ONNX",
+          "label": "$ONNX出牌策略",
+          "option": [
+            "ONNX失效时的兜底"
+          ],
+          "pipeline_override": {
+            "Produce": {
+              "attach": {
+                "battle_strategy": "onnx"
               }
             }
           }

@@ -3,11 +3,12 @@
 import json
 
 from utils import logger
+from produce import onnx_runtime
 from maa.context import Context
 from produce.icons import load_gallery, icon_operation_available
 from produce.battle import ProduceCardsAuto
 from produce.events import ProduceChooseEventAuto, ProduceChooseEventBase, ProduceChooseHIFEventAuto, ProduceChooseNIAEventAuto
-from produce.capture import ROOT, produce_fast_mode, produce_battle_rules_enabled
+from produce.capture import ROOT, produce_fast_mode, produce_onnx_enabled, produce_onnx_fallback, produce_battle_rules_enabled
 from produce.console import reward_title
 from produce.options import ProduceHIFItemAuto, ProduceKeepDrinkAuto, ProduceChooseWorkAuto, ProduceChooseMirrorAuto, ProduceChooseOptionsAuto
 from produce.rewards import observe_reward_page
@@ -58,13 +59,14 @@ class ProduceEditChoice(CustomAction):
             hif_exchange = argv.node_name == "ProduceHIFChangeSource"
             if hif_exchange:
                 operation = "exchange"
+                if capture and capture.selection:
+                    # 缺少读取器时仍会点第一张，确认变换后须按未知换出更新持牌。
+                    target = {}
             if capture and capture.selection and capture.reward_reader and capture.reward_reader.icons:
                 image = context.tasker.controller.post_screencap().wait().get()
                 layout = "hif_exchange" if hif_exchange else operation
                 candidates = capture.reward_reader.icons.scan(image, layout, allow_unverified_variant=True)
                 policy = capture.selection
-                policy.observe_card_list((c.get("catalog_id") for c in candidates),
-                                         (c.get("base_name") for c in candidates if not c.get("catalog_id")))
                 if operation == "delete_copy_exchange":
                     for kind in ("delete", "copy", "exchange"):
                         header = context.run_recognition("ProduceChooseDeleteFlag", image, pipeline_override={
@@ -171,11 +173,27 @@ class ProduceResourcesReady(CustomAction):
             return False
         if produce_fast_mode(context):
             return not context.tasker.stopping
+        warnings = []
+        if produce_onnx_enabled(context):
+            from produce.cli_native import load_engine
+
+            data = data_directory(ROOT)
+            try:
+                onnx_runtime.prepare(data / "gkmsuinet", require_current=True)
+                load_engine(onnx_runtime.cli_directory(data))
+            except Exception as exc:
+                onnx_runtime.close_worker()
+                message = str(exc)
+                fallback = produce_onnx_fallback(context)
+                attach = (context.get_node_data("Produce") or {}).get("attach", {})
+                if fallback == "stop" or not context.override_pipeline({"Produce": {"attach": {**attach, "battle_strategy": fallback}}}):
+                    return onnx_runtime.report_failure(context, message, logger.error)
+                policy = "游戏推荐" if fallback == "game" else "流派策略"
+                warnings.append(f"ONNX 不可用，本次任务改用{policy}。{message}")
         use_rules = produce_battle_rules_enabled(context)
         produce_resources_status.cache_clear()
         load_gallery.cache_clear()
         status, database_error = produce_resources_status(ROOT)
-        warnings = []
         if database_error is not None:
             logger.warning("培育数据库校验未通过：{}", database_error)
             warnings.append("培育数据库无法读取。奖励按任务设置的优先级选择，商店会尝试购买折扣商品，卡牌调整按默认方式操作。")
@@ -234,21 +252,46 @@ class ProduceResourcesReady(CustomAction):
 class ProduceUpdateResources(CustomAction):
     def run(self, context, argv):
         options = (context.get_node_data(argv.node_name) or {}).get("attach", {}) if argv is not None else {}
-        if not options.get("database", True):
+        database = options.get("database", True)
+        onnx = options.get("onnx", False)
+        if not (database or onnx):
             logger.info("未选择管理项目")
             return True
         if SESSIONS.active:
             logger.warning("存在活动培育会话，跳过资源管理")
-            return True
-        try:
-            updater = configured_updater(
+            return not onnx
+
+        def make_updater():
+            return configured_updater(
                 ROOT, source=options.get("source", "mirror"), mirror_cdk=options.get("mirror_cdk", ""),
                 stopping=lambda: context.tasker.stopping, log=logger.info, debug=logger.debug,
             )
+
+        onnx_ok = True
+        if onnx:
+            try:
+                from produce import onnx_distribution
+
+                updater = make_updater()
+                with updater.locked():
+                    component = data_directory(ROOT) / "gkmsuinet"
+                    if onnx_distribution.KEY_FILE.is_file():
+                        onnx_distribution.install(component, updater)
+                    else:
+                        onnx_runtime.install(component, updater.check_stop, logger.info)
+            except UpdateCancelled:
+                return False
+            except Exception as exc:
+                logger.error(f"ONNX 推理组件安装未完成：{exc}")
+                onnx_ok = False
+        if not database or context.tasker.stopping:
+            return onnx_ok and not context.tasker.stopping
+        try:
+            updater = make_updater()
             updater.update()
             load_gallery.cache_clear()
             produce_resources_status.cache_clear()
-            return True
+            return onnx_ok
         except UpdateCancelled:
             logger.info("资源更新已取消，下载断点保留在 temp/produce_update")
             return False
@@ -260,7 +303,7 @@ class ProduceUpdateResources(CustomAction):
                 logger.error(f"资源需修复，停止后续培育：{recovery}")
                 return False
             logger.warning("继续使用现有数据库和素材；缺失图标保留未知")
-            return not context.tasker.stopping
+            return onnx_ok and not context.tasker.stopping
 
 
 @AgentServer.custom_action("ProduceRewardObserve")

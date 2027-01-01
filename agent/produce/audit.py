@@ -364,18 +364,21 @@ def enrich_report(report, records, directory, capture_root):
             continue
         detail = {key: event[key] for key in ("node", "operation", "battle_id", "decision_id", "reward_page_id", "selected", "selected_candidate_id",
                   "candidate", "candidate_id", "candidates", "candidate_source", "policy_choice", "selection_order", "shop_purchase",
-                  "framework_action_succeeded", "actual_point", "reason", "rule_id", "terminal",
+                  "framework_action_succeeded", "actual_point", "reason", "rule_id", "onnx_fallback", "terminal",
                   "action", "selected_box", "selection", "observations", "policy_inputs_with_fallbacks", "policy", "title", "state_changes",
                   "verified", "failure_diagnostic", "stop_reason", "candidate_previews_complete", "safe_to_receive") if key in event}
         obs = observation(entry)
         if kind == "decision_before" and event.get("operation") == "use_drink_task":
             detail["drink_slot"] = event.get("drink_slot", 1)
+        if kind == "decision_before" and ("drink_slot" in detail or event.get("policy_choice")):
             detail["drinks"] = obs.get("drinks")
         detail["state_changes"] = ((entry.get("derived") or {}).get("link") or {}).get("state_changes")
         if kind in ("decision_before", "decision_after", "battle_entry"):
             detail["battle_state"] = obs.get("battle_state")
             detail["cards"] = [{"name": identity.get("display_name") or identity.get("database_name"), "box": card.get("box")}
                                for card in obs.get("cards", []) for identity in [card.get("identity", {})]]
+            if kind == "decision_before" and event.get("policy_choice"):
+                detail["cards"].sort(key=lambda card: (card["box"] or [0])[0])
         if kind == "produce_event_choice":
             detail["policy_inputs_with_fallbacks"] = event.get("policy_inputs_with_fallbacks")
             detail["teacher_suggestion"] = event.get("teacher_suggestion")

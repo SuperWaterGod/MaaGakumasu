@@ -23,8 +23,18 @@ def produce_fast_mode(context):
     return (context.get_node_data("Produce") or {}).get("attach", {}).get("fast_mode", True) is not False
 
 
+def produce_onnx_enabled(context):
+    return not produce_fast_mode(context) and (context.get_node_data("Produce") or {}).get("attach", {}).get("battle_strategy") == "onnx"
+
+
+def produce_onnx_fallback(context):
+    """仅显式选择自动兜底时允许切换，旧配置及未知值保留停止行为。"""
+    value = (context.get_node_data("Produce") or {}).get("attach", {}).get("onnx_fallback")
+    return value if value in ("game", "rules") else "stop"
+
+
 def produce_battle_rules_enabled(context):
-    """完整模式按任务选择启用流派出牌。"""
+    """完整模式默认使用流派策略，旧配置也沿用此默认值。"""
     return not produce_fast_mode(context) and (context.get_node_data("Produce") or {}).get("attach", {}).get("battle_strategy") != "game"
 
 
@@ -83,9 +93,17 @@ class DecisionCapture:
         self._console_event = None
         self._analysis = None
         self._battle_reader = None
+        self.battle_vision = self.skill_catalog = None
         self._battle_observer = None
         self._battle_verifier = None
         self.reward_reader = None
+        self.audition_index = None
+        self.audition_number = None
+        self.observed_max_stamina = None
+        self._growth_icons = {}
+        self._growth_stage = None
+        self._lesson_info = None
+        self._idol_card = {}
         self.selection = None
         self.battle_profile = None
         self.shop = None
@@ -164,7 +182,7 @@ class DecisionCapture:
 
         def start_selection(reader):
             from .resources import BATTLE_RULES_NAME
-            from .selection import SelectionPolicy, song_id
+            from .selection import SelectionPolicy, song_identity
             from .battle_items import intrinsic_battle_items
             from .battle_policy import choose_profile, load_battle_rules
 
@@ -173,7 +191,8 @@ class DecisionCapture:
             settings = bindings.get("node_settings", {}).get("ProduceChooseNIAEventFlag", {})
             params = settings.get("action", {}).get("param", {}).get("custom_action_param", {})
             idols_path = database.with_name("idols_cards.json")
-            pid = song_id(json.loads(idols_path.read_bytes()), idol.get("idol_name", ""), idol.get("song_name", "")) if idols_path.is_file() else None
+            idols = json.loads(idols_path.read_bytes()) if idols_path.is_file() else {}
+            pid, _ = song_identity(idols, idol.get("idol_name", ""), idol.get("song_name", ""))
             if bindings.get("difficulty") == "本战":
                 # 新歌可能尚未收录到歌曲索引，仍可按确认页或中途接管配置的推荐效果选流派。
                 params = {"effect": idol.get("effect") or ""}
@@ -185,13 +204,18 @@ class DecisionCapture:
             if isinstance(difficulty, str):
                 difficulty = [difficulty]
             skip = bindings.get("node_settings", {}).get("ProduceSkipPreparation", {}).get("enabled", False)
+            verified = (bindings.get("idol_selection_enabled") and not skip) or self._manifest["metadata"].get("resumed_verified_idol")
+            actual = self._manifest["metadata"].get("observed_idol_card") or {}
+            actual_pid, self._idol_card = song_identity(idols, actual.get("idol"), actual.get("song"))
+            if not self._idol_card and (verified or bindings.get("difficulty") == "本战"):
+                actual_pid, self._idol_card = song_identity(idols, idol.get("idol_name"), idol.get("song_name"))
+            self._intrinsic_items = intrinsic_battle_items(self.selection.rows, actual_pid)
             if len(difficulty) == 1 and produce_battle_rules_enabled(context):
                 try:
                     config = load_battle_rules(database.with_name(BATTLE_RULES_NAME))
-                    verified = (bindings.get("idol_selection_enabled") and not skip) or self._manifest["metadata"].get("resumed_verified_idol")
                     verified_song = pid if verified or bindings.get("difficulty") == "本战" else None
                     self.battle_profile = choose_profile(config, verified_song, params.get("effect"), bindings.get("scenario"), difficulty[0])
-                    if self.battle_profile:
+                    if self.battle_profile and actual_pid is None and not produce_onnx_enabled(context):
                         self._intrinsic_items = intrinsic_battle_items(self.selection.rows, self.battle_profile["idol_id"])
                 except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
                     from utils import logger
@@ -199,7 +223,9 @@ class DecisionCapture:
             return self.selection
 
         try:
-            def bind_battle(observer, verifier):
+            def bind_battle(observer, verifier, vision, catalog):
+                self.battle_vision = vision
+                self.skill_catalog = catalog
                 self._battle_observer = observer
                 self._battle_verifier = verifier
 
@@ -218,6 +244,7 @@ class DecisionCapture:
     def _read_battle(self, reader, context, *args):
         if self._closed or self._analyzing or self._analysis is None or reader is None:
             return None
+        previous = self.context
         self.context = context
         self._analyzing = True
         try:
@@ -226,18 +253,20 @@ class DecisionCapture:
             LOGGER.exception("读取战斗画面失败，继续当前任务")
             return None
         finally:
-            self.context = None
+            self.context = previous
             self._analyzing = False
 
-    def read_battle(self, image, candidates=None, *, context):
-        """同步返回当前帧的手牌、战斗状态和饮料，供决策读取。"""
-        observation = self._read_battle(self._battle_observer, context, image, candidates)
+    def read_battle(self, image, candidates=None, *, context, include_item_conditions=True, current=None):
+        """读取或复用同一帧的识别结果。记录阶段仍核对图像对象和检测候选。"""
+        observation = self._read_battle(self._battle_observer, context, image, candidates, current)
         if observation is not None and self.selection:
-            from .battle_items import battle_item_conditions
-            observation.update(battle_item_conditions(self.selection, getattr(self, "_intrinsic_items", ())))
+            if include_item_conditions:
+                from .battle_items import battle_item_conditions
+                observation.update(battle_item_conditions(self.selection, getattr(self, "_intrinsic_items", ())))
+            observation["audition_index"] = self.audition_index
+            observation["idol_card"] = self._idol_card
             observation["catalog_sha256"] = self.selection.catalog.hashes.get("skill_cards")
-            if self.selection.health:
-                observation["max_stamina"] = self.selection.health.get("max")
+            observation["max_stamina"] = self.observed_max_stamina
         return observation
 
     def verify_battle_target(self, image, state, target, *, context):
@@ -410,6 +439,7 @@ class DecisionCapture:
                 LOGGER.exception("记录识别收尾失败")
             self._analysis = None
         self._battle_reader = None
+        self.battle_vision = self.skill_catalog = None
         self._battle_observer = None
         self._battle_verifier = None
         self._manifest.update(status="closed", stop_reason=reason, ended_at=datetime.now(timezone.utc).isoformat())

@@ -15,7 +15,7 @@ from maa.tasker import TaskerEventSink
 from maa.context import ContextEventSink
 from maa.event_sink import NotificationType
 
-from .capture import ROOT, DecisionCapture, produce_fast_mode
+from .capture import ROOT, DecisionCapture, produce_fast_mode, produce_onnx_enabled, produce_onnx_fallback
 from .resources import BATTLE_RULES_NAME, REWARD_RULES_NAME, data_directory, produce_resources_status
 from .settlement import HIF_FINAL_NODES
 
@@ -74,6 +74,9 @@ SETTLEMENT_NAVIGATION = {
 PROCESS_NODES = {'ProduceHIFRetry', 'ProduceHIFStop', 'ProduceShoppingFlag', 'ProduceGeneration', 'ProduceRecognitionWorkOptions', 'ProduceLackAPDecide', 'ProduceChooseIdolFirstDecide', 'ProduceNIAFailedRetryLastChallenge', 'ProduceExit', 'ProduceFailedStop', 'ProduceChooseDeleteFlag', 'ProduceChooseEventRecommend', 'ProduceWorkFlag', 'ProduceChooseGetFlag', 'ProduceFailedFlag', 'ProduceFailedRetryConfirm', 'ProduceNIAFailedFlag', 'ProduceLackAPCancel', 'ProduceChooseFirst', 'ProduceChooseStrengthenClick', 'ProduceSkipED', 'ProduceKeepDrinkFlag', 'ProduceNIAFailedRetryConfirm', 'ProduceHomeFlag', 'ProduceMirrorFlag', 'ProduceGuideFlag', 'ProduceLackAP', 'ProduceEnd', 'ProduceBackHome', 'ProduceHIFFailedHome', 'ProduceChooseRecommend'}
 ENTRY_NODES = {"ProduceStart", "ProduceContinue", "ProduceSkipPreparation", "ProduceEntryFlag"}
 GAMEPLAY_NODES = {"ProduceEntry", "ProduceEntryNIA", "ProduceEntryHIF"}
+EXAM_RETRY_NODES = {"ProduceFailedRetryConfirm", "ProduceNIAFailedRetryConfirm", "ProduceNIAFailedRetryLastChallenge", "ProduceHIFRetryBattleReady"}
+BATTLE_EXIT_NODES = {"ProduceShoppingFlag", "ProduceChooseGetFlag", "ProduceRecognitionWorkOptions"}
+FAST_BATTLE_END = EXAM_RETRY_NODES | BATTLE_EXIT_NODES | set(HIF_FINAL_NODES) | {"ProduceStart", "ProduceBackHome", "ProduceMirrorFlag"}
 # 跳过准备时可能直接命中重试或结算页，路由入口本身不能证明已进入培育。
 RESUME_PAGE_NODES = {
     "ProduceHIFFinalResult",
@@ -268,8 +271,6 @@ class ProduceSessions:
         root_task_id = context.get_task_job().job_id
         self.reward_choices.pop(root_task_id, None)
         if fast:
-            # 快速期间存在观测空白，之后不能继续拼接旧局；历史证据保持原样。
-            (ROOT / "debug/produce_sessions" / f"active_{key}.json").unlink(missing_ok=True)
             return
         self.task_origins[key] = {
             "task_started_at": self.task_entry_times.get(root_task_id) or datetime.now(timezone.utc).isoformat(),
@@ -279,6 +280,9 @@ class ProduceSessions:
     @staticmethod
     def key(tasker):
         return hashlib.sha256(tasker.controller.uuid.encode()).hexdigest()[:24]
+
+    def pointer(self, context):
+        return ROOT / "debug/produce_sessions" / f"active_{self.key(context.tasker)}.json"
 
     def get(self, context):
         if not self.active:
@@ -316,6 +320,9 @@ class ProduceSessions:
             package_data / BATTLE_RULES_NAME,
             resource / "model/detect/cards.onnx",
             *sorted(Path(__file__).parent.glob("*.py")),
+            Path(__file__).with_name("onnx_version.json"),
+            package_data / "gkms-cli/manifest.json",
+            package_data / "gkmsuinet/active.json",
             Path(__file__).with_name("replay.html"),
             ROOT / "agent/custom/reco/produce.py",
             ROOT / "agent/utils/image_io.py",
@@ -332,14 +339,16 @@ class ProduceSessions:
             if path.exists()
         }
         base = ROOT / "debug/produce_sessions"
-        pointer = base / f"active_{key}.json"
+        pointer = self.pointer(context)
         previous = None
+        fast_battle = False
         origin = self.task_origins.get(key, {})
         # 继续或跳过准备可以接续未完成记录；已结束的记录不能复用。
         explicit_resume = entry in {"ProduceContinue", "ProduceSkipPreparation"} or origin.get("entry_mode") in {"resume", "skip"}
         if pointer.exists() and not fresh_start and explicit_resume:
             try:
                 previous = json.loads(pointer.read_text(encoding="utf-8"))
+                fast_battle = previous == {"simple_battle": "game"}
                 if not isinstance(previous, dict) or previous.get("schema_version") != 4:
                     previous = None
                 elif not isinstance(previous.get("session_id"), str) or not re.fullmatch(r"[0-9a-f]{32}", previous["session_id"]):
@@ -392,15 +401,22 @@ class ProduceSessions:
         initial = previous["bindings"] if previous else {}
         resumed_idol = bool(previous and previous.get("game_start_observed") and initial.get("idol_selection_enabled")
                             and not initial.get("node_settings", {}).get("ProduceSkipPreparation", {}).get("enabled", False))
+        preparation = origin.get("preparations", {}).get("ProduceChooseIdol", {})
+        recognized = (preparation.get("recognition") or {}).get("best", {}).get("detail") or {}
+        selected_idol = (previous or {}).get("observed_idol_card") or {}
+        if recognized.get("observed_idol") and recognized.get("observed_song"):
+            selected_idol = {"idol": recognized["observed_idol"], "song": recognized["observed_song"]}
         capture = DecisionCapture.from_config(
             {
                 "mode": "agent_actions",
                 "coverage": "produce_session_segment",
                 "session_id": session_id,
-                "policy": "existing_auto",
+                "policy": (context.get_node_data("Produce") or {}).get("attach", {}).get("battle_strategy", "rules"),
+                "onnx_fallback": produce_onnx_fallback(context) if produce_onnx_enabled(context) else None,
                 "reward_language_layout": context.get_node_data("ProduceRewardReceive"),
                 "bindings": bindings,
                 "resumed_verified_idol": resumed_idol,
+                "observed_idol_card": selected_idol,
                 "entry": entry,
                 "task_started_at": (self.task_origins.get(key) or {}).get("task_started_at"),
                 "version_files": version_hashes,
@@ -429,9 +445,16 @@ class ProduceSessions:
             "start_observed": fresh_start,
             "settlement_observed": False,
         }
+        if fast_battle:
+            state["simple_battle"] = "game"
+        capture.audition_index = state.get("audition_index")
+        capture.audition_number = state.get("audition_number")
+        state["observed_idol_card"] = selected_idol
+        capture.observed_max_stamina = state.get("observed_max_stamina")
         policy = capture.selection
         saved = state.get("reward_selection", {})
         if policy and saved.get("catalog") == policy.catalog.hashes:
+            policy.attributes.update(saved.get("attributes", {}))
             policy.observe(saved["owned"])
             policy.deck_copies.update(saved.get("deck_copies", {}))
             policy.deck_families.update(saved.get("deck_families", policy.family_counts(policy.deck_copies)))
@@ -472,11 +495,27 @@ class ProduceSessions:
         logger.debug(f"培育会话完整 ID: {session_id}; started_at={state['started_at']}")
         return session
 
+    def observe_max_stamina(self, session, health):
+        maximum = (health or {}).get("max")
+        if type(maximum) is int and maximum > 0 and maximum != session["state"].get("observed_max_stamina"):
+            session["capture"].observed_max_stamina = maximum
+            session["state"]["observed_max_stamina"] = maximum
+            self.persist(session)
+
+    def end_battle(self, session, *, changed=False):
+        """确认跨场后统一重置道具计数依据和试镜断点。"""
+        session["battle_exit_seen"] = True
+        state = session["state"]
+        simple = state.pop("simple_battle", None)
+        if state.pop("onnx_exam", None) or simple or changed:
+            self.persist(session)
+
     def persist(self, session):
         policy = session["capture"].selection
         if policy:
             session["state"]["reward_selection"] = {
                 "catalog": policy.catalog.hashes, "owned": sorted(policy.owned),
+                "attributes": policy.attributes,
                 "deck_copies": dict(policy.deck_copies),
                 "deck_families": dict(policy.deck_families), "peak_impression": policy.peak_impression,
                 "item_triggers": policy.item_triggers, "full_power_seen": policy.full_power_seen,
@@ -662,6 +701,7 @@ class ProduceContextSink(ContextEventSink):
             PROCESS_NODES
             | ENTRY_NODES
             | GAMEPLAY_NODES
+            | EXAM_RETRY_NODES
             | RESUME_PAGE_NODES
             | set(ROUTE_NODES)
             | PREPARATION_NODES
@@ -719,9 +759,19 @@ class ProduceContextSink(ContextEventSink):
             if noti_type == NotificationType.Succeeded:
                 SESSIONS.reward_choices[context.get_task_job().job_id] = {"policy_node": name}
         if produce_fast_mode(context):
+            if noti_type == NotificationType.Succeeded and name in FAST_BATTLE_END:
+                SESSIONS.pointer(context).unlink(missing_ok=True)
             return
         key = SESSIONS.key(context.tasker)
         session = SESSIONS.get(context)
+        if session and noti_type == NotificationType.Succeeded and name in EXAM_RETRY_NODES:
+            # 确认按钮成功后才记入降档，保留原编成供新开场核验。
+            state = session["state"]
+            if name == "ProduceNIAFailedRetryLastChallenge":
+                state["nia_retry"] = "pending"
+            elif name == "ProduceNIAFailedRetryConfirm":
+                state["nia_retry"] = int(state.get("nia_retry") == "pending")
+            SESSIONS.end_battle(session, changed=True)
         if session and name in PROCESS_NODES and name not in ROUTE_NODES:
             if noti_type in (NotificationType.Succeeded, NotificationType.Failed):
                 session["capture"].record("pipeline_action", node=name, action_id=detail.action_id,
@@ -746,8 +796,8 @@ class ProduceContextSink(ContextEventSink):
                               preparation_started_at=datetime.now(timezone.utc).isoformat())
             if session and name in HIF_FINAL_NODES:
                 session["state"]["hif_final_outcome"] = HIF_FINAL_NODES[name]
-                session["state"]["hif_exam_round"] = 2
-                SESSIONS.persist(session)
+                session["hif_exam_round"] = session["state"]["hif_exam_round"] = 2
+                SESSIONS.end_battle(session, changed=True)
             if name in EVENT_NODES | {"ProduceCardsFlag", "ProduceChooseGetFlag"}:
                 session = SESSIONS.get(context)
                 if session:
@@ -822,9 +872,9 @@ class ProduceContextSink(ContextEventSink):
                     self.capture_settlement(session, name, context, kind)
                 return
             if name in ROUTE_NODES:
-                if name in {"ProduceShoppingFlag", "ProduceChooseGetFlag", "ProduceRecognitionWorkOptions"}:
+                if name in BATTLE_EXIT_NODES:
                     # 已离开战斗并进入商店、奖励或工作页，下一场的道具次数从头计。
-                    session["battle_exit_seen"] = True
+                    SESSIONS.end_battle(session)
                 if name == "ProduceShoppingFlag":
                     session.pop("shop_shelf_blocked", None)
                     if capture.shop is not None:

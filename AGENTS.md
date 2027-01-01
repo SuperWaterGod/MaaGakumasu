@@ -96,7 +96,7 @@ git diff --check
 - 同一业务使用统一的包导入。只有脚本入口为内置 Python 设置一次 `agent/` 搜索路径；内部模块不各自修改 `sys.path`，不保留“相对导入失败就换裸模块名”的双重导入。包 `__init__.py` 保持轻量，离线导入分析模块不得自动注册输入动作或安装 sinks。
 - 移动/合并模块时一并更新导入、框架注册入口、离线脚本启动路径、源码版本指纹、维护 CLI 和文档。迁移完成后清除旧源码及对应旧字节码，不用一串空转发文件保留内部旧布局；确有外部兼容契约时才保留适配入口并说明原因。
 - 结构整理优先保留既有行为、流水线注册名称、参数、事件和派生数据 schema。验证普通包导入、脚本直接启动、内置 Python/AgentServer 和历史数据读取；同步 beta 时做目标路径检查、备份与 SHA 核对，禁止通过启动客户端完成复制。
-- 客户端打包和 beta 同步的 `data/` 直接复制 `idols_cards.json`、`battle_buff_templates.json`、`produce_reward_rules.json` 和 `produce_battle_rules.json`；内置初始数据库通过 `tools/build_produce_resources.py --databases-only` 生成，连同来源、许可证及校验清单存入 `data/bundled/`。首次启动按事务安装到 `data/`，已有资源安装清单时保留当前数据库。技能卡、饮料、P 道具与支援卡数据库及图标都可通过“一键培育”的“更新数据库和素材”任务更新，无需客户端发版；原始图库通过任务下载。源码运行中的云端资源副本与 `data/` 整目录不得直接覆盖到 beta。支援卡写在 `produce_reward_items.json` 的 `support_cards` 中，由 `SupportCards.py` 直接读取中日文名称与别名。
+- 客户端打包和 beta 同步的 `data/` 直接复制 `idols_cards.json`、`battle_buff_templates.json`、`produce_reward_rules.json`、`produce_battle_rules.json`；ONNX 独立分发构建（`ONNX_EXTERNAL=true`）只打包适配代码、版本锁、公钥与验签依赖，不把模型、原生核心或已安装组件复制到客户端；内置初始数据库通过 `tools/build_produce_resources.py --databases-only` 生成，连同来源、许可证及校验清单存入 `data/bundled/`。首次启动按事务安装到 `data/`，已有资源安装清单时保留当前数据库。技能卡、饮料、P 道具与支援卡数据库及图标都可通过“一键培育”的“培育资源管理”任务更新，无需客户端发版；原始图库通过任务下载。源码运行中的云端资源副本与 `data/` 整目录不得直接覆盖到 beta。支援卡写在 `produce_reward_items.json` 的 `support_cards` 中，由 `SupportCards.py` 直接读取中日文名称与别名。
 
 ## MaaFramework 流水线规则
 
@@ -154,6 +154,14 @@ git diff --check
 
 ## 测试与验证
 
+### ONNX 试镜专项
+
+完整模式可选实验性 ONNX 试镜策略，课程沿用流派策略。修改版本锁或打包流程时按[独立组件发布](docs/zh_cn/培育资源更新.md#onnx-独立组件发布)核对六个平台的原生库、双模型自检及双渠道版本。全新安装和重启复用在 Lab 隔离目录验证，区分 Mirror 酱下载成功和回退 CF。实机连续完成与中断恢复分别验收。
+
+处理 GakumasCLI／GKMSUINet 状态同步、执行控制或续跑时，先读 [接入计划的当前阶段](docs/zh_cn/GakumasCLI接入计划.md#当前阶段)。当前暂停以实机报错为驱动的修补。收到“继续”时按计划从首个未验收阶段接续，先用 Lab 和 beta 现有记录离线复现，不启动培育或消耗 AP。禁止按单张牌、单个 OCR 错字或单局结果堆补丁。下文的长流程验证安排在离线验收通过后。此专项不改变其他任务的测试要求。
+
+### 通用检查
+
 根目录 `tests/` 用于临时本地测试，已加入 `.gitignore`，不应提交。每次使用完毕后删除整个 `tests/` 目录（包括测试文件、缓存和生成产物）；删除前核对目标路径为当前仓库的 `tests/`。
 
 培育实验与回归测试已迁至相邻 `MaaGakumasuLab`，客户端 CI 不依赖这些文件；新增实验产物放在 Lab 的 `debug/` 独立任务目录。
@@ -170,6 +178,7 @@ git diff --check
 
 ## 协作注意事项
 
+- 所有改动先交给用户审阅。只有用户明确授权提交本次改动后，才可创建或修改 Git 提交；实施、测试、同步 beta 或「继续」均不代表提交授权。推送也须取得用户明确授权。
 - 不要回退用户已有修改。当前工作区若有不相关改动，保持原样。
 - 不要在未确认的情况下调整发布、安装、依赖打包或 Mirror 酱相关配置。
 - 不要把 README 中标注为测试阶段的自动培育描述成稳定功能。

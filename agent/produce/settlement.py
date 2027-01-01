@@ -209,6 +209,13 @@ class SettlementReadings:
                 continue
             if key in ATTRIBUTES and event["kind"] != "settlement_observation":
                 continue
+            # 旧回放保留了标签原文。重新汇总时同样排除把任务说明当作标题的读数。
+            evidence = item.get("evidence")
+            if key in ("score", "rank") and evidence and all(
+                isinstance(e, dict) and e.get("method") in ("below_label", "right_of_label")
+                and e.get("tokens") and not label_match(e["tokens"][0], key) for e in evidence
+            ):
+                continue
             self.observations[key].append({**item, "event_id": event.get("event_id")})
 
     def summarize(self, bindings):
@@ -256,7 +263,11 @@ def eligible(tokens):
 
 
 def label_match(token, field):
-    return re.fullmatch(LABELS[field] + r"\s*[:：]?\s*(.*?)", text_value(token["text"]), re.IGNORECASE)
+    match = re.fullmatch(LABELS[field] + r"\s*[:：]?\s*(.*?)", text_value(token["text"]), re.IGNORECASE)
+    # 评价标题只允许独立出现或直接跟对应读数，任务进度句不能借用邻近数字。
+    if match and field in ("score", "rank") and match[1] and parsed_value(match[1], field) is None:
+        return None
+    return match
 
 
 def combine_rank(tokens):
@@ -362,20 +373,27 @@ def final_evaluation_panel(tokens, read_ocr=None):
     return result
 
 
+def parameter_icons(match_templates, definitions=PARAMETER_ICONS):
+    """三个属性图标须各自唯一且位于同一行。"""
+    hits = {}
+    for key, definition in definitions.items():
+        # Maa 的 all_results 包含低分候选，只在达标的图标中判断唯一性。
+        matches = [hit for hit in match_templates(definition) if hit["score"] >= definition["threshold"]]
+        if len(matches) != 1:
+            return None
+        hits[key] = matches[0]
+    ys = [hit["box"][1] for hit in hits.values()]
+    return hits if max(ys) - min(ys) <= 5 else None
+
+
 def parameter_panel(tokens, read_ocr, match_templates):
     # 只有出现疑似三维数字行时，才尝试匹配三个小属性图标。
     if not read_ocr or not match_templates or not any(
         630 <= item["box"][1] <= 755 and re.fullmatch(r"[0-9][0-9,\s]+", text_value(item["text"])) for item in eligible(tokens)
     ):
         return None
-    hits = {}
-    for key, definition in PARAMETER_ICONS.items():
-        # Maa 的 all_results 包含低分候选，只在达标的图标中判断唯一性。
-        matches = [hit for hit in match_templates(definition) if hit["score"] >= definition["threshold"]]
-        if len(matches) != 1:
-            return None
-        hits[key] = matches[0]
-    if max(hit["box"][1] for hit in hits.values()) - min(hit["box"][1] for hit in hits.values()) > 5:
+    hits = parameter_icons(match_templates)
+    if not hits:
         return None
     result = {key: unknown("not_on_parameter_panel") for key in FIELDS}
     for key, hit in hits.items():

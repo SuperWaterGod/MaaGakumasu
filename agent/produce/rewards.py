@@ -39,12 +39,15 @@ def orange_mask(array):
     return (array[:, :, 0] > 230) & (array[:, :, 1] > 105) & (array[:, :, 1] < 200) & (array[:, :, 2] < 135)
 
 
-def components(mask):
+def components(mask, *, labels=None):
+    """枚举前景连通域。按需标号，供数字紧框排除相邻笔画。"""
+    label = 0
     mask = mask.copy()
     height, width = mask.shape
     for y, x in zip(*np.nonzero(mask)):
         if not mask[y, x]:
             continue
+        label += 1
         stack = [(y, x)]
         mask[y, x] = False
         left = right = x
@@ -52,6 +55,8 @@ def components(mask):
         count = 0
         while stack:
             cy, cx = stack.pop()
+            if labels is not None:
+                labels[cy, cx] = label
             left, right = min(left, cx), max(right, cx)
             top, bottom = min(top, cy), max(bottom, cy)
             count += 1

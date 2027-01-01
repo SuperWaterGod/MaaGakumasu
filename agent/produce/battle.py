@@ -10,8 +10,8 @@ from utils.task_control import wait_running, click_running
 from maa.agent.agent_server import AgentServer
 
 from .state import selected_card
-from .capture import DecisionCapture, produce_fast_mode, produce_battle_rules_enabled
-from .sessions import SESSIONS
+from .capture import DecisionCapture, produce_fast_mode, produce_onnx_enabled, produce_onnx_fallback, produce_battle_rules_enabled
+from .sessions import SESSIONS, save_json
 from .battle_policy import possible_item_uses, choose_battle_action, choose_retrieved_card
 
 
@@ -43,6 +43,9 @@ class ProduceCardsAuto(CustomAction):
     # 阈值常量
     CLICK_DELAY = 0.3
     TIME_OUT = 15.0
+    # 可由离线验收入口注入；正常任务按本场设置建立独立会话。
+    model_factory = None
+    _onnx = False
 
     # 卡牌Y轴位置边界（超出范围视为识别异常，不点击）
     CARD_Y_MIN = 840
@@ -57,6 +60,8 @@ class ProduceCardsAuto(CustomAction):
         self._pending_after = None
         self._battle_id = None
         self._last_wait_image = None
+        self._wait_ready = False
+        self._model_choice = None
         self._frame_observed_at_ns = None
         self._read_ahead_enabled = False
         self._profile = None
@@ -78,21 +83,30 @@ class ProduceCardsAuto(CustomAction):
         context: Context,
         argv: CustomAction.RunArg,
     ) -> bool:
-        self._context = context
         entry = getattr(argv, "node_name", None)
-        fast = entry != "IdolRoadAuto" and produce_fast_mode(context)
-        self._read_ahead_enabled = not fast and entry != "IdolRoadAuto"
-        session = None if fast else SESSIONS.get(context)
+        produce = entry != "IdolRoadAuto"
+        fast = produce and produce_fast_mode(context)
+        session = SESSIONS.get(context) if produce and not fast else None
+        requested = produce and produce_onnx_enabled(context)
+        previous = session["state"].get("simple_battle") if requested and session else None
+        self._onnx = requested and not previous
+        self._context = context
+        self._read_ahead_enabled = produce and not fast
+        if self._onnx and not session:
+            context.tasker.post_stop()
+            logger.error("ONNX 缺少完整培育会话，已停止以避免误操作")
+            return False
         self._capture = None
         if not fast:
             self._capture = session["capture"] if session else DecisionCapture.from_config({
                 "mode": "agent_actions", "action": "ProduceCardsAuto", "entry": entry,
                 "coverage": "single_action_invocation", "policy": "existing_auto", "game_action_confirmation": "unknown",
             }, console=logger.info, context=context)
-        self._profile = self._capture.battle_profile if session and entry != "IdolRoadAuto" else None
+        rules = bool(session and previous != "game" and produce_battle_rules_enabled(context))
+        self._profile = self._capture.battle_profile if rules else None
         final_round = 2 if session and session["state"]["bindings"].get("difficulty") == "本战" else 3
         self._hif_final = bool(session and session.get("hif_exam_round", session["state"].get("hif_exam_round")) == final_round)
-        self._rules_without_profile = bool(not self._profile and session and entry != "IdolRoadAuto" and produce_battle_rules_enabled(context))
+        self._rules_without_profile = rules and not self._profile
         self._peak_multiplier = 0
         self._last_drink_window = None
         self._failed_drink_window = None
@@ -103,11 +117,14 @@ class ProduceCardsAuto(CustomAction):
         notice = None
         if self._profile:
             self._read_ahead_enabled = False
-            notice = f"[color:DeepSkyBlue]战斗规则－启用「{self._profile['effect']}」[/color]"
+            policy = "ONNX 试镜 · 其他场次使用流派策略" if self._onnx else "流派策略"
+            notice = f"[color:DeepSkyBlue]战斗规则－{policy}「{self._profile['effect']}」[/color]"
         elif self._rules_without_profile:
             notice = "[color:orange]战斗规则未匹配，本场优先游戏推荐，保留饮料[/color]"
-        elif session and entry != "IdolRoadAuto":
+        elif session:
             notice = "[color:DeepSkyBlue]战斗规则未启用，本场使用游戏推荐、单张及超时兜底出牌[/color]"
+        if previous:
+            logger.info("本场继续原策略，下场试镜再尝试 ONNX")
         if notice:
             context.run_action("ProduceResourceWarning", pipeline_override={
                 "ProduceResourceWarning": {"focus": {"Node.ActionNode.Succeeded": notice}},
@@ -115,7 +132,12 @@ class ProduceCardsAuto(CustomAction):
         self._battle_id = self._record("battle_invocation_start", node=getattr(argv, "node_name", None))
         reason = "action_returned"
         try:
-            return self._run(context, argv)
+            return self._run(context, session, SESSIONS.pointer(context) if fast else None)
+        except TimeoutError as exc:
+            reason = "battle_wait_timeout"
+            logger.warning(f"战斗等待超时，保留现场：{exc}")
+            context.tasker.post_stop()
+            return False
         except Exception:
             reason = "action_exception"
             raise
@@ -153,9 +175,12 @@ class ProduceCardsAuto(CustomAction):
             return
         self._active_decision = None
         try:
+            if rule_id == "gkmsuinet" and self._model_choice:
+                data["policy_choice"] = self._model_choice
             self._active_decision = self._record(
                 "decision_before", image, save_frame=True, operation=kind, candidates=card_candidates(results),
-                source="battle_rules" if rule_id else "existing_auto", frame_observed_at_ns=self._frame_observed_at_ns,
+                source="gkmsuinet" if rule_id == "gkmsuinet" else "battle_rules" if rule_id else "existing_auto",
+                frame_observed_at_ns=self._frame_observed_at_ns,
                 **({"rule_id": rule_id} if rule_id else {}), **data,
             )
             self._flush_decision(self._active_decision)
@@ -183,24 +208,218 @@ class ProduceCardsAuto(CustomAction):
         self._flush_decision()
         logger.info("战斗－退出出牌（未检测到体力标志）")
 
-    def _run(self, context: Context, argv: CustomAction.RunArg) -> bool:
-        self._wait_until_playable(context)
-        if context.tasker.stopping:
+    def _run(self, context, session, fast_pointer):
+        state = session["state"] if session else {}
+        restoring = bool((state.get("onnx_exam") or {}).get("attempt"))
+        # 切换前只观察。精简模式不加载完整会话，已有索引时也按续跑复核。
+        resume = bool(state.get("onnx_exam") or state.get("simple_battle") or (fast_pointer and fast_pointer.exists()))
+        if not self._wait_until_playable(context, 2 if resume else 1, observe_only=resume) or context.tasker.stopping:
             return True
-        if getattr(argv, "node_name", None) == "IdolRoadAuto" or (
-            self._profile is None and (produce_fast_mode(context) or not produce_battle_rules_enabled(context))
-        ):
-            self._use_opening_drinks(context)
-        else:
+        if self._profile or self._rules_without_profile or self._onnx:
             self._record("battle_entry")
+        if self._onnx or (self.model_factory and self._profile):
+            self._reset_window()
+            try:
+                outcome = self._model_loop(context)
+            finally:
+                if self._onnx and self._capture and self._capture.battle_vision:
+                    self._capture.battle_vision.hand_icons = None
+            if outcome is None and (restoring or getattr(self.model_factory, "pause_on_conflict", False) is True):
+                logger.warning("试镜模型－未确认接管，保留当前画面")
+                outcome = False
+            if outcome in ("game", "rules"):
+                if context.tasker.stopping:
+                    return True
+                try:
+                    outcome = None if self._switch_policy(context, outcome) else False
+                except Exception as exc:
+                    logger.warning(f"ONNX 兜底切换失败：{exc}")
+                    outcome = False
+            if outcome is not None:
+                if outcome is False and not context.tasker.stopping:
+                    # 避免外层流水线重新命中出牌节点，在动作回调内不等待自身停止。
+                    logger.warning("试镜模型－停止任务以避免重复操作")
+                    context.tasker.post_stop()
+                return outcome
+        rules = self._profile or self._rules_without_profile
+        # 首次简单策略输入前才放弃模型关联。保留历史文件，重启也沿用本场策略。
+        if session:
+            state.pop("onnx_exam", None)
+            state["simple_battle"] = "rules" if rules else "game"
+            SESSIONS.persist(session)
+        elif fast_pointer:
+            save_json(fast_pointer, {"simple_battle": "game"})
         self._reset_window()
-        return self._play_loop(context)
+        if rules or self._use_opening_drinks(context):
+            self._play_loop(context)
+        if not context.tasker.stopping:
+            if session:
+                SESSIONS.end_battle(session)
+            elif fast_pointer:
+                fast_pointer.unlink(missing_ok=True)
+        return True
+
+    def _switch_policy(self, context, fallback):
+        """仅本场切换。复核期间只截图，不点击弹窗或重发模型动作。"""
+        session = SESSIONS.get(context)
+        if not session or session.get("manual_audition"):
+            return False
+        if not self._wait_until_playable(context, 2, observe_only=True) or context.tasker.stopping:
+            logger.warning("ONNX 兜底－未确认可出牌画面，保留现场")
+            return False
+        self._flush_decision()
+        self._record("onnx_fallback", strategy=fallback)
+        policy = "游戏推荐" if fallback == "game" else "流派策略"
+        logger.warning(f"ONNX 失效，本场改用{policy}")
+        if fallback == "game":
+            self._profile = None
+            self._rules_without_profile = False
+            self._read_ahead_enabled = True
+        return True
+
+    def _model_loop(self, context):
+        """None 表示非接管场次，game / rules 表示本场交接策略，False 必须停止。"""
+        pilot = None
+
+        def failure():
+            if pilot is not None and pilot.pending is not None:
+                return False
+            if not self._onnx:
+                return None
+            session = SESSIONS.get(context)
+            if pilot is None and session and (session["state"].get("onnx_exam") or {}).get("attempt"):
+                return False
+            fallback = produce_onnx_fallback(context)
+            return False if fallback == "stop" else fallback
+
+        try:
+            if self.model_factory:
+                trial = self.model_factory(context)
+            else:
+                from .cli_live import create_trial
+
+                trial = create_trial(context, SESSIONS.get(context), self._last_wait_image)
+            if trial is None:
+                return None
+            pilot, read, result_seen = trial
+            self._wait_ready = False
+
+            def finish():
+                pilot.finish()
+                if self._onnx and pilot.reason != "战斗结束":
+                    logger.warning(f"ONNX 结算回执未通过：{pilot.reason}")
+                    return False
+                if session := SESSIONS.get(context):
+                    SESSIONS.end_battle(session)
+                self._log_battle_exit(context)
+                return True
+
+            waiting_result = False
+            deadline = time.monotonic() + self.TIME_OUT
+            while not context.tasker.stopping:
+                if time.monotonic() >= deadline:
+                    # 退场动画可能恰好在最后一次轮询后结束。只接受新截图的结算证据。
+                    if pilot.pending and result_seen(context.tasker.controller.post_screencap().wait().get()):
+                        return finish()
+                    logger.warning(f"试镜模型－{pilot.wait_reason}，等待超时")
+                    return failure()
+                # 等待结束时已确认的画面只作一次首样，第二样仍须独立截图。
+                sampled = time.monotonic()
+                if self._wait_ready and 0 <= time.time_ns() - self._frame_observed_at_ns <= 500_000_000:
+                    image = self._last_wait_image
+                else:
+                    image = context.tasker.controller.post_screencap().wait().get()
+                    self._frame_observed_at_ns = time.time_ns()
+                    ready = context.run_recognition("ProduceRecognitionSkipRound", image) if image is not None else None
+                    if not ready or not ready.hit:
+                        image = None
+                self._wait_ready = False
+                if image is None:
+                    try:
+                        playable = self._wait_until_playable(context)
+                    except TimeoutError:
+                        # 回到模型循环，超时前最后复核一次结算。
+                        continue
+                    if not playable:
+                        if context.tasker.stopping:
+                            return True
+                        if result_seen(self._last_wait_image):
+                            return finish()
+                        # 连续两帧退出战斗后跳过末回合动画。只延长一次，点击不算动作回执。
+                        if pilot.pending and len(pilot.shadow.frame.remaining) == 1:
+                            if not waiting_result:
+                                waiting_result = True
+                                deadline = time.monotonic() + self.TIME_OUT
+                            if self._last_wait_image is not None and not context.tasker.stopping and time.monotonic() < deadline:
+                                context.run_action("Click_1")
+                    continue
+                detail = context.run_recognition("ProduceRecognitionCards", image)
+                results = detail.all_results if detail and detail.hit else ()
+                candidates = card_candidates(results)
+                observed = read(image, candidates)
+
+                def send(kind, target):
+                    if kind == "retry_card":
+                        x, y, w, h = target["box"]
+                        if not click_running(context.tasker, x + w // 2, y + h // 2):
+                            raise InterruptedError("原动作补点失败")
+                        logger.info("ONNX 原手牌仍可用，补点一次并等待原动作回执")
+                        return
+                    current = None
+                    if self._capture:
+                        current = self._capture.read_battle(image, candidates, context=context, current=observed)
+                    self._model_choice = pilot.policy_choice
+                    try:
+                        return self._send_model_action(context, image, results, current or observed, kind, target)
+                    finally:
+                        self._model_choice = None
+
+                opening = pilot.build is not None
+                outcome = pilot.feed(observed, send)
+                if outcome == "sent" or (opening and pilot.build is None):
+                    waiting_result = False
+                    deadline = time.monotonic() + self.TIME_OUT
+                if outcome in ("rules", "blocked"):
+                    logger.warning(f"试镜模型－{pilot.reason}")
+                    return failure() if self._onnx or outcome == "rules" else False
+                delay = self.CLICK_DELAY - (time.monotonic() - sampled)
+                if outcome == "wait" and delay > 0 and not wait_running(context.tasker, delay):
+                    return True
+            return True
+        except Exception as exc:
+            logger.warning(f"试镜模型－{exc}")
+            return failure()
+
+    def _send_model_action(self, context, image, results, observed, kind, target):
+        """复用正式出牌及弹窗处理，回传饮料选牌结果。"""
+        if context.tasker.stopping:
+            raise InterruptedError("任务已停止")
+        reason = "GKMSUINet"
+        if kind == "play_card":
+            uses = possible_item_uses(self._profile, observed, target)
+            self._play_a_card(context, target["box"], image, results, reason, rule_id="gkmsuinet", item_uses=uses)
+        elif kind == "use_drink_task":
+            turns = observed["battle_state"]["fields"]["turns_remaining"]["value"]
+            self._last_drink_window = turns, tuple((b["slot"], b["identity"]["catalog_id"]) for b in observed["drinks"])
+            effect = (target["identity"].get("reference_effect_dsl") or {}).get("actions")
+            role = self._profile["drink_effects"].get(effect)
+            choice = {"reason": reason, "rule_id": "gkmsuinet"}
+            if self._use_drink(context, image, results, choice, target, observed, model_role=role):
+                if role:
+                    self._used_drink_rules.add(role)
+                if role == "extra":
+                    self._extra_drink_turn = turns
+                return observed.get("selected_card")
+        elif kind == "end":
+            self._skip_round(context, image, results, reason, rule_id="gkmsuinet")
+        else:
+            raise ValueError("模型操作类型无效")
 
     def _use_opening_drinks(self, context):
         """开局按瓶数连续使用第一格的饮料。"""
-        image = context.tasker.controller.post_screencap().wait().get()
-        if context.tasker.stopping:
-            return True
+        image = self._last_wait_image
+        if context.tasker.stopping or image is None:
+            return False
         self._frame_observed_at_ns = time.time_ns()
         reco_detail = context.run_recognition("ProduceCheckDrinkButton", image)
         hit_count = len(reco_detail.filtered_results) if reco_detail else 0
@@ -209,13 +428,16 @@ class ProduceCardsAuto(CustomAction):
         for _ in range(hit_count):
             self._begin_decision("use_drink_task", image, reason="existing_use_all_drinks", drink_slot=1)
             if context.tasker.stopping:
-                return True
+                return False
             task = context.run_task("ProduceUseDrink")
             if not (task and task.status.succeeded) and not context.tasker.stopping:
                 task = self._retry_drink(context, image)
             playable = self._wait_until_playable(context, 2)
             self._finish_decision(playable, framework_action_succeeded=bool(task and task.status.succeeded))
+            if not playable:
+                return False
             image = self._last_wait_image
+        return True
 
     def _play_loop(self, context):
         while True:
@@ -236,8 +458,6 @@ class ProduceCardsAuto(CustomAction):
                 if context.tasker.stopping:
                     return True
                 self._record("battle_exit_observation", reason="health_flag_not_detected")
-                if self._profile and (session := SESSIONS.get(context)):
-                    session["battle_exit_seen"] = True
                 self._log_battle_exit(context)
                 break
 
@@ -276,15 +496,7 @@ class ProduceCardsAuto(CustomAction):
                     self._play_a_card(context, best_box, image, results, "only_available_card")
                 # 没有可用牌时，先判断是否处于出牌场景，确认处于出牌场景后，再跳过回合
                 elif useless > 0 and suggestions == 0 and cards == 0:
-                    self._begin_decision("skip_round", image, results, reason="no_available_cards")
-                    if not (self._capture and self._capture.merged_console_enabled):
-                        logger.warning("战斗 - 无可用牌，跳过回合")
-                    if context.tasker.stopping:
-                        return True
-                    context.run_task("ProduceRecognitionSkipRound")
-                    playable = self._wait_until_playable(context)
-                    self._finish_decision(playable)
-                    self._reset_window()
+                    self._skip_round(context, image, results, "no_available_cards")
                 elif timed_out and self.CARD_Y_MIN <= best_box[1] <= self.CARD_Y_MAX:
                     logger.warning("检测超时" + (f"｜{self._policy_notice}" if self._profile and self._policy_notice else ""))
                     self._play_a_card(context, best_box, image, results, "timeout_detector_confidence")
@@ -293,19 +505,21 @@ class ProduceCardsAuto(CustomAction):
                 self._prepare_battle(image, ())
                 reco_detail = context.run_recognition("ProduceRecognitionNoCards", image)
                 if reco_detail and reco_detail.hit:
-                    self._begin_decision("skip_round", image, reason="no_cards_ocr")
-                    if not (self._capture and self._capture.merged_console_enabled):
-                        logger.info("战斗 - 无手牌，跳过回合")
-                    if context.tasker.stopping:
-                        return True
-                    context.run_task("ProduceRecognitionSkipRound")
-                    playable = self._wait_until_playable(context)
-                    self._finish_decision(playable)
-                    self._reset_window()
+                    self._skip_round(context, image, (), "no_cards_ocr")
 
             if not wait_running(context.tasker, self.CLICK_DELAY):
                 return True
         return True
+
+    def _skip_round(self, context, image, results, reason, *, rule_id=None):
+        self._begin_decision("skip_round", image, results, reason=reason, rule_id=rule_id)
+        if not rule_id and not (self._capture and self._capture.merged_console_enabled):
+            logger.info("战斗 - 无可用手牌，跳过回合")
+        if context.tasker.stopping:
+            return
+        context.run_task("ProduceRecognitionSkipRound")
+        self._finish_decision(self._wait_until_playable(context))
+        self._reset_window()
 
     def _notice_policy(self, message):
         if self._policy_notice != message:
@@ -341,7 +555,7 @@ class ProduceCardsAuto(CustomAction):
             return True
         if action == "fallback":
             # 发牌动画中可能先出现跳过按钮，再出现完整牌名。仅在本次出牌窗口内补读一次。
-            if self._profile.get("scenario") == "HIF" and not self._retried_policy and time.time() - self.start_time < self.TIME_OUT:
+            if not self._retried_policy and time.time() - self.start_time < self.TIME_OUT:
                 self._retried_policy = True
                 wait_running(context.tasker, self.CLICK_DELAY)
                 return True
@@ -382,14 +596,14 @@ class ProduceCardsAuto(CustomAction):
         ready = context.run_recognition("ProduceRecognitionSkipRound", current)
         if not (ready and ready.hit):
             return False
-        if "slot" not in target:
+        if target is not None and "slot" not in target:
             detail = context.run_recognition("ProduceRecognitionCards", current)
             card = selected_card(card_candidates(detail.all_results), target["box"]) if detail and detail.hit else None
             if not card or not card["available"]:
                 return False
-        return self._capture.verify_battle_target(current, state, target, context=context)
+        return ready if self._capture.verify_battle_target(current, state, target, context=context) else False
 
-    def _use_drink(self, context, image, results, choice, bottle, observation=None):
+    def _use_drink(self, context, image, results, choice, bottle, observation=None, *, model_role=None):
         """选择当前瓶位，确认弹窗后结束这次操作。"""
         self._begin_decision("use_drink_task", image, results, reason=choice["reason"], rule_id=choice["rule_id"], drink_slot=bottle["slot"])
         x, y, w, h = bottle["box"]
@@ -409,7 +623,8 @@ class ProduceCardsAuto(CustomAction):
             logger.warning(f"饮料－第{bottle['slot']}格 {name} 使用未确认")
         elif succeeded:
             logger.info(f"战斗 - 第{bottle['slot']}格使用饮料[{name}]｜{choice['reason']}")
-        selection_role = choice["rule_id"] if succeeded and choice["rule_id"] in ("hold_card", "retrieve_card") else None
+        role = model_role or choice["rule_id"]
+        selection_role = role if succeeded and role in ("hold_card", "retrieve_card") else None
         playable = (self._wait_until_playable(context, 2, drink_selection=selection_role, observation=observation)
                     if selection_role else self._wait_until_playable(context, 2))
         self._finish_decision(playable, framework_action_succeeded=succeeded)
@@ -481,7 +696,9 @@ class ProduceCardsAuto(CustomAction):
         cards = label_counts["cards"]
         return suggestions, useless, cards, suggestions_box, best_box
 
-    def _play_a_card(self, context: Context, box: list, image=None, results=(), reason="unspecified", *, rule_id=None, item_uses=None) -> bool:
+    def _play_a_card(
+        self, context: Context, box: list, image=None, results=(), reason="unspecified", *, rule_id=None, item_uses=None,
+    ) -> bool:
         """
         出牌并处理移动卡牌界面
 
@@ -525,7 +742,8 @@ class ProduceCardsAuto(CustomAction):
         # 等待回到可出牌状态后，重置计时
         if not wait_running(tasker, 1):
             return False
-        playable = self._wait_until_playable(context)
+        # 模型可能在同回合紧接着出牌或用瓶，沿用用瓶流程的连续可操作确认。
+        playable = self._wait_until_playable(context, 2 if rule_id == "gkmsuinet" else 1)
         self._finish_decision(playable, selection_click_seconds=elapsed)
         self._reset_window()
 
@@ -537,10 +755,11 @@ class ProduceCardsAuto(CustomAction):
 
         words = ("保留",) if role == "hold_card" else ("移動", "移动", "移動する", "移至手牌", "手札に移動")
         title = context.run_recognition("ProduceRecognitionChooseMoveCards", image)
-        if not (title and title.hit):
+        model = self._model_choice is not None
+        if not model and not (title and title.hit):
             title = context.run_recognition_direct(JRecognitionType.OCR, JOCR(roi=[0, 90, 720, 310], expected=list(words)), image)
         confirm = context.run_recognition("ProduceMoveCards", image)
-        if not (confirm and confirm.hit):
+        if not model and not (confirm and confirm.hit):
             confirm = context.run_recognition_direct(JRecognitionType.OCR, JOCR(
                 roi=[120, 1100, 480, 180], expected=[f"^{word}$" for word in words]), image)
         if selected == "confirmed":
@@ -560,16 +779,27 @@ class ProduceCardsAuto(CustomAction):
         candidates = reader.icons.scan(image, "move_cards", allow_unverified_variant=True) if reader and reader.icons else []
         choice = None
         if candidates and capture.selection:
-            if role == "retrieve_card" and observation:
+            if role == "retrieve_card" and observation and self._profile:
                 choice = choose_retrieved_card(candidates, capture.selection, self._profile, observation)
             if not choice:
                 choice = capture.selection.choose(candidates, "battle_select")
         self._record("move_cards_screen", image=image, save_frame=True, decision_id=self._active_decision,
                      operation="move_cards", card_operation=role)
-        box = (choice or (candidates[0] if candidates else {})).get("box")
+        choice = choice or (candidates[0] if candidates else {})
+        box = choice.get("box")
+        if model and not box:
+            return False
         point = [box[0] + box[2] // 2, box[1] + box[3] // 2] if box else [140, 450]
         if not click_running(context.tasker, *point):
             return False
+        if model and role == "hold_card" and observation is not None and capture.selection:
+            # 版本未确认时只传身份，回执再按可选牌区消歧。
+            cid = choice.get("catalog_id")
+            ids = [cid] if cid else capture.selection.skill_versions.get(choice.get("base_name"), ())
+            keys = {(k["id"], k["upgradeCount"] if cid else None)
+                    for i in ids for k in capture.selection.rows[i]["game_keys"] if k["table"] == "ProduceCard"}
+            if len(keys) == 1:
+                observation["selected_card"] = keys.pop()
         self._record("move_cards_input", decision_id=self._active_decision, point=point, click_index=1)
         return True
 
@@ -637,79 +867,59 @@ class ProduceCardsAuto(CustomAction):
 
     @staticmethod
     def _is_playing_card(context: Context, image=None) -> bool:
-        """
-        判断是否处于出牌场景
-
-        Args:
-            context: maa的Context类
-            image: 截图
-
-        Returns:
-            bool: 如果处于出牌场景，返回True；否则返回False。
-        """
         if image is None:
             image = context.tasker.controller.post_screencap().wait().get()
+        detail = context.run_recognition("ProduceRecognitionHealthFlag", image) if image is not None else None
+        return bool(detail and detail.hit)
 
-        reco_detail = context.run_recognition("ProduceRecognitionHealthFlag", image)
-        if reco_detail and reco_detail.hit:
-            return True
-        # 调试示例：识别移动卡牌页面。
-        # 检查识别是否命中。
-        # 命中时返回成功。
-        return False
-
-    def _wait_until_playable(self, context: Context, confirmation_count=1, *, drink_selection=None, observation=None):
-        """
-        等待直到处于可出牌状态
-
-        Args:
-            context: maa的Context类
-            confirmation_count：重复核对的次数，用来应对识别对象一闪而过的假True情况（主要存在于喝饮料的时候）
-
-        Returns:
-            bool: 处于出牌场景时，返回True；不处于出牌场景时，返回False
-        """
+    def _wait_until_playable(self, context: Context, confirmation_count=1, *, drink_selection=None, observation=None, observe_only=False):
+        """连续确认可操作后返回真，退场或中止返回假。超时单独上报，不能作为退场证据。"""
+        self._wait_ready = False
         count_playable = 0
         count_exit = 0
         read_ahead_done = False
         selected = None
         deadline = time.monotonic() + self.TIME_OUT
         while not context.tasker.stopping:
+            if time.monotonic() >= deadline:
+                raise TimeoutError("未确认可出牌或退场")
             image = context.tasker.controller.post_screencap().wait().get()
             self._last_wait_image = image
             self._frame_observed_at_ns = time.time_ns()
 
-            if drink_selection and image is not None:
+            if image is None:
+                count_playable = count_exit = 0
+                if not wait_running(context.tasker, self.CLICK_DELAY):
+                    return False
+                continue
+            if drink_selection:
                 panel = self._drink_selection_panel(context, image, drink_selection, selected, observation)
                 if panel is not None:
                     selected = panel
                     count_playable = count_exit = 0
-                    if time.monotonic() >= deadline or not wait_running(context.tasker, self.CLICK_DELAY):
+                    if not wait_running(context.tasker, self.CLICK_DELAY):
                         return False
                     continue
 
             # 通过跳过回合按钮检测是否处于可出牌状态
             reco_detail = context.run_recognition("ProduceRecognitionSkipRound", image)
-            if reco_detail and reco_detail.hit:
+            ready = bool(reco_detail and reco_detail.hit)
+            health = (ready and not observe_only) or self._is_playing_card(context, image)
+            if ready and health:
                 count_playable += 1
                 if count_playable >= confirmation_count:
+                    self._wait_ready = True
                     return True
             else:
                 count_playable = 0
 
-            # 检测血条是否存在，如连续n次检查不到血条，则认为已退出出牌场景
-            # 如果识别时间太长，2次就够了，主要避免CLEAR效果遮住血条的情况
-            # 如果识别时间太短，导致提前出函数，CLEAR转PERFECT的那一回合出牌计时会差很远。如果出现这种情况，就设置为3次
-            reco_detail = context.run_recognition("ProduceRecognitionHealthFlag", image)
-            if not (reco_detail and reco_detail.hit):
-                count_exit += 1
-                if count_exit >= 2:
-                    return False
-            else:
-                count_exit = 0
+            # CLEAR 动画可能暂时遮住体力标志。
+            count_exit = 0 if ready or health else count_exit + 1
+            if count_exit >= 2:
+                return False
 
-            # 解决莫名其妙的误触问题
-            reco_detail = context.run_recognition("ProduceButton", image)
+            # 体力标志消失时先复核退场，避免通用按钮抢先翻过试镜排名页。
+            reco_detail = None if observe_only or count_exit else context.run_recognition("ProduceButton", image)
             handled = False
             if reco_detail and reco_detail.hit:
                 self._record("confirmation_task", decision_id=self._active_decision, task="ProduceButton")
@@ -719,14 +929,14 @@ class ProduceCardsAuto(CustomAction):
                 handled = True
 
             # 处理移动卡片界面
-            if self._handle_move_cards(context, image):
+            if not observe_only and self._handle_move_cards(context, image):
                 count_playable = 0
                 count_exit = 0
                 handled = True
 
             if handled:
                 read_ahead_done = False
-            elif not read_ahead_done and count_exit == 0 and self._read_ahead_enabled and self._capture:
+            elif not observe_only and not read_ahead_done and count_exit == 0 and self._read_ahead_enabled and self._capture:
                 detail = context.run_recognition("ProduceRecognitionCards", image)
                 if detail and detail.hit:
                     read_ahead_done = self._prepare_battle(image, detail.all_results)

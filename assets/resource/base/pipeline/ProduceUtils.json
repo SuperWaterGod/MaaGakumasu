@@ -571,8 +571,15 @@
     "next": [
       "ProduceSkipChatFlag",
       "ProduceShoppingCancelEdit",
-      "ProduceStaminaFullPopup"
+      "ProduceStaminaFullPopup",
+      "ProducePopupGone"
     ]
+  },
+  "ProducePopupGone": {
+    "recognition": "DirectHit",
+    "action": "DoNothing",
+    "pre_delay": 0,
+    "post_delay": 0
   },
   "ProduceShoppingCancelEdit": {
     "timeout": 4000,

@@ -469,3 +469,10 @@ config
 debug
 *.bat
 *.bak
+/assets/data/gkmsuinet/
+
+/assets/data/gkmsuinet-policy/
+/assets/resource/base/model/gkms_uinet.onnx
+/assets/resource/base/model/gkms_uinet_hif.onnx
+/assets/data/gkms-cli/
+/assets/data/gkmsuinet-policy.zip

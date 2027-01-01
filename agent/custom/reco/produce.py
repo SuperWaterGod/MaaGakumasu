@@ -254,7 +254,8 @@ class ProduceRuleChoice(CustomRecognition):
             session["shop_balance"] = actual
             policy = session["capture"].selection
             if pending["operation"] == "buy":
-                if target and (target.get("catalog_id") or target.get("base_name")):
+                # 已换出但未识别出牌名时，旧持牌下限不再可靠，按未知换出处理后再登记新牌。
+                if target is not None:
                     policy.apply_edit("exchange", target.get("catalog_id"), target.get("base_name"))
                 policy.acquired(pending["catalog_id"], pending.get("base_name"))
             elif target is not None:
@@ -307,9 +308,7 @@ class ProduceRuleChoice(CustomRecognition):
             kind = service["operation"]
             if kind in used or not 0 < service["price"] <= points:
                 continue
-            cards = [{"catalog_id": key} for key in sorted(policy.deck_copies) if policy.deck_copies[key] > 0]
-            known = policy.family_counts(policy.deck_copies)
-            cards.extend({"base_name": name} for name, count in policy.deck_families.items() if count > known[name])
+            cards = [candidate for candidate, _ in policy.holdings()]
             best = policy.choose(cards, kind, shop_estimate=True)
             if best:
                 action = "强化" if kind == "strengthen" else "删除"
@@ -490,10 +489,14 @@ class ProduceCardsFlagAuto(CustomRecognition):
         context: Context,
         argv: CustomRecognition.AnalyzeArg,
     ) -> Union[CustomRecognition.AnalyzeResult, Optional[RectType]]:
-        context.run_action("Click_1")
-        cards_reco_detail = context.run_recognition("ProduceRecognitionCards", argv.image)
-        health_reco_detail = context.run_recognition("ProduceRecognitionHealthFlag", argv.image)
-        if cards_reco_detail and cards_reco_detail.hit and health_reco_detail and health_reco_detail.hit:
-            return CustomRecognition.AnalyzeResult(box=[0, 0, 1, 1], detail={"detail": "识别到出牌场景"})
-        else:
-            return CustomRecognition.AnalyzeResult(box=None, detail={"detail": "未识别到选择场景"})
+        # 空手也能从跳过回合按钮进入，交给出牌动作统一复核。
+        health = context.run_recognition("ProduceRecognitionHealthFlag", argv.image)
+        if health and health.hit:
+            for node in ("ProduceRecognitionCards", "ProduceRecognitionSkipRound"):
+                detail = context.run_recognition(node, argv.image)
+                if detail and detail.hit:
+                    return CustomRecognition.AnalyzeResult(box=[0, 0, 1, 1], detail={"detail": "识别到出牌场景"})
+        # 培育动画由各入口末尾的 Click_1 兜底，偶像之路首次进场没有该节点。
+        if argv.node_name == "IdolRoadAuto":
+            context.run_action("Click_1")
+        return CustomRecognition.AnalyzeResult(box=None, detail={"detail": "未识别到出牌场景"})

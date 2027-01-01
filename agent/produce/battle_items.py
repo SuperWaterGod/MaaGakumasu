@@ -286,13 +286,14 @@ def _event_blocks(text):
     return tuple(blocks) if not depth and not text[start:].strip("; ") else (text,)
 
 
-def battle_item_conditions(selection, intrinsic_items=()):
-    """汇总已持有和已绑定偶像的初始道具；未核实强化时保留全部可能版本。"""
+def battle_item_conditions(selection, intrinsic_items=(), *, battle_inventory=None):
+    """编译道具规则；试镜显式传入本场库存，不读取培育奖励账本。"""
     thresholds = set()
     triggers = set()
     groups = {}
     unsupported = {}
-    for key in sorted(set(intrinsic_items) | set(selection.owned)):
+    confirmed = set(selection.owned) if battle_inventory is None else set(battle_inventory)
+    for key in sorted(set(intrinsic_items) | confirmed):
         row = selection.rows.get(key, {})
         if not key.startswith("p_item_") or row.get("mode") != "stage":
             continue
@@ -301,8 +302,11 @@ def battle_item_conditions(selection, intrinsic_items=()):
     items = {}
     automatic = {}
     for family, candidates in groups.items():
-        observed = [text for key, text in candidates if key in selection.owned]
+        observed = [text for key, text in candidates if key in confirmed]
         variants = sorted(set(observed or [text for _, text in candidates]))
+        if not variants or any(not text.strip() for text in variants):
+            unsupported[family] = variants
+            continue
         blocks = [_event_blocks(v) for v in variants]
         if len({len(block) for block in blocks}) != 1:
             unsupported[family] = variants

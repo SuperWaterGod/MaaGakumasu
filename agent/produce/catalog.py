@@ -20,6 +20,13 @@ def split_variant(text):
     return base, len(normalized) - len(base)
 
 
+def unique_card_prefix(identity):
+    """只接受查库已排除异名歧义的高置信前缀，不据此推断强化等级。"""
+    evidence = identity.get("prefix_evidence") or {}
+    return (identity.get("match_method") == "prefix" and bool(identity.get("database_card_id"))
+            and evidence.get("ambiguous") is False and (identity.get("ocr_confidence") or 0) >= .95)
+
+
 def translated_name(row):
     """读取数据库确认的汉化名称，补齐强化版缺失的加号。"""
     name = row.get("name_zh_cn")
@@ -57,8 +64,8 @@ class SkillCardCatalog:
             for game in card.get("game_keys", []):
                 if game.get("table") == "ProduceCard" and game.get("upgradeCount") == 0:
                     self.base_ids[game["id"]].add(card["id"])
-            names = [card["name"], *card.get("aliases", []), *aliases.get(str(card["id"]), [])]
-            for name in names:
+            names = [card["name"], translated_name(card), *card.get("aliases", []), *aliases.get(str(card["id"]), [])]
+            for name in dict.fromkeys(name for name in names if name):
                 base, plus = split_variant(name)
                 self.entries.append((base, plus, card))
                 self.exact_names.add(normalize_name(name))
@@ -100,6 +107,19 @@ class SkillCardCatalog:
             "candidate_margin": margin,
             "ambiguous": len(ranked) > 1,
         }
+
+    def match_hand(self, tokens, overlap):
+        """仅对试镜牌名候选逐项查库。保留未决前缀，供本场牌组继续核验。"""
+        identities = [self.match(t["text"], t["confidence"], allow_overlap=overlap) for t in tokens]
+        if not identities:
+            return self.match("")
+        valid = [i for i in identities if i.get("database_card_id")]
+        if valid:
+            exact = [i for i in valid if i.get("name_similarity") == 1]
+            identities = exact or valid
+            if len({i["database_card_id"] for i in identities}) > 1:
+                return self.match("")
+        return max(identities, key=lambda i: (i.get("name_similarity", 0), i["ocr_confidence"]))
 
     def match(self, text, ocr_confidence=1.0, *, allow_overlap=False, hand_title=False):
         normalized = normalize_name(text)
@@ -378,6 +398,12 @@ class RewardCatalog:
                         if identity["status"] != "matched" else "catalog_effect_missing", needs_full_ocr=not available,
                         effective_effect_confirmed=False)
         return identity
+
+    def exact_title(self, tokens, kind):
+        """试镜只接受名称栏完整命中且品类内唯一的库 ID，保留同名版本歧义。"""
+        keys = {f"{kind}_{row['id']:04d}" for token in tokens if token["confidence"] >= .9
+                for category, row in self.index.get(normalize_name(token["text"]), ()) if category == kind}
+        return next(iter(keys)) if len(keys) == 1 else None
 
     def match_tokens(self, tokens):
         ordered = sorted(tokens, key=lambda token: (token["box"][1], token["box"][0]))

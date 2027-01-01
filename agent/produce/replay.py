@@ -1,6 +1,7 @@
 """将单轮证据转换成可直接打开的培育回放。"""
 
 import os
+import math
 import base64
 from html import escape
 from string import Template
@@ -121,6 +122,39 @@ def observation_changes(observations, last_values):
     return readings
 
 
+def policy_probabilities(detail):
+    """按推理时的合法动作顺序显示概率，饮料索引映射回画面瓶位。"""
+    choice = detail.get("policy_choice")
+    if not isinstance(choice, dict):
+        return []
+    try:
+        legal, probs, slots = choice["legal"], choice["probs"], choice["slots"]
+        if (not all(isinstance(v, list) for v in (legal, probs, slots)) or choice["action"] not in legal
+                or any(type(p) not in (int, float) or not 0 <= p <= 1 for p in probs)
+                or not math.isclose(sum(probs), 1, abs_tol=1e-5)):
+            return []
+        cards = detail.get("cards") or []
+        drinks = drink_names(detail.get("drinks"))
+        choices = []
+        for action, p in zip(legal, probs, strict=True):
+            match action:
+                case ["play", i] if type(i) is int and i >= 0:
+                    name = cards[i].get("name") if i < len(cards) else None
+                    label = f"手牌 {i + 1} {name or '未识别'}"
+                case ["drink", i] if type(i) is int and i >= 0:
+                    slot = slots[i]
+                    label = f"饮料 {slot} {drinks.get(slot, '未识别')}"
+                case ["end"]:
+                    label = "跳过回合"
+                case _:
+                    return []
+            percent = "<0.01%" if 0 < p < .0001 else f"{p:.2%}"
+            choices.append(ReplayChoice(f"{label} · {percent}", action == choice["action"]))
+        return choices
+    except (KeyError, IndexError, TypeError, ValueError):
+        return []
+
+
 def battle_operation(row, following):
     detail = row["detail"]
     operation = detail.get("operation")
@@ -132,13 +166,17 @@ def battle_operation(row, following):
     subjects = (chosen,) if operation == "play_card" and chosen else ()
     title = "" if subjects else "牌名未识别" if operation == "play_card" else action
     facts = []
-    if detail.get("rule_id") and detail.get("reason"):
+    if (detail.get("rule_id") or detail.get("policy_choice")) and detail.get("reason"):
         facts.append(("选择依据", detail["reason"]))
     elif detail.get("reason") in REASONS:
         facts.append(("选择依据", REASONS[detail["reason"]]))
+    if detail.get("onnx_fallback"):
+        facts.append(("ONNX 回退", detail["onnx_fallback"]))
     if hand:
         facts.append(("当时手牌", [ReplayChoice(card.get("name") or "未识别", card is selected)
                                   for card in hand]))
+    if choices := policy_probabilities(detail):
+        facts.append(("ONNX 动作概率", choices))
     later = (following or {}).get("detail") or {}
     if operation == "use_drink_task":
         slot = detail.get("drink_slot", 1)

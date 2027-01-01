@@ -16,9 +16,9 @@ from importlib.metadata import version
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from produce.icons import BattleDrinkReader
+from produce import exam_vision
+from produce.icons import BattleDrinkReader, support_title_layers, support_upgrade_marker
 from produce.state import (
-    STANCE_NAMES,
     STATE_FIELDS,
     ANOMALY_FIELDS,
     PRODUCE_FRAME_SIZE,
@@ -26,6 +26,7 @@ from produce.state import (
     scale_box,
     lesson_turns,
     number_field,
+    enlarged_number,
     normalized_image,
 )
 from utils.image_io import read_image
@@ -33,7 +34,7 @@ from produce.catalog import SkillCardCatalog, clean, normalize_name
 from produce.console import RewardConsole, OperationConsole, SettlementConsole, state_lines, hand_summary
 from produce.rewards import RewardReader
 from produce.reporting import read_json
-from produce.settlement import FIELDS, PARAMETER_ICONS, FinalExamTracker, settlement_observation
+from produce.settlement import FIELDS, FinalExamTracker, settlement_observation
 
 
 def labeled_value(tokens, labels, pattern):
@@ -346,6 +347,7 @@ class OfflineVision:
         self._battle_layout = None
         self.read_ahead = BattleReadAhead(self)
         self.drink_reader = None
+        self.hand_icons = None
         self.ocr_requests = 0
         self._template_frame = None
         self._template_results = {}
@@ -452,11 +454,12 @@ class OfflineVision:
     def read_drinks(self, result, array, source_size):
         """未能观察时返回未知，瓶位读取失败不影响同帧的手牌与状态。"""
         result["drinks"] = None
+        result.pop("empty_drink_slots", None)
         result.pop("drinks_error", None)
         if self.drink_reader is None:
             return
         try:
-            drinks = self.drink_reader.read(array, source_size)
+            drinks = self.drink_reader.read(array, source_size, onnx=self.hand_icons is not None)
             if drinks or result.get("battle_state", {}).get("hud_present"):
                 result["drinks"] = drinks
         except Exception as exc:
@@ -467,12 +470,19 @@ class OfflineVision:
         array = normalized_image(image)
         turns = state["fields"]["turns_remaining"]
         roi = turns["roi"]
-        tokens = self._read_title(array, roi)
-        current = lesson_turns(tokens, roi) if state["layout"] == "lesson" else number_field(tokens, roi, maximum=99)
+        if self.hand_icons is not None:
+            current = exam_vision.gauges(array)["turns_remaining"]
+        else:
+            tokens = self._read_title(array, roi)
+            current = lesson_turns(tokens, roi) if state["layout"] == "lesson" else number_field(tokens, roi, maximum=99)
+            if state["layout"] == "exam" and current["value"] is None:
+                current = enlarged_number(array, [32, 69, 60, 46], self._read_title, maximum=99)
         if current["value"] != turns["value"]:
             return False
+        if target is None:
+            return True
         if "slot" in target:
-            bottles = self.drink_reader.read(array, image.shape[1::-1])
+            bottles = self.drink_reader.read(array, image.shape[1::-1], onnx=self.hand_icons is not None)
             return any(b["slot"] == target["slot"] and (b.get("identity") or {}).get("catalog_id") == target["identity"]["catalog_id"]
                        for b in bottles)
         if before is None:
@@ -481,7 +491,7 @@ class OfflineVision:
         # 沿用提前识别的标题内区，避开卡框和预测分数动画。
         return BattleReadAhead.unchanged(normalized_image(before), array, [x + 4, y + int(h * .3), w - 8, h - int(h * .3) - 4])
 
-    def analyze(self, image, catalog, candidates=None):
+    def analyze(self, image, catalog, candidates=None, *, stability_only=False):
         from maa.pipeline import JRecognitionType, JNeuralNetworkDetect
 
         array = normalized_image(image)
@@ -505,6 +515,10 @@ class OfflineVision:
             ]
         hand = [(candidate, scale_box(candidate["box"], source_size, PRODUCE_FRAME_SIZE))
                 for candidate in candidates if candidate.get("in_hand_region")]
+        def title_rank(item):
+            # 同长度时优先可信度高的文字，避免牌面图标碎片因先返回而盖过短标题。
+            return len(normalize_name(item["text"])), item["confidence"]
+
         cards = []
         for candidate, (x, y, width, height) in hand:
             # 日志与操作保留原坐标，OCR 按归一化画面裁切。
@@ -516,27 +530,53 @@ class OfflineVision:
             for _, (nx, ny, nw, nh) in hand:
                 if nx >= x + width * 0.25 and nw >= width * 0.65 and ny <= (top + bottom) / 2 <= ny + nh:
                     visible_right = min(visible_right, int(nx))
-            # 每张手牌只读一次可见标题，遮挡部分不借用相邻卡的文字。
+            # 规则模式仅识别可见标题；试镜的模板匹配和 OCR 共用同一块名称区域。
             overlap = visible_right < right
             roi = [left, top, visible_right - left, bottom - top]
-            texts = self._read_title(array, roi)
-            title = max(texts, key=lambda item: len(normalize_name(item["text"])), default=None)
-            identity = catalog.match(title["text"], title["confidence"], allow_overlap=overlap, hand_title=True) if title else catalog.match("")
-            cards.append(
-                {
-                    **candidate,
-                    "title_roi": roi,
-                    "ocr_results": texts,
-                    "identity": identity,
-                    "overlap_pixels": right - visible_right,
-                    "ocr_views": [{"roi": roi, "ocr_results": texts, "identity": identity}],
-                }
-            )
+            box = x, y, width, height
+            art = self.hand_icons.hand_art(array, box, visible_right) if self.hand_icons is not None else None
+            card = dict(candidate, title_roi=roi, overlap_pixels=right - visible_right)
+            if self.hand_icons is None:
+                texts = self._read_title(array, roi)
+                title = max(texts, key=title_rank, default=None)
+                identity = catalog.match(title["text"], title["confidence"], allow_overlap=overlap, hand_title=True) if title else catalog.match("")
+                cards.append(dict(card, identity=identity, ocr_results=texts, ocr_views=[dict(roi=roi, ocr_results=texts, identity=identity)]))
+                continue
+            texts = []
+            layers = support_title_layers(array[:, :visible_right], box)
+            black_plus = exam_vision.plus_count(array[y + int(height * .86):bottom, left:visible_right])
+            if art:
+                base = catalog.by_id[int(art["catalog_id"].split("_")[-1])]["name"].rstrip("+")
+                plus = layers + black_plus
+                identity = catalog.match(base + "+" * plus)
+                identity["source"] = "template"
+            if not art or identity["status"] == "unknown":
+                texts = self._read_title(array, roi)
+                identity = catalog.match_hand(texts, overlap)
+            extra = identity.get("unknown_reason") == "extra_upgrade_markers"
+            # 普通强化的彩色角标也可能命中支援缩略图。完整标题的黑色加号已解释全部强化时，不再扣支援层。
+            ordinary = (not overlap and black_plus > 0 and identity.get("status") == "matched"
+                        and (identity.get("ocr_confidence") or 0) >= .95 and identity.get("observed_plus_count") == black_plus)
+            support = bool(layers) or (not ordinary and support_upgrade_marker(
+                array, box, visible_right=visible_right if overlap else None, extra_plus=extra
+            ))
+            cards.append(dict(card, support_title_layers=layers, support_upgrade=support, hand_art=art, identity=identity, ocr_results=texts,
+                              ocr_views=[dict(roi=roi, ocr_results=texts, identity=identity)] if texts else []))
         result = {"analysis_size": [720, 1280], "source_size": [image.shape[1], image.shape[0]], "cards": cards}
+        if self.hand_icons is not None:
+            if not hand:
+                result["empty_hand_evidence"] = exam_vision.empty_hand(array)
+            # 抽牌和强化白光覆盖卡画时保留原始记录，实际执行须重新取帧。
+            for _, (x, y, width, height) in hand:
+                center = array[y + height // 6:y + height * 5 // 6, x + width // 6:x + width * 5 // 6]
+                if center.size and (center >= 230).mean() > .96:
+                    result["hand_animating"] = True
+                    break
         if getattr(self, "state_reader", None):
             try:
                 layout = self._battle_layout if self._battle_id is not None else None
-                state = self.state_reader.read(array, layout_hint=layout)
+                state = (exam_vision.exam_state(self.state_reader, array, stability_only) if self.hand_icons is not None
+                         else self.state_reader.read(array, layout_hint=layout, stability_only=stability_only))
                 result["battle_state"] = state
                 if self._battle_id is not None and layout is None and state.get("hud_present"):
                     self._battle_layout = state["layout"]
@@ -623,9 +663,9 @@ def analyze_stream(directory, resource, database, aliases=None, *, context=None,
         vision.drink_reader = BattleDrinkReader(vision.recognize, database.parent, reward_reader.catalog, icon_resources, read_text=vision._read_title)
         decision_frame = None
 
-        def observe(image, candidates):
+        def observe(image, candidates, current=None):
             nonlocal decision_frame
-            result = vision.analyze(image, catalog, candidates)
+            result = vision.analyze(image, catalog, candidates) if current is None else current.copy()
             decision_frame = (image, candidates, result)
             return result
 
@@ -633,7 +673,7 @@ def analyze_stream(directory, resource, database, aliases=None, *, context=None,
             return vision.verify_battle_target(image, state, target, decision_frame[0] if decision_frame else None)
 
         if on_battle_observer:
-            on_battle_observer(observe, verify)
+            on_battle_observer(observe, verify, vision, catalog)
         if reward_reader.icons:
             reward_reader.icons.recognize = vision.recognize
         vision.state_reader = BattleStateReader(state_templates, vision._read_title, vision.match_buff_templates, resource / "image")

@@ -16,6 +16,8 @@ on:
       - "pyproject.toml"
       - "assets/**"
       - "**.py"
+      - "agent/produce/onnx_version.json"
+      - "tools/gakumas_observed.patch"
       - "config.template.json"
   pull_request:
     branches:
@@ -28,8 +30,14 @@ on:
       - "pyproject.toml"
       - "assets/**"
       - "**.py"
+      - "agent/produce/onnx_version.json"
+      - "tools/gakumas_observed.patch"
       - "config.template.json"
   workflow_dispatch:
+
+env:
+  ONNX_EXTERNAL: ${{ vars.ONNX_EXTERNAL }}
+  ONNX_PUBLIC_KEY: ${{ vars.ONNX_PUBLIC_KEY }}
 
 permissions:
   contents: write
@@ -112,7 +120,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install database build dependencies
-        run: python -m pip install Pillow PyYAML
+        run: python -m pip install Pillow PyYAML numpy
       - name: Check out database source
         uses: actions/checkout@v6
         with:
@@ -157,11 +165,25 @@ jobs:
           name: produce-databases
           path: build-databases/payload
 
+      - name: Build GKMSUINet assets
+        if: vars.ONNX_EXTERNAL != 'true'
+        run: |
+          python tools/build_gkmsuinet_bundle.py --output build-policy
+          python -B tools/build_gakumas_cli.py --output build-policy
+      - uses: actions/upload-artifact@v7
+        if: vars.ONNX_EXTERNAL != 'true'
+        with:
+          name: gkmsuinet-assets
+          path: build-policy
+          if-no-files-found: error
+
   windows:
     needs: [meta, databases]
     runs-on: windows-latest
     env:
       FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+      # Windows 运行器将日志重定向到管道时，默认的 CP1252 无法输出中文。
+      PYTHONIOENCODING: "utf-8"
     strategy:
       matrix:
         arch: [aarch64, x86_64]
@@ -176,6 +198,22 @@ jobs:
         with:
           name: produce-databases
           path: assets/data/bundled
+
+      - uses: actions/download-artifact@v8
+        if: vars.ONNX_EXTERNAL != 'true'
+        with:
+          name: gkmsuinet-assets
+          path: assets
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Build GakumasCLI observation core
+        if: vars.ONNX_EXTERNAL != 'true'
+        shell: bash
+        run: |
+          python -m pip install ziglang==0.13.0
+          python -B tools/build_gakumas_cli.py --native-only --target "${{ matrix.arch }}-windows-gnu"
 
       - name: Download MFAAvalonia
         uses: robinraju/release-downloader@v1
@@ -335,6 +373,22 @@ jobs:
         with:
           name: produce-databases
           path: assets/data/bundled
+
+      - uses: actions/download-artifact@v8
+        if: vars.ONNX_EXTERNAL != 'true'
+        with:
+          name: gkmsuinet-assets
+          path: assets
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Build GakumasCLI observation core
+        if: vars.ONNX_EXTERNAL != 'true'
+        shell: bash
+        run: |
+          python -m pip install ziglang==0.13.0
+          python -B tools/build_gakumas_cli.py --native-only --target "${{ matrix.arch }}-${{ matrix.target == 'linux' && 'linux-gnu' || 'macos' }}"
 
       - name: Download MFAAvalonia
         uses: robinraju/release-downloader@v1
