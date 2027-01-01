@@ -63,22 +63,24 @@ jobs:
         with:
           name: onnx-common
           path: build-policy
-      - name: Compile CLI and assemble runtime
+      - name: Compile Windows ARM64 CLI with MSVC
+        if: "!inputs.sync && env.TARGET == 'aarch64-windows-msvc'"
+        shell: cmd
+        run: |
+          for /f "usebackq tokens=*" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.ARM64 -property installationPath`) do set "VSROOT=%%i"
+          if not defined VSROOT exit /b 1
+          call "%VSROOT%\Common7\Tools\VsDevCmd.bat" -no_logo -arch=arm64 || exit /b 1
+          python -B tools/build_gakumas_cli.py --output build-policy --native-only --target "%TARGET%"
+      - name: Compile CLI with Zig
+        if: "!inputs.sync && env.TARGET != 'aarch64-windows-msvc'"
+        shell: bash
+        run: |
+          python -m pip install ziglang==0.13.0
+          python -B tools/build_gakumas_cli.py --output build-policy --native-only --target "$TARGET"
+      - name: Assemble runtime and verify CLI and models
         if: '!inputs.sync'
         shell: bash
         run: |
-          compiler=()
-          if [[ "$TARGET" == "aarch64-windows-gnu" ]]; then
-            # PyPI 缺少 Windows ARM64 的 0.13.0，使用 Zig 官方同版本原生包。
-            name=zig-windows-aarch64-0.13.0
-            curl -fsSL --retry 3 "https://ziglang.org/download/0.13.0/$name.zip" -o zig.zip
-            echo "95ff88427af7ba2b4f312f45d2377ce7a033e5e3c620c8caaa396a9aba20efda  zig.zip" | sha256sum -c -
-            python -m zipfile -e zig.zip .
-            compiler=(--zig "$(cygpath -am "$name/zig.exe")")
-          else
-            python -m pip install ziglang==0.13.0
-          fi
-          python -B tools/build_gakumas_cli.py --output build-policy --native-only --target "$TARGET" "${compiler[@]}"
           ort=$(python -c "import sys; sys.path.insert(0,'agent'); from produce.onnx_runtime import RUNTIME_VERSION; print(RUNTIME_VERSION)")
           python -m pip install --only-binary=:all: --no-compile --target runtime-packages "onnxruntime==$ort"
           python -B tools/build_onnx_resources.py build --assets build-policy --output build-onnx

@@ -75,9 +75,14 @@ def build_native(output, target, compiler):
         subprocess.run(["git", "apply", "--whitespace=error", "-"], input=patch, cwd=native, check=True)
         ext = "dll" if "windows" in target else "dylib" if "macos" in target else "so"
         lib = output / f"observed.{ext}"
-        cmd = [compiler] if compiler else [sys.executable, "-m", "ziglang"]
-        subprocess.run([*cmd, "c++", "-target", target, "-std=c++17", "-O2", "-ffp-contract=off", "-shared",
-                        "api.cpp", "-o", str(native / lib.name)], cwd=native, check=True)
+        if target == "aarch64-windows-msvc":
+            # 由 ARM64 开发者命令行提供编译器，链接时拒绝其他架构的目标文件。
+            cmd = ["cl.exe", "/nologo", "/utf-8", "/std:c++17", "/EHsc", "/O2", "/fp:precise", "/MT", "/LD",
+                   "api.cpp", "/link", "/MACHINE:ARM64", f"/OUT:{lib.name}"]
+        else:
+            zig = [compiler] if compiler else [sys.executable, "-m", "ziglang"]
+            cmd = [*zig, "c++", "-target", target, "-std=c++17", "-O2", "-ffp-contract=off", "-shared", "api.cpp", "-o", str(native / lib.name)]
+        subprocess.run(cmd, cwd=native, check=True)
         shutil.copyfile(native / lib.name, lib)
     files = {}
     roots = {"GakumasCLI", "tables", lib.name, "LICENSE", "uiobs.py", PATCH.name, Path(__file__).name, "onnx_version.json"}
@@ -96,7 +101,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, default=ROOT / "assets")
     parser.add_argument("--source", type=Path, help="离线归档目录，包含 wheel.tar.gz 和 data.tar.gz")
-    parser.add_argument("--target", help="Zig 目标三元组")
+    parser.add_argument("--target", help="Zig 目标三元组，或在 MSVC ARM64 开发者命令行使用 aarch64-windows-msvc")
     parser.add_argument("--zig", help="使用指定的 Zig 0.13.0 可执行文件")
     parser.add_argument("--native-only", action="store_true")
     args = parser.parse_args()
