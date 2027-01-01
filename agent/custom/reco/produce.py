@@ -489,17 +489,14 @@ class ProduceCardsFlagAuto(CustomRecognition):
         context: Context,
         argv: CustomRecognition.AnalyzeArg,
     ) -> Union[CustomRecognition.AnalyzeResult, Optional[RectType]]:
-        cards_reco_detail = context.run_recognition("ProduceRecognitionCards", argv.image)
-        health_reco_detail = context.run_recognition("ProduceRecognitionHealthFlag", argv.image)
-        in_battle = cards_reco_detail and cards_reco_detail.hit and health_reco_detail and health_reco_detail.hit
-        # 同场断点可能停在空手阶段，交给控制器核验现场，入口不额外点击。
-        resuming = health_reco_detail and health_reco_detail.hit and (session := SESSIONS.get(context)) and session["state"].get("onnx_exam")
-        if resuming and not in_battle:
-            ready = context.run_recognition("ProduceRecognitionSkipRound", argv.image)
-            in_battle = ready and ready.hit
-        if not resuming:
+        # 空手也能从跳过回合按钮进入，交给出牌动作统一复核。
+        health = context.run_recognition("ProduceRecognitionHealthFlag", argv.image)
+        if health and health.hit:
+            for node in ("ProduceRecognitionCards", "ProduceRecognitionSkipRound"):
+                detail = context.run_recognition(node, argv.image)
+                if detail and detail.hit:
+                    return CustomRecognition.AnalyzeResult(box=[0, 0, 1, 1], detail={"detail": "识别到出牌场景"})
+        # 培育动画由各入口末尾的 Click_1 兜底，偶像之路首次进场没有该节点。
+        if argv.node_name == "IdolRoadAuto":
             context.run_action("Click_1")
-        if in_battle:
-            return CustomRecognition.AnalyzeResult(box=[0, 0, 1, 1], detail={"detail": "识别到出牌场景"})
-        else:
-            return CustomRecognition.AnalyzeResult(box=None, detail={"detail": "未识别到选择场景"})
+        return CustomRecognition.AnalyzeResult(box=None, detail={"detail": "未识别到出牌场景"})

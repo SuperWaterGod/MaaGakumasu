@@ -342,14 +342,13 @@ class ProduceChooseMirrorAuto(CustomAction):
             session["capture"].audition_index = mirror_idx
             session["capture"].audition_number = number
             session["state"].update(audition_index=mirror_idx, audition_number=number)
-            session["state"].pop("onnx_exam", None)
             session["state"].pop("nia_retry", None)
             session["manual_audition"] = bool(attach.get(f"focus_{mirror_idx}"))
             session["onnx_selection"] = selected
             session["state"]["onnx_selection"] = (
                 {"stage": mirror_idx, "number": number, "stats": [selected[1][i] for i in (1, 2, 3)], "hp": selected[2]} if selected else None
             )
-            SESSIONS.persist(session)
+            SESSIONS.end_battle(session, changed=True)
         record_option(context, "试镜选择", f"点击门槛 {target_threshold:,}", image,
                       {"vote": produce_observation(vote, "ProduceRecognitionVote"),
                        "试镜门槛": "-".join(str(value) for value in sorted(thresholds))}, {},
