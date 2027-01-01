@@ -124,6 +124,48 @@
       "param": {}
     },
     "next": [
+      "IdolRoadRetryConfirm",
+      "IdolRoadRetryAgain1"
+    ],
+    "on_error": [
+      "IdolRoadRetryFocus"
+    ],
+    "post_wait_freezes": 500
+  },
+  "IdolRoadRetryAgain1": {
+    "doc": "点击可能丢失，确认框没有出现时补点；次数有限，避免达到重试上限后反复点击",
+    "recognition": {
+      "type": "TemplateMatch",
+      "param": {
+        "template": "challenge_retry.png"
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {}
+    },
+    "next": [
+      "IdolRoadRetryConfirm",
+      "IdolRoadRetryAgain2"
+    ],
+    "on_error": [
+      "IdolRoadRetryFocus"
+    ],
+    "post_wait_freezes": 500
+  },
+  "IdolRoadRetryAgain2": {
+    "doc": "点击可能丢失，确认框没有出现时补点；次数有限，避免达到重试上限后反复点击",
+    "recognition": {
+      "type": "TemplateMatch",
+      "param": {
+        "template": "challenge_retry.png"
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {}
+    },
+    "next": [
       "IdolRoadRetryConfirm"
     ],
     "on_error": [
@@ -143,7 +185,8 @@
       "param": {}
     },
     "next": [
-      "IdolRoadStart"
+      "IdolRoadStart",
+      "IdolRoadRetryConfirmAgain"
     ],
     "post_wait_freezes": 500,
     "focus": {
@@ -154,6 +197,24 @@
         ]
       }
     }
+  },
+  "IdolRoadRetryConfirmAgain": {
+    "doc": "确认键漏点时补点；与 IdolRoadRetryConfirm 分开，避免占用用户设置的重试次数",
+    "recognition": {
+      "type": "TemplateMatch",
+      "param": {
+        "template": "produce/ok.png"
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {}
+    },
+    "next": [
+      "IdolRoadStart",
+      "IdolRoadRetryConfirmAgain"
+    ],
+    "post_wait_freezes": 500
   },
   "IdolRoadRetryFocus": {
     "recognition": {
@@ -186,11 +247,34 @@
       "param": {}
     },
     "next": [
-      "IdolRoadBackToList"
+      "IdolRoadBackToList",
+      "IdolRoadAutoNext",
+      "[JumpBack]IdolRoadRankingOk"
     ],
     "focus": {
       "Node.Recognition.Succeeded": "[color:LimeGreen]挑战成功，继续前进[/color]"
     }
+  },
+  "IdolRoadRankingOk": {
+    "doc": "过关后偶尔弹出「プロデューサーランキングPt更新」，点 OK 关闭后继续",
+    "recognition": {
+      "type": "TemplateMatch",
+      "param": {
+        "template": "produce/ok_1.png",
+        "roi": [
+          200,
+          1080,
+          320,
+          150
+        ],
+        "threshold": 0.9
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {}
+    },
+    "post_wait_freezes": 500
   },
   "IdolRoadBackToList": {
     "recognition": {
@@ -204,7 +288,9 @@
       "param": {}
     },
     "next": [
-      "IdolRoadStartNextFlag"
+      "IdolRoadStartNextFlag",
+      "IdolRoadBackToList",
+      "[JumpBack]IdolRoadRankingOk"
     ],
     "post_wait_freezes": 500
   },
