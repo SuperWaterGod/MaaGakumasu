@@ -335,13 +335,15 @@ class ProduceCardsAuto(CustomAction):
                     if not self._wait_until_playable(context):
                         if context.tasker.stopping:
                             return True
-                        if not result_seen(self._last_wait_image):
-                            # 末回合退场动画可能超过出牌窗口。只在首次退出 HUD 时延长一次，不推进动作。
-                            if not waiting_result and pilot.pending and len(pilot.shadow.frame.remaining) == 1:
+                        if result_seen(self._last_wait_image):
+                            return finish()
+                        # 连续两帧退出战斗后跳过末回合动画。只延长一次，点击不算动作回执。
+                        if pilot.pending and len(pilot.shadow.frame.remaining) == 1:
+                            if not waiting_result:
                                 waiting_result = True
                                 deadline = time.monotonic() + self.TIME_OUT
-                            continue
-                        return finish()
+                            if self._last_wait_image is not None and not context.tasker.stopping and time.monotonic() < deadline:
+                                context.run_action("Click_1")
                     continue
                 detail = context.run_recognition("ProduceRecognitionCards", image)
                 results = detail.all_results if detail and detail.hit else ()

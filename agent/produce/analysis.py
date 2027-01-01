@@ -544,16 +544,22 @@ class OfflineVision:
                 continue
             texts = []
             layers = support_title_layers(array[:, :visible_right], box)
+            black_plus = exam_vision.plus_count(array[y + int(height * .86):bottom, left:visible_right])
             if art:
                 base = catalog.by_id[int(art["catalog_id"].split("_")[-1])]["name"].rstrip("+")
-                plus = layers + exam_vision.plus_count(array[y+int(height*.86):bottom, left:visible_right])
+                plus = layers + black_plus
                 identity = catalog.match(base + "+" * plus)
                 identity["source"] = "template"
             if not art or identity["status"] == "unknown":
                 texts = self._read_title(array, roi)
                 identity = catalog.match_hand(texts, overlap)
             extra = identity.get("unknown_reason") == "extra_upgrade_markers"
-            support = bool(layers) or support_upgrade_marker(array, box, visible_right=visible_right if overlap else None, extra_plus=extra)
+            # 普通强化的彩色角标也可能命中支援缩略图。完整标题的黑色加号已解释全部强化时，不再扣支援层。
+            ordinary = (not overlap and black_plus > 0 and identity.get("status") == "matched"
+                        and (identity.get("ocr_confidence") or 0) >= .95 and identity.get("observed_plus_count") == black_plus)
+            support = bool(layers) or (not ordinary and support_upgrade_marker(
+                array, box, visible_right=visible_right if overlap else None, extra_plus=extra
+            ))
             cards.append(dict(card, support_title_layers=layers, support_upgrade=support, hand_art=art, identity=identity, ocr_results=texts,
                               ocr_views=[dict(roi=roi, ocr_results=texts, identity=identity)] if texts else []))
         result = {"analysis_size": [720, 1280], "source_size": [image.shape[1], image.shape[0]], "cards": cards}

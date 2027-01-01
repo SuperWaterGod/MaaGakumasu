@@ -316,8 +316,8 @@ def result_panel(image, final, nia_match=None, *, hif_selection=False):
             return False
         icons = {key: dict(spec, roi=[x, 610, 95, 80]) for (key, spec), x in zip(PARAMETER_ICONS.items(), (35, 262, 490))}
         return parameter_icons(lambda spec: nia_match(image, spec), icons) is not None
-    # NIA 和 HIF 预选拔再挑战次数用尽时左键变灰，仍须核对右键和本人排名行。
-    if not nia_match and not hif_selection and (image[1100:1160, 34:184].min(2) > 218).mean() < 0.65:
+    # NIA 和 HIF 再挑战次数用尽时左键变灰，仍须核对右键和排名区。
+    if not (nia_match or hif_selection or final) and (image[1100:1160, 34:184].min(2) > 218).mean() < 0.65:
         return False
     if not final:
         return highlighted_player_row(image) is not None

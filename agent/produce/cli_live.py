@@ -170,13 +170,9 @@ class OpeningPanels(ExamPanels):
         self.last = super().shot()
         return self.last
 
-    def opening(self, observed, frame, scenario, level, stage, number, rows, catalog, fresh, prior=()):
+    def opening(self, observed, frame, scenario, level, stage, number, rows, catalog, prior=()):
         state = observed["battle_state"]
         idol = observed["idol_card"]
-        if not {"stamina", "block"} <= frame.gauges.keys():
-            raise BattleConflict("无法核对试镜体力或元气")
-        if not fresh or frame.turn != 1 or frame.gauges.get("score") != 0:
-            raise BattleConflict("仅接管确认的新开场或同场断点，请手动完成当前试镜")
 
         def check():
             if self.last is None or not self.vision.verify_battle_target(self.last, state, None, None):
@@ -256,6 +252,11 @@ def create_trial(context, session, image):
         return None
     retry = False
     prior = ()
+    if scenario == "NIA" and "manual_audition" not in session:
+        attach = (context.get_node_data("ProduceMirrorFlag") or {}).get("attach", {})
+        session["manual_audition"] = bool(attach.get(f"focus_{capture.audition_index}"))
+    if session.get("manual_audition"):
+        raise BattleConflict("本场已指定手动接管")
     if scenario == "NIA":
         selected = session.get("onnx_selection") or _resume_selection(session, context)
         number = capture.audition_number
@@ -287,22 +288,16 @@ def create_trial(context, session, image):
                 stage = 3 if state.get("hif_final_outcome") == "intermediate" or stage == 2 else 1
     if not hp or not all(type(v) is int and v >= 0 for v in stats.values()):
         raise BattleConflict("ONNX 缺少体力上限或三维，无法核对试镜编成")
+    history = state.get("onnx_exam")
+    if history and ("path" not in session or history["number"] != number or (stage and history["stage"] != stage)):
+        raise BattleConflict("试镜断点与当前场次或档位不一致")
+
     data = data_directory(ROOT)
     engine = load_engine(rt.cli_directory(data))
     name = idol["偶像名称"].replace(" ", "")
     vision.hand_icons = UpstreamIcons(data, IDOL_NAMES.index(name) + 1 if name in IDOL_NAMES else None)
     rows = dict(selection.rows)
     shadow = BattleShadow(rows, rt.decide, verify, prepare)
-    history = state.get("onnx_exam") if session.get("resumed") and not session.get("battle_exit_seen") else None
-    if history and (history["number"] != number or (stage and history["stage"] != stage)):
-        history = None
-
-    manual = session.get("manual_audition")
-    fresh = manual is False or (manual is None and (session.get("fresh_game_started_in_segment") or session.get("battle_exit_seen")))
-    if manual is None and (retry or (history and history.get("opening"))):
-        fresh = True
-    if manual is True or (not (history and history.get("attempt") and "path" in session) and not fresh):
-        raise BattleConflict("本场没有可恢复的断点，等待下一场自动接管")
 
     progress = None
     if "path" in session:
@@ -322,7 +317,11 @@ def create_trial(context, session, image):
     def build(observed, frame):
         from .sessions import SESSIONS
 
-        if progress and fresh and frame.turn == 1 and frame.gauges.get("score") == 0:
+        if frame.turn != 1 or not frame.reliable_score or frame.gauges.get("score") != 0:
+            raise BattleConflict("仅接管确认的新开场或同场断点，请手动完成当前试镜")
+        if not {"stamina", "block"} <= frame.gauges.keys():
+            raise BattleConflict("无法核对试镜体力或元气")
+        if progress:
             # 开场建档可能在翻页时中断。只保留输入前的现场依据，不创建已执行动作。
             opening = [list(frame.card_ids), list(frame.drinks), list(frame.slots), list(frame.remaining), frame.gauges.get("stamina")]
             if history and history.get("opening") != opening:
@@ -337,7 +336,7 @@ def create_trial(context, session, image):
             SESSIONS.persist(session)
         with _using(capture, context):
             panel = OpeningPanels(context, vision)
-            details, frame = panel.opening(observed, frame, scenario, level, stage, number, rows, capture.skill_catalog, fresh, prior)
+            details, frame = panel.opening(observed, frame, scenario, level, stage, number, rows, capture.skill_catalog, prior)
         battle = setup(observed, frame, details)
         if progress:
             if scenario == "NIA" and state.get("onnx_selection"):

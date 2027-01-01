@@ -21,6 +21,12 @@ def _encode(value):
     return json.dumps(value, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
 
 
+def _replay_identity(identity):
+    """保留同场身份和数据、组件指纹。源码和展示资源仅供追溯。"""
+    *battle, files = identity
+    return battle, {k: v for k, v in files.items() if k.startswith(("data/", "assets/data/")) or k == "agent/produce/onnx_version.json"}
+
+
 class ExamProgress:
     """每个版本有一帧和至多一个动作。下一帧既是独立回执，也是下一次决策的依据。"""
 
@@ -67,7 +73,8 @@ class ExamProgress:
     def restore(self, pilot, setup):
         """重放不经过决策或输入接口。最后一条操作必须等待现场新帧，发送中断时禁止补点。"""
         doc = json.loads(self.path.read_bytes())
-        if doc.pop("digest") != hashlib.sha256(_encode(doc).encode()).hexdigest() or doc["identity"] != self.identity:
+        digest = doc.pop("digest", None)
+        if digest != hashlib.sha256(_encode(doc).encode()).hexdigest() or _replay_identity(doc["identity"]) != _replay_identity(self.identity):
             raise BattleConflict("试镜断点损坏或本局、尝试、组件版本不一致")
         steps, phase = doc["steps"], doc["phase"]
         if not steps or phase not in ("ready", "reserved", "sent") or (steps[-1][2] is None) != (phase == "ready"):
